@@ -1,0 +1,882 @@
+{
+  "address": "Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt",
+  "metadata": {
+    "name": "last_bid",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Last Bid full-balance, evidence-gated token sale"
+  },
+  "instructions": [
+    {
+      "name": "close_empty_vault",
+      "discriminator": [
+        164,
+        188,
+        208,
+        189,
+        128,
+        218,
+        166,
+        248
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initialize",
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "deployed_program",
+          "address": "Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt"
+        },
+        {
+          "name": "program_data"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "price",
+          "type": "u64"
+        },
+        {
+          "name": "fee",
+          "type": "u64"
+        },
+        {
+          "name": "resale_price",
+          "type": "u64"
+        },
+        {
+          "name": "evidence_signer",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "resale",
+      "discriminator": [
+        13,
+        172,
+        158,
+        232,
+        185,
+        146,
+        18,
+        123
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "buyer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "buyer_token",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "expected_price",
+          "type": "u64"
+        },
+        {
+          "name": "expected_amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "sell",
+      "discriminator": [
+        51,
+        230,
+        133,
+        164,
+        1,
+        127,
+        131,
+        173
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "seller",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "source",
+          "writable": true
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "expiry",
+          "type": "i64"
+        },
+        {
+          "name": "price",
+          "type": "u64"
+        },
+        {
+          "name": "max_fee",
+          "type": "u64"
+        },
+        {
+          "name": "sale_index",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "set_config",
+      "discriminator": [
+        108,
+        158,
+        154,
+        175,
+        212,
+        98,
+        52,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "price",
+          "type": "u64"
+        },
+        {
+          "name": "fee",
+          "type": "u64"
+        },
+        {
+          "name": "resale_price",
+          "type": "u64"
+        },
+        {
+          "name": "evidence_signer",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_paused",
+      "discriminator": [
+        91,
+        60,
+        125,
+        192,
+        176,
+        225,
+        166,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "withdraw_treasury",
+      "discriminator": [
+        40,
+        63,
+        122,
+        158,
+        144,
+        216,
+        83,
+        96
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "lamports",
+          "type": "u64"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "SaleEvent",
+      "discriminator": [
+        157,
+        252,
+        47,
+        101,
+        28,
+        49,
+        225,
+        223
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "WrongUpgradeAuthority",
+      "msg": "This program must be initialized by the upgrade authority"
+    },
+    {
+      "code": 6001,
+      "name": "WrongProgramData",
+      "msg": "ProgramData does not belong to this program"
+    },
+    {
+      "code": 6002,
+      "name": "Paused",
+      "msg": "Program is paused"
+    },
+    {
+      "code": 6003,
+      "name": "SaleIndexChanged",
+      "msg": "Sale index changed. Refresh your signed evidence"
+    },
+    {
+      "code": 6004,
+      "name": "TermsChanged",
+      "msg": "The approved price no longer matches"
+    },
+    {
+      "code": 6005,
+      "name": "EmptyEvidence",
+      "msg": "Evidence hash must not be empty"
+    },
+    {
+      "code": 6006,
+      "name": "EvidenceExpired",
+      "msg": "Evidence expired"
+    },
+    {
+      "code": 6007,
+      "name": "EvidenceTtl",
+      "msg": "Evidence validity exceeds ten minutes"
+    },
+    {
+      "code": 6008,
+      "name": "Arithmetic",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6009,
+      "name": "FullBalance",
+      "msg": "Only the full, nonzero source balance is accepted"
+    },
+    {
+      "code": 6010,
+      "name": "Frozen",
+      "msg": "This account is frozen"
+    },
+    {
+      "code": 6011,
+      "name": "UnsupportedToken",
+      "msg": "Token extensions or wrapped SOL are unsupported"
+    },
+    {
+      "code": 6012,
+      "name": "SourceAuthority",
+      "msg": "Delegated, aliased or separately controlled source account"
+    },
+    {
+      "code": 6013,
+      "name": "TopLevelOnly",
+      "msg": "The program must be invoked directly in the transaction"
+    },
+    {
+      "code": 6014,
+      "name": "MissingEvidence",
+      "msg": "The immediately preceding Ed25519 evidence instruction is missing"
+    },
+    {
+      "code": 6015,
+      "name": "EvidenceLayout",
+      "msg": "Unexpected Ed25519 evidence instruction layout"
+    },
+    {
+      "code": 6016,
+      "name": "EvidenceSigner",
+      "msg": "Evidence signer does not match config"
+    },
+    {
+      "code": 6017,
+      "name": "EvidenceMessage",
+      "msg": "Evidence does not match this sale and terms"
+    },
+    {
+      "code": 6018,
+      "name": "OverMaxFee",
+      "msg": "Service fee exceeds the limit approved by the seller"
+    },
+    {
+      "code": 6019,
+      "name": "RefundTooSmall",
+      "msg": "Source refund does not cover the service fee"
+    },
+    {
+      "code": 6020,
+      "name": "EmptyVault",
+      "msg": "The vault holds no tokens"
+    },
+    {
+      "code": 6021,
+      "name": "VaultHasTokens",
+      "msg": "The vault is not empty"
+    },
+    {
+      "code": 6022,
+      "name": "InvalidTerms",
+      "msg": "Zero price or invalid signer key"
+    },
+    {
+      "code": 6023,
+      "name": "ResaleAmountChanged",
+      "msg": "The approved vault balance changed. Review resale again"
+    }
+  ],
+  "types": [
+    {
+      "name": "Config",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "evidence_signer",
+            "type": "pubkey"
+          },
+          {
+            "name": "price_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "fee_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "resale_price_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "sales_count",
+            "docs": [
+              "Monotonic nonce. Sales, config changes and pause toggles each consume one entry.",
+              "Do not treat this sequence as a count."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "finalized_sales",
+            "docs": [
+              "Increments only for successful sales. Read at finalized commitment for display."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SaleEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "seller",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "source",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "price_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "total_fee",
+            "type": "u64"
+          },
+          {
+            "name": "source_refund_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "net_before_network_fee_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "vault_rent_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "unix_ts",
+            "type": "i64"
+          },
+          {
+            "name": "sale_id",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ]
+}

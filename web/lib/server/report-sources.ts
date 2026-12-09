@@ -1,0 +1,123 @@
+import {micros,pubkey} from '../../../src/core.ts';
+import {parseIso,receiptLots,verifiedEvidence} from '../../../src/report.ts';
+import type {Currency,ChainReceipt,RefPrice} from '../../../src/report.ts';
+
+const HOST='https://pro-api.coingecko.com/api/v3';
+const HOUR=3_600_000;
+const DAY=24*HOUR;
+const MAX_AGE=90*60_000;
+type Candle={at:string;open:number;high:number;low:number;close:number;volume:number};
+type Fetcher=(u:string,i:RequestInit)=>Promise<Response>;
+const cache=new Map<string,{at:number;body:unknown}>();
+
+// Select the latest observed reference at or before the on-chain sale time.
+// Never interpolate a future point or substitute today's price.
+export function selectPrice(body:any,url:string,at:number,maxAge=MAX_AGE):RefPrice|null{
+  if(!Array.isArray(body?.prices)||!Number.isSafeInteger(at))return null;
+  let best:number|null=null,bestPrice:bigint|null=null,conflict=false;
+  for(const p of body.prices){
+    if(!Array.isArray(p)||p.length!==2||!Number.isSafeInteger(p[0])||p[0]>at||p[0]<at-maxAge)continue;
+    const val=micros(p[1]);
+    if(val===null||val<=0n)continue;
+    if(best===null||p[0]>best){best=p[0];bestPrice=val;conflict=false;}
+    else if(p[0]===best&&val!==bestPrice)conflict=true;
+  }
+  return best===null||conflict?null:{at:new Date(best).toISOString(),priceMicros:String(bestPrice),url};
+}
+export function poolCandles(body:any,mint:string,soldAt:number):Candle[]|null{
+  if(![body?.meta?.base?.address,body?.meta?.quote?.address].includes(mint))return null;
+  const list=body?.data?.attributes?.ohlcv_list;
+  if(!Array.isArray(list)||list.length>1000)return null;
+  const buckets=new Map<number,Candle>();
+  for(const row of list) {
+    if(!Array.isArray(row)||row.length!==6)continue;
+    const [t,open,high,low,close,volume]=row;
+    if(!row.every(n=>typeof n==='number'&&Number.isFinite(n))||!Number.isSafeInteger(t)||t<0||t*1000+DAY>soldAt||
+      t%86400!==0||low<=0||low>Math.min(open,close)||high<Math.max(open,close)||volume<=0)continue;
+    if(buckets.has(t))return null;
+    buckets.set(t,{at:new Date(t*1000).toISOString(),open,high,low,close,volume});
+  }
+  return Array.from(buckets).sort(([a],[b])=>a-b).map(([,v])=>v);
+}
+export class MarketSources{
+  private readonly key:string|undefined; private readonly fetcher:Fetcher;
+  private readonly deadline=Date.now()+18_000; private budget=23;
+  constructor(key=process.env.COINGECKO_API_KEY,fetcher:Fetcher=fetch){this.key=key;this.fetcher=fetcher;}
+  private async get(path:string,params:Record<string,string>){
+    const url=HOST+path+'?'+new URLSearchParams(params);
+    const prior=this.fetcher===fetch?cache.get(url):undefined;
+    if(prior&&Date.now()-prior.at<5*60_000)return {url,body:prior.body};
+    if(!this.key||this.budget--<=0||this.deadline<=Date.now())return {url,body:null};
+    try{
+      const r=await this.fetcher(url,{headers:{'x-cg-pro-api-key':this.key},redirect:'error',cache:'no-store',
+        signal:AbortSignal.timeout(Math.min(4500,Math.max(1,this.deadline-Date.now())))});
+      if(!r.ok)return {url,body:null};
+      const body=await r.json();
+      if(this.fetcher===fetch){
+        if(cache.size>=96)cache.delete(cache.keys().next().value!);
+        cache.set(url,{at:Date.now(),body});
+      }
+      return {url,body};
+    }catch{return {url,body:null};}
+  }
+  async settle(at:number,currency:Currency){
+    if(!Number.isSafeInteger(at))return null;
+    const from=String(Math.floor((at-5*HOUR)/1000));
+    const to=String(Math.floor(at/1000));
+    const r=await this.get('/coins/solana/market_chart/range',{vs_currency:currency,from,to,interval:'hourly'});
+    return selectPrice(r.body,r.url,at);
+  }
+  async dayFx(day:string,currency:Currency){
+    const at=parseIso(day+'T00:00:00Z');
+    if(at===null||currency==='usd')return null;
+    const [usd,selected]=await Promise.all([this.settle(at,'usd'),this.settle(at,currency)]);
+    return usd&&selected&&usd.at===selected.at?{usd,selected}:null;
+  }
+  async pool(receipt:ChainReceipt,evidence:any,lots:ReturnType<typeof receiptLots>){
+    const lotPool=lots.map(l=>l.pool).find(pubkey);
+    const observed=evidence?.pools?.observed;
+    const pool=lotPool??(Array.isArray(observed)?observed.map(p=>p?.address).find(pubkey):null);
+    if(!pubkey(pool))return {status:'unavailable',note:'No exact pool address in canonical evidence.'};
+    const soldAt=parseIso(receipt.soldAt)!;
+    const candlesAt=(address:string,at:number,limit:string)=>this.get('/onchain/networks/solana/pools/'+address+'/ohlcv/day',
+      {aggregate:'1',before_timestamp:String(Math.floor(at/1000)),limit,currency:'usd',token:receipt.mint,include_empty_intervals:'false'});
+    const r=await candlesAt(pool,soldAt-DAY,'180');
+    const candles=(poolCandles(r.body,receipt.mint,soldAt)??[]).slice(-180);
+    const highest=candles.length?candles.reduce((a,x)=>x.high>a.high?x:a):null;
+    const additional=new Map<string,Promise<{candle:Candle|null;url:string|null}>>();
+    const acquisition=await Promise.all(lots.filter(x=>x.acquiredAt).map(async l=>{
+      const address=l.pool??pool, day=l.acquiredAt!.slice(0,10), start=parseIso(day+'T00:00:00Z');
+      const nearby=address===pool?candles.find(x=>x.at.slice(0,10)===day):null;
+      if(nearby)return {acquiredAt:l.acquiredAt,pool:address,dayCandle:nearby,url:r.url};
+      if(start===null||start+DAY>soldAt)return {acquiredAt:l.acquiredAt,pool:address,dayCandle:null,url:null};
+      const cacheKey=address+':'+day;
+      let pending=additional.get(cacheKey);
+      if(!pending&&additional.size<3){
+        pending=candlesAt(address,start+DAY-1000,'1').then(res=>({
+          candle:poolCandles(res.body,receipt.mint,soldAt)?.find(x=>x.at.slice(0,10)===day)??null,url:res.url}));
+        additional.set(cacheKey,pending);
+      }
+      const result=pending?await pending:null;
+      // Daily OHLCV may include other transactions after the acquisition during that same UTC day.
+      return {acquiredAt:l.acquiredAt,pool:address,dayCandle:result?.candle??null,url:result?.url??null};
+    }));
+    return {status:candles.length?'observed':'unavailable',pool,mint:receipt.mint,url:r.url,currency:'usd',
+      windowStart:candles[0]?.at??null,windowEnd:candles.at(-1)?.at??null,highestObserved:highest,lastObserved:candles.at(-1)??null,
+      acquisition,candles,note:'The peak and last marks belong to one named pool. Acquisition context may use its independently recorded pool. A bounded sample is not a lifetime high, exact purchase price, current liquidity or proof of token death.'};
+
+  }
+}
+
+export async function referenceInputs(receipt:ChainReceipt,data:any,market:MarketSources,currency:Currency) {
+  if(receipt.cluster==='devnet')return {evidence:verifiedEvidence(receipt,data),price:null,fx:new Map(),marketContext:null};
+  const evidence=verifiedEvidence(receipt,data), lots=receiptLots(evidence,receipt);
+  const at=parseIso(receipt.soldAt);
+  const days=currency==='usd'?[]:[...new Set(lots.filter(x=>x.acquiredAt&&x.costMicros!==null).map(x=>x.acquiredAt!.slice(0,10)))].slice(0,4);
+  const [price,marketContext,entries]=await Promise.all([
+    at===null?Promise.resolve(null):market.settle(at,currency),
+    market.pool(receipt,evidence,lots),
+    Promise.all(days.map(async d=>[d,await market.dayFx(d,currency)] as const)),
+  ]);
+  const fx=new Map(entries.flatMap(([k,v])=>v?[[k,v] as const]:[]));
+  return {evidence,price,fx,marketContext};
+}

@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*.keypair.json
+*-keypair.json
+node_modules/
+artifacts/
+
+/private-config/
+*.gate.json

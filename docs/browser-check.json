@@ -1,0 +1,7 @@
+{
+  "entry": "local production browser",
+  "desktop": "1440\u00d71000",
+  "mobile": "390\u00d7844",
+  "failedBrowserErrors": [],
+  "verifications": "sample \u2192 evidence \u2192 filter; invalid-address error; disabled devnet vault; read-only/unsigned/API refusal paths; report rejection and vault permalink; no horizontal overflow; zero wallet prompts and no broadcast"
+}

@@ -1,0 +1,101 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const {mkdirSync}=require('node:fs');
+const {join}=require('node:path');
+const assert=require('node:assert/strict');
+(async()=>{
+  const output=process.env.SCREENSHOT_OUT;
+  if(output)mkdirSync(output,{recursive:true});
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,
+    args:process.env.CHROMIUM_NO_SANDBOX==='1'?['--no-sandbox','--disable-dev-shm-usage']:[]});
+  try {
+    const desktop=await browser.newPage({viewport:{width:1440,height:1000}});
+    const apis=[], errors=[];
+    desktop.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))apis.push(r.url())});
+    desktop.on('pageerror',e=>errors.push(String(e)));
+    const base=process.env.LAST_BID_TEST_URL||'http://127.0.0.1:3000';
+    await desktop.goto(base,{waitUntil:'networkidle'});if(output)await desktop.screenshot({path:join(output,'desktop.png'),fullPage:true});
+    await desktop.getByRole('button',{name:/Rust Club/}).click();
+    assert.equal(await desktop.getByText('No route returned',{exact:true}).isVisible(),true);
+    if(output)await desktop.locator('.table-card').first().screenshot({path:join(output,'evidence.png')});
+    assert.equal(await desktop.getByText('Synthetic example. No live sources',{exact:false}).isVisible(),true);
+    await desktop.getByLabel('Filter',{exact:false}).selectOption('unknown');
+    assert.equal(await desktop.getByRole('button',{name:/Rust Club/}).count(),0);
+    assert.equal(await desktop.getByRole('button',{name:/Orbital Unit/}).count(),1);
+    assert.equal(apis.length,0);
+    assert.equal(await desktop.getByRole('button',{name:/Approve in wallet|CSV|Print/}).count(),0);
+    await desktop.getByRole('button',{name:'Scan an address'}).click();
+    await desktop.getByLabel('Public Solana address').fill('bad-wallet');
+    await desktop.getByRole('button',{name:'Scan holdings'}).click();
+    await desktop.getByRole('alert').getByText(/Enter a valid Solana address/).waitFor();
+    assert.equal(apis.length,0);
+    const wallet='11111111111111111111111111111111';
+    await desktop.route('**/api/scan?wallet=*',async route=>{
+      assert.equal(new URL(route.request().url()).searchParams.get('wallet'),wallet);
+      await route.fulfill({json:{wallet,mode:'mainnet-readonly',rows:[],notes:['Smoke test: bounded, mocked read-only response.']}});
+    });
+    await desktop.getByLabel('Public Solana address').fill(wallet);
+    await desktop.getByRole('button',{name:'Scan holdings'}).click();
+    await desktop.getByText('No positive-balance holdings were returned.').waitFor();
+    assert.equal(apis.length,1);
+    await desktop.getByRole('button',{name:'Devnet',exact:true}).click();
+    await desktop.getByText(/not configured for Last Bid transactions/).waitFor();
+    assert.equal(await desktop.getByRole('button',{name:'Phantom',exact:true}).isDisabled(),true);
+    await desktop.getByRole('button',{name:'Read vault'}).click();
+    await desktop.locator('.vault [role=status]').waitFor();
+    assert.equal(apis.some(u=>u.includes('/api/sell-tx')&&!u.endsWith('/api/sell-tx')),false);
+    const signature='2'.repeat(64);
+    await desktop.route('**/api/receipt?*',async route=>{
+      const params=new URL(route.request().url()).searchParams;
+      assert.equal(params.get('signature'),signature);assert.equal(params.get('cluster'),'mainnet-beta');
+      await route.fulfill({json:{signature,cluster:'mainnet-beta',evidenceHash:'a'.repeat(64)}});
+    });
+    await desktop.getByLabel('Transaction signature').fill(signature);
+    await desktop.getByRole('button',{name:'Find sale'}).click();
+    const download=desktop.getByRole('link',{name:'Disposal PDF'});
+    await download.waitFor();
+    assert.equal(new URL(await download.getAttribute('href'),base).searchParams.get('format'),'pdf');
+    assert.deepEqual(errors,[]);
+    const configured=await browser.newPage({viewport:{width:1440,height:950}});
+    const holdings=['So11111111111111111111111111111111111111112','EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'];
+    const readOnlyRow=(address,i)=>({mint:holdings[1-i],address,amount:'1250',decimals:2,status:'eligible',
+      transfer:{kind:'ok'},quote:{kind:'no_route'},pools:{kind:'low'},trades:{kind:'stale'},purchase:{kind:'purchased'},costMicros:null,label:'Test row '+(i+1)});
+    await configured.addInitScript(wallet=>{
+      window.lastBidSignCalls=0;
+      window.phantom={solana:{publicKey:{toString:()=>wallet},connect:async()=>({publicKey:{toString:()=>wallet}}),
+        signTransaction:async()=>{window.lastBidSignCalls++;throw Error('test must not sign');},
+        signAllTransactions:async()=>{window.lastBidSignCalls++;throw Error('test must not sign');}}};
+    },wallet);
+    await configured.route('**/api/sell-tx',async route=>{
+      if(route.request().method()==='GET')return route.fulfill({json:{clusters:{devnet:{enabled:false},'mainnet-beta':{enabled:true}},maxAssets:4}});
+      const body=route.request().postDataJSON();
+      assert.equal(body.wallet,wallet);assert.equal(body.cluster,'mainnet-beta');assert.equal(body.assets.length,2);
+      assert.deepEqual(body.assets.map(r=>r.source),holdings);
+      return route.fulfill({status:409,json:{error:'Test: stale batch, must not prompt for a signature.'}});
+    });
+    await configured.route('**/api/scan?*',async route=>{
+      const cursor=new URL(route.request().url()).searchParams.get('cursor');
+      if(cursor)assert.equal(cursor,holdings[0]);
+      const i=cursor?1:0;
+      return route.fulfill({json:{wallet,mode:'mainnet-readonly',tokenAccounts:2,nextCursor:cursor?null:holdings[0],rows:[readOnlyRow(holdings[i],i)],notes:[]}});
+    });
+    await configured.goto(base,{waitUntil:'networkidle'});
+    await configured.getByRole('button',{name:'Wallet sales'}).click();
+    await configured.getByRole('button',{name:'Phantom',exact:true}).click();
+    await configured.getByRole('button',{name:/Test row 1/}).click();
+    await configured.getByRole('checkbox',{name:/Select holding/}).check();
+    await configured.getByRole('button',{name:'Load more holdings'}).click();
+    await configured.getByRole('button',{name:/Test row 2/}).click();
+    await configured.getByRole('checkbox',{name:/Select holding/}).check();
+    await configured.getByRole('button',{name:'Review 2 sales'}).click();
+    await configured.getByRole('alert').getByText(/Test: stale batch/).waitFor();
+    assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
+    await configured.close();
+    const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+    await mobile.goto(base,{waitUntil:'networkidle'});
+    if(output)await mobile.screenshot({path:join(output,'mobile.png'),fullPage:true});
+    assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),true);
+    await mobile.getByRole('button',{name:/Rust Club/}).click();
+    assert.equal(await mobile.getByText('No route returned',{exact:true}).isVisible(),true);
+    console.log(JSON.stringify({desktop:'Passed',mobile:'Passed at 390px (including horizontal overflow check)',api:'Read-only address, paginated mainnet selection and rejected batch (mocked); real unconfigured vault; receipt link wiring; no signing or broadcast',consoleErrors:errors}));
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

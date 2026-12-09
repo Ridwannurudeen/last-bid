@@ -1,0 +1,9 @@
+[toolchain]
+anchor_version = "0.31.1"
+
+[programs.localnet]
+last_bid = "Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt"
+
+[provider]
+cluster = "Localnet"
+wallet = "~/.config/solana/id.json"

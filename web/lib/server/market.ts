@@ -1,0 +1,40 @@
+import {Net} from '../../../src/providers.ts';
+import {scan} from '../../../src/probe.ts';
+import {pubkey} from '../../../src/core.ts';
+
+const inflight=new Map<string,Promise<any>>();
+const cache=new Map<string,{data:any,until:number}>();
+const scanEnv={...process.env,RPC_URL:process.env.LAST_BID_MAINNET_RPC_URL||process.env.MAINNET_RPC_URL||process.env.RPC_URL};
+const cacheMax=32;
+export const unavailable=(message:string,status=503)=>Response.json({error:message},{status,headers:{'cache-control':'no-store'}});
+export function walletFrom(req:Request) {const w=new URL(req.url).searchParams.get('wallet');return pubkey(w)?w:null;}
+export function limitedInput(x:unknown) {return typeof x==='object'&&x!==null&&!Array.isArray(x)?x as Record<string,unknown>:null;}
+export async function boundedBody(req:Request) {
+  const size=Number(req.headers.get('content-length')??0);
+  if(size>4096||!req.body)return null;
+  try {
+    const reader=req.body.getReader(), chunks:Uint8Array[]=[];let total=0;
+    for(;;){const r=await reader.read();if(r.done)break;if((total+=r.value.length)>4096){await reader.cancel();return null;}chunks.push(r.value);}
+    return limitedInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  } catch{return null;}
+}
+export async function mainnet(wallet:string,cursor?:string){
+  const key=wallet+(cursor?':'+cursor:'');
+  const found=cache.get(key); if(found&&found.until>Date.now())return found.data;
+  if(inflight.has(key))return inflight.get(key);
+  if(inflight.size>=2)throw new Error('Queue full');
+  const signal=AbortSignal.timeout(42_000);
+  const net=new Net(scanEnv,fetch,signal);
+  const promise=scan(net,wallet,{cap:8,cursor,signal}).then(data=>{
+    if(cache.size>=cacheMax)cache.delete(cache.keys().next().value!);
+    cache.set(key,{data,until:Date.now()+60_000});return data;
+  }).finally(()=>inflight.delete(key));
+  inflight.set(key,promise);return promise;
+}
+export function localEvidence(hash:string) {
+  for(const entry of cache.values()){
+    if(entry.until<Date.now())continue;
+    const row=entry.data.rows.find((row:any)=>row.evidenceHash===hash);if(row)return row.evidence;
+  }
+  return null;
+}

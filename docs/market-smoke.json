@@ -1,0 +1,39 @@
+{
+  "liquid": {
+    "kind": "sellable",
+    "outMicros": "60929425",
+    "url": "https://api.jup.ag/swap/v2/order?inputMint=So11111111111111111111111111111111111111112&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount=1000000000",
+    "at": "2026-12-09T19:24:12.142Z",
+    "status": 200
+  },
+  "dust": {
+    "kind": "dust",
+    "outMicros": "6154",
+    "url": "https://api.jup.ag/swap/v2/order?inputMint=So11111111111111111111111111111111111111112&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount=100000",
+    "at": "2026-12-09T19:24:12.411Z",
+    "status": 200
+  },
+  "pools": {
+    "kind": "live",
+    "observed": [
+      {
+        "address": "4attA51Kz2DH9dZA9upJ1yWi5h12CdZaNJja1icNb7AY",
+        "reserveMicros": "1945913256928300"
+      }
+    ],
+    "sources": [
+      "https://api.geckoterminal.com/api/v2/networks/solana/tokens/So11111111111111111111111111111111111111112/pools?page=1"
+    ],
+    "at": "2026-12-09T19:24:15.794Z"
+  },
+  "unavailable": {
+    "kind": "unknown",
+    "reason": "Unverified quote response (HTTP 400)",
+    "url": "https://api.jup.ag/swap/v2/order?inputMint=11111111111111111111111111111111&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount=1000000000",
+    "at": "2026-12-09T19:24:15.941Z",
+    "status": 400
+  },
+  "capturedAt": "2026-12-09T19:24:15.941Z",
+  "mode": "read-only; no wallet",
+  "walletGate": "NOT RUN"
+}

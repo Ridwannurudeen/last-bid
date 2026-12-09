@@ -1,0 +1,13 @@
+import {Net} from '../src/providers.ts';
+import {SOL} from '../src/core.ts';
+const net=new Net();
+const liquid=await net.quoteUSDC(SOL,'1000000000');
+const quoteMicros=liquid.outMicros?BigInt(liquid.outMicros):0n;
+const units=quoteMicros?6000000000000n/quoteMicros:0n;
+const requestedDust=units>0n?String(units):'1';
+const dust={...await net.quoteUSDC(SOL,requestedDust),requestedLamports:requestedDust};
+const pools=await net.pools(SOL);
+const unavailable=await net.quoteUSDC('11111111111111111111111111111111','1000000000');
+const result={liquid,dust,pools,unavailable,capturedAt:new Date().toISOString(),mode:'read-only; no wallet',walletGate:'NOT RUN'};
+console.log(JSON.stringify(result,null,2));
+process.exitCode=liquid.kind==='sellable'&&dust.kind==='dust'&&pools.kind==='live'&&unavailable.kind==='unknown'?0:1;

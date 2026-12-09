@@ -1,0 +1,458 @@
+import {Connection,Keypair,PublicKey,Transaction,VersionedTransaction,SystemProgram,clusterApiUrl} from '@solana/web3.js';
+import type {AccountInfo,ConnectionConfig,ParsedTransactionWithMeta,TransactionInstruction} from '@solana/web3.js';
+import {Net} from '../../../src/providers.ts';
+import {reviewedSaleEvidence} from '../../../src/approval.ts';
+import {isAbsolute} from 'node:path';
+import {hash,TOKEN,TOKEN22,pubkey,SOL,raw} from '../../../src/core.ts';
+import {ata,createBuyerAta,discriminator,feeInstructions,instructions,parseConfig,pda,resaleInstruction} from './abi.ts';
+import {archiveEvidence,getEvidence,hasDurableEvidence} from './evidence-store.ts';
+import {approveMarketAsset,marketGateStatus} from './market-approval.ts';
+
+export {getEvidence};
+export type Cluster='devnet'|'mainnet-beta';
+export type Asset={mint:string,source:string};
+const LOADER=new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
+const DEVNET=clusterApiUrl('devnet');
+const MIN_TREASURY=1_000_000n;
+const MAX_U64=(1n<<64n)-1n;
+export const MAX_ASSETS=4;
+export const GENESIS:Record<Cluster,string>={
+  devnet:'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
+  'mainnet-beta':'5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+};
+const RATE=new Map<string,number>();
+const INFLIGHT=new Set<string>();
+const SYS=SystemProgram.programId;
+function fixture(){return (process.env.LAST_BID_DEVNET_FIXTURE_MINTS??'').split(',').map(x=>x.trim()).filter(Boolean);}
+function p(r:PublicKey){return r.toBase58();}
+function tokenProgram(key:PublicKey){return key.equals(new PublicKey(TOKEN))||key.equals(new PublicKey(TOKEN22));}
+function clockSeconds(){return BigInt(Math.floor(Date.now()/1000));}
+type SolAccount=AccountInfo<Buffer>;
+type Snapshot={program:PublicKey,wallet:PublicKey,config:ReturnType<typeof parseConfig>,treasuryLamports:bigint,walletLamports:bigint,assets:Loaded[]};
+type Loaded={source:PublicKey,mint:PublicKey,token:PublicKey,vault:PublicKey,amount:bigint,decimals:number,rentRefund:bigint,vaultExists:boolean,vaultPrefunded:bigint};
+type ReviewInputs={cluster:Cluster,wallet:string,assets:Asset[]};
+type PreparedConfig={cluster:Cluster,program:PublicKey,rpc:string,mints:string[]};
+export class ReviewError extends Error {
+  readonly status:number;
+  constructor(message:string,status=409){super(message);this.status=status;}
+}
+const reject=(msg:string,status=409):never=>{throw new ReviewError(msg,status);};
+
+export function clusterOf(value:unknown):Cluster|null {
+  return value==='devnet'||value==='mainnet-beta'?value:null;
+}
+function asUrl(value:unknown) {
+  if(typeof value!=='string'||!value)return null;
+  try{const u=new URL(value);return u.protocol==='https:'?u.href:null;}catch{return null;}
+}
+function validSigner(value:string) {
+  const key=new PublicKey(value);
+  return !key.equals(SYS)&&PublicKey.isOnCurve(key.toBytes());
+}
+function parseAddress(value:unknown):string {
+  if(!pubkey(value))return reject('Enter a valid Solana address.',400);
+  return value;
+}
+function transferEligibleMint(mint:string) {
+  if(mint===SOL||mint==='9pan9bMn5HatX4EJdBwg9VgCa7Uz5HL8N1m5D3NdXejP')return reject('Wrapped SOL is not supported.');
+}
+function systemLamports(a:SolAccount|null,message:string) {
+  if(!a||!a.owner.equals(SYS)||a.executable||a.data.length!==0||!Number.isSafeInteger(a.lamports)||a.lamports<0)return reject(message);
+  return BigInt(a.lamports);
+}
+function uintLamports(amount:number,message:string) {
+  if(!Number.isSafeInteger(amount)||amount<0)return reject(message);
+  return BigInt(amount);
+}
+function rawConfig(cluster:Cluster):PreparedConfig|null {
+  const main=cluster==='mainnet-beta';
+  const program=main?process.env.LAST_BID_MAINNET_PROGRAM_ID:process.env.LAST_BID_DEVNET_PROGRAM_ID;
+  const rendered=main?process.env.NEXT_PUBLIC_LAST_BID_MAINNET_PROGRAM_ID:process.env.NEXT_PUBLIC_LAST_BID_DEVNET_PROGRAM_ID;
+  const peer=main?process.env.LAST_BID_DEVNET_PROGRAM_ID:process.env.LAST_BID_MAINNET_PROGRAM_ID;
+  const devnetOverride=process.env.LAST_BID_DEVNET_RPC_URL;
+  const rpc=main?asUrl(process.env.LAST_BID_MAINNET_RPC_URL??process.env.MAINNET_RPC_URL):devnetOverride?asUrl(devnetOverride):DEVNET;
+  const mints=main?[]:fixture();
+  if(!pubkey(program)||program===peer||program!==rendered||!rpc||(!main&&(!mints.length||mints.some(m=>!pubkey(m)||m===SOL))))return null;
+  return {cluster,program:new PublicKey(program),rpc,mints:[...new Set(mints)]};
+}
+function signerOf(cluster:Cluster) {
+  const main=cluster==='mainnet-beta';
+  const ours=main?process.env.LAST_BID_MAINNET_EVIDENCE_SIGNER_BASE64:process.env.LAST_BID_DEVNET_EVIDENCE_SIGNER_BASE64;
+  const other=main?process.env.LAST_BID_DEVNET_EVIDENCE_SIGNER_BASE64:process.env.LAST_BID_MAINNET_EVIDENCE_SIGNER_BASE64;
+  try{
+    const secret=Buffer.from(ours??'','base64');
+    if(secret.length!==64||secret.toString('base64')!==ours)return null;
+    const key=Keypair.fromSecretKey(secret);
+    if(other){
+      const peer=Buffer.from(other,'base64');
+      if(peer.length===64&&peer.subarray(32).equals(key.publicKey.toBuffer()))return null;
+    }
+    return key;
+  }catch{return null;}
+}
+async function readiness(c:Cluster){
+  const configured=rawConfig(c);
+  if(!configured)return {enabled:false,programId:null,reason:c==='devnet'?'Devnet fixtures are not configured.':'Mainnet deployment is not configured.'};
+  if(c==='mainnet-beta'&&process.env.LAST_BID_ENABLE_MAINNET!=='true')return {enabled:false,programId:p(configured.program),reason:'Mainnet sales are disabled.'};
+  let durable=false;
+  try{durable=hasDurableEvidence();}catch{return {enabled:false,programId:p(configured.program),reason:'Evidence storage is not configured correctly.'};}
+  if(c==='devnet'&&!durable&&!(process.env.LAST_BID_EVIDENCE_DIRECTORY&&isAbsolute(process.env.LAST_BID_EVIDENCE_DIRECTORY)))return {enabled:false,programId:p(configured.program),reason:'Devnet evidence storage is not configured.'};
+  if(c==='mainnet-beta'&&(!durable||!await marketGateStatus().catch(()=>false)))return {enabled:false,programId:p(configured.program),reason:'Mainnet needs a verified market gate and durable evidence.'};
+  if(!signerOf(c))return {enabled:false,programId:p(configured.program),reason:'This cluster does not have its own evidence signer.'};
+  return {enabled:true,programId:p(configured.program),reason:null};
+}
+export async function clusterAvailability(cluster:Cluster){return readiness(cluster);}
+export async function availability(){
+  const [d,m]=await Promise.all([readiness('devnet'),readiness('mainnet-beta')]);
+  return {clusters:{devnet:d,'mainnet-beta':m},maxAssets:MAX_ASSETS};
+}
+async function configured(cluster:Cluster,issue=false,deadline?:AbortSignal){
+  if(issue){
+    const a=await readiness(cluster);
+    if(!a.enabled)return reject(a.reason??'Sales unavailable.',503);
+  }
+  const c=rawConfig(cluster);
+  if(!c)return reject('This cluster has no configured Last Bid program.',503);
+  // Disable mainnet signing/resale on any missing operational or evidence prerequisite.
+  const network:ConnectionConfig['fetch']=(input,init)=>{
+    const bound=AbortSignal.timeout(9000);
+    const signal=AbortSignal.any([bound,...(deadline?[deadline]:[]),...(init?.signal?[init.signal]:[])]);
+    return fetch(input,{...init,signal,redirect:'error'});
+  };
+  const conn=new Connection(c.rpc,{commitment:'confirmed',disableRetryOnRateLimit:true,fetch:network});
+  if(await conn.getGenesisHash()!==GENESIS[cluster])return reject('Unable to verify the requested Solana cluster.',503);
+  return {...c,conn};
+}
+export function allowance(arg:{wallet:string,cluster?:Cluster,mint?:string,source?:string}){
+  const key=(arg.cluster??'devnet')+'|'+arg.wallet;
+  if((RATE.get(key)??0)>Date.now()-4000)return false;
+  if(RATE.size>=128)RATE.delete(RATE.keys().next().value!);
+  RATE.set(key,Date.now());
+  return true;
+}
+export function reviewInput(rawInput:Record<string,unknown>|null):ReviewInputs {
+  const j=rawInput;
+  if(!j)return reject('Invalid sale review.',400);
+  const cluster=clusterOf(j.cluster??'devnet');
+  if(!cluster)return reject('Choose a supported Solana cluster.',400);
+  const wallet=parseAddress(j.wallet);
+  if(!validSigner(wallet))return reject('Sales need a wallet-controlled signer account.',400);
+  const list=j.assets===undefined?[{mint:j.mint,source:j.source}]:j.assets;
+  if(!Array.isArray(list)||list.length<1||list.length>MAX_ASSETS)return reject('Choose between 1 and '+MAX_ASSETS+' source token accounts.',400);
+  const assets:Asset[]=list.map(item=>{
+    if(!item||typeof item!=='object'||Array.isArray(item))return reject('Invalid source token account selection.',400);
+    const mint=parseAddress(item.mint), source=parseAddress(item.source);
+    transferEligibleMint(mint);
+    return {mint,source};
+  });
+  if(new Set(assets.map(a=>a.source)).size!==assets.length)return reject('Each source token account can appear only once.',400);
+  return {cluster,wallet,assets};
+}
+export async function devnetRows(wallet:string) {
+  const c=await configured('devnet');
+  const net=new Net({...process.env,RPC_URL:c.rpc});
+  const all=await net.accounts(wallet);
+  const rows=[];
+  for(const a of all.filter(a=>c.mints.includes(a.mint)).slice(0,8)){
+    const transfer=await net.transfer(a,wallet);
+    rows.push({...a,status:transfer.kind==='ok'?'eligible':'blocked',transfer,
+      quote:{kind:'unknown',reason:'Devnet fixture. No market check performed.'},
+      pools:{kind:'unknown',reason:'Devnet fixture. No CoinGecko market check performed.'},
+      trades:{kind:'unknown',reason:'Devnet fixture. No trade check performed.'},
+      purchase:{kind:'unknown',reason:'Devnet fixture. Purchase check is skipped.'},
+      costMicros:null,lotDates:[],costSource:null,evidenceHash:null});
+  }
+  return {wallet,mode:'devnet',rows,tokenAccounts:all.length,scanned:rows.length,notes:['DEVNET DEMO: allowlisted fixture tokens only. Market and purchase checks are not performed on this cluster.', 'No real funds or mainnet sales.']};
+}
+function verifiedToken(a:SolAccount|null, mint:PublicKey, owner:PublicKey, target?:PublicKey){
+  if(!a||!tokenProgram(a.owner)||a.executable||target&&!a.owner.equals(target))return reject('Token account owner is unsupported.');
+  const d=a.data, t22=p(a.owner)===TOKEN22;
+  if(d.length!==165&&(!t22||d.length!==170||d[165]!==2||d.readUInt16LE(166)!==7||d.readUInt16LE(168)!==0))
+    return reject('This token account has unsupported extensions.');
+  if(!d.subarray(0,32).equals(mint.toBuffer())||!d.subarray(32,64).equals(owner.toBuffer())||
+    d[108]!==1||d.readUInt32LE(72)!==0||d.readUInt32LE(109)!==0||
+    (d.readUInt32LE(129)!==0&&(d.readUInt32LE(129)!==1||!d.subarray(133,165).equals(owner.toBuffer()))))
+    return reject('Token account is frozen, delegated, wrapped, or not owned by the reviewed wallet.');
+  return {token:a.owner,amount:d.readBigUInt64LE(64),lamports:uintLamports(a.lamports,'Unexpected token account funding.')};
+}
+function verifiedMint(m:SolAccount|null, token?:PublicKey){
+  if(!m||!tokenProgram(m.owner)||m.executable||token&&!m.owner.equals(token)||m.data.length!==82||m.data[45]!==1)
+    return reject('Mint is unavailable or has unsupported extensions.');
+  return {token:m.owner,decimals:m.data[44]};
+}
+function verifiedProgram(pi:SolAccount|null,ci:SolAccount|null,program:PublicKey){
+  if(!pi?.executable||!pi.owner.equals(LOADER)||!ci?.owner.equals(program)||ci.executable)
+    return reject('The configured Last Bid deployment is unavailable.',503);
+  const out=parseConfig(ci.data);
+  if(out.paused)return reject('Last Bid is paused on this cluster.');
+  return out;
+}
+async function snapshot(conn:Connection,program:PublicKey,wallet:PublicKey,a:Asset[]):Promise<Snapshot>{
+  const configKey=pda(program,'config'),tr=pda(program,'treasury'),va=pda(program,'vault');
+  // Fetch both possible canonical addresses in the same RPC snapshot; mint owner dictates which is trusted.
+  const base=[program,configKey,tr,wallet];
+  const groups=a.map(one=>{
+    const mint=new PublicKey(one.mint),source=new PublicKey(one.source);
+    return {mint,source,legacy:ata(va,mint,new PublicKey(TOKEN)),extended:ata(va,mint,new PublicKey(TOKEN22))};
+  });
+  const addresses=[...base,...groups.flatMap(g=>[g.mint,g.source,g.legacy,g.extended])];
+  const [pi,ci,ti,wi,...items]=await conn.getMultipleAccountsInfo(addresses,'confirmed');
+  const config=verifiedProgram(pi,ci,program);
+  const treasuryLamports=systemLamports(ti,'Treasury is unavailable.');
+  const walletLamports=systemLamports(wi,'The selected wallet cannot pay Solana network fees.');
+  const assets=groups.map((g,i)=>{
+    const [mi,si,li,ei]=items.slice(i*4,i*4+4);
+    const {token,decimals}=verifiedMint(mi);
+    const {amount,lamports}=verifiedToken(si,g.mint,wallet,token);
+    if(!amount)return reject('Source balance is empty.');
+    const extended=p(token)===TOKEN22;
+    const paired=extended?ei:li,vault=extended?g.extended:g.legacy;
+    if(g.source.equals(vault))return reject('Source token account cannot be the Last Bid vault.');
+    const vaultExists=!!paired?.owner.equals(token);
+    const vaultPrefunded=paired&&!vaultExists?systemLamports(paired,'Unexpected vault allocation.'):0n;
+    if(vaultExists)verifiedToken(paired,g.mint,va,token);
+    return {source:g.source,mint:g.mint,token,vault,amount,decimals,rentRefund:lamports,vaultExists,vaultPrefunded};
+  });
+  return {program,wallet,config,treasuryLamports,walletLamports,assets};
+}
+export function projectedTerms(args:{exists:boolean,prefunded:bigint,rent:bigint,sourceRefund:bigint,price:bigint,flatFee:bigint,networkFee:bigint,treasury:bigint,wallet:bigint}) {
+  const {exists,prefunded,rent,sourceRefund,price,flatFee,networkFee,treasury,wallet}=args;
+  const rentDue=exists||prefunded>=rent?0n:rent-prefunded;
+  const serviceFee=exists?flatFee:rentDue;
+  const sellerProceeds=sourceRefund+price-serviceFee-networkFee;
+  const treasuryPeakDebit=rentDue+(price>serviceFee?price-serviceFee:0n);
+  if(sourceRefund<serviceFee||sellerProceeds<0n)return reject('The wallet would lose lamports after the reviewed service and Solana fees.');
+  if(wallet<networkFee)return reject('The wallet needs enough SOL to pay the network fee before rent returns.');
+  if(treasury<treasuryPeakDebit+MIN_TREASURY)return reject('Treasury cannot cover the ordered sale and vault rent.');
+  return {rentDue,serviceFee,afterTreasury:treasury-rentDue-price+serviceFee,afterWallet:wallet+sellerProceeds,sellerProceeds};
+}
+function snapshotStillMatches(x:Snapshot,y:Snapshot) {
+  if(x.config.index!==y.config.index||x.config.price!==y.config.price||x.config.fee!==y.config.fee||
+    !x.config.signer.equals(y.config.signer)||x.assets.length!==y.assets.length)return false;
+  return x.assets.every((a,i)=>{
+    const b=y.assets[i];
+    return a.source.equals(b.source)&&a.token.equals(b.token)&&a.amount===b.amount&&a.rentRefund===b.rentRefund&&
+      a.vaultExists===b.vaultExists&&a.vaultPrefunded===b.vaultPrefunded;
+  });
+}
+export async function sale(single:{wallet:string,mint:string,source:string,cluster?:Cluster}) {
+  return reviewSale(reviewInput(single));
+}
+type ReviewTransport={
+  open:typeof configured, signer:typeof signerOf,
+  market:(asset:Parameters<typeof approveMarketAsset>[0],signal?:AbortSignal)=>ReturnType<typeof approveMarketAsset>, gate:()=>Promise<boolean>,
+  durable:()=>boolean, archive:typeof archiveEvidence,
+};
+const trustedReview:ReviewTransport={open:configured,signer:signerOf,market:approveMarketAsset,gate:marketGateStatus,durable:hasDurableEvidence,archive:archiveEvidence};
+export async function reviewSale(input:ReviewInputs,transport:ReviewTransport=trustedReview) {
+  // One global in-process guard plus per-wallet route throttle constrains provider work.
+  if(INFLIGHT.size>=3)return reject('Too many sales are being reviewed. Try again shortly.',429);
+  const job=input.cluster+'|'+input.wallet;
+  if(INFLIGHT.has(job))return reject('A review is already in progress for this wallet.',429);
+  INFLIGHT.add(job);
+  try{return await issue(input,transport);}
+  finally{INFLIGHT.delete(job);}
+}
+async function issue({cluster,wallet,assets}:ReviewInputs,t:ReviewTransport){
+  const deadline=AbortSignal.timeout(55_000);
+  const notExpired=()=>{if(deadline.aborted)return reject('Review timed out without offering a transaction. Try fewer source accounts.',503);};
+  const c=await t.open(cluster,true,deadline), seller=new PublicKey(wallet);
+  if(cluster==='devnet'&&assets.some(a=>!c.mints.includes(a.mint)))return reject('Only configured devnet test mints can be sold.');
+  const signer=t.signer(cluster);
+  if(!signer)return reject('No evidence signer is available for this cluster.',503);
+  const first=await snapshot(c.conn,c.program,seller,assets);
+  if(!first.config.signer.equals(signer.publicKey)||first.config.price===0n)return reject('The configured oracle does not match the program.',503);
+  notExpired();
+  const market:any[]=[];
+  if(cluster==='mainnet-beta'){
+    const results=await Promise.allSettled(first.assets.map(a=>t.market({wallet,mint:p(a.mint),source:p(a.source),amount:String(a.amount)},deadline)));
+    notExpired();
+    if(results.some(x=>x.status==='rejected'))return reject('Market or purchase evidence did not pass. No transaction was offered.');
+    for(const x of results)if(x.status==='fulfilled')market.push(x.value);
+    if(market.some(x=>!x||typeof x!=='object'||Array.isArray(x)))return reject('The market response could not be proven.');
+  }
+  const [latest,snap]=await Promise.all([c.conn.getLatestBlockhash('confirmed'),snapshot(c.conn,c.program,seller,assets)]);
+  if(!snapshotStillMatches(first,snap))return reject('Program state or source balances changed. Review the batch again.');
+  const expiry=clockSeconds()+180n,seen=new Set<string>();
+  // Only newly funded vaults actually need rent estimates. Estimate once per distinct token program.
+  const rents=new Map<number,bigint>();
+  const sizes=[...new Set(snap.assets.filter(a=>!a.vaultExists).map(a=>p(a.token)===TOKEN22?170:165))];
+  await Promise.all(sizes.map(async length=>rents.set(length,uintLamports(await c.conn.getMinimumBalanceForRentExemption(length,'confirmed'),'Vault rent quote is unavailable.'))));
+  const drafts=snap.assets.map((a,offset)=>{
+    const index=snap.config.index+BigInt(offset);
+    if(index>=MAX_U64)return reject('Sale sequence is exhausted.',503);
+    const vaultKey=p(a.vault),exists=a.vaultExists||seen.has(vaultKey),length=p(a.token)===TOKEN22?170:165;
+    const rent=rents.get(length)??0n;
+    const reimbursement=exists?0n:rent>a.vaultPrefunded?rent-a.vaultPrefunded:0n;
+    const service=exists?snap.config.fee:reimbursement;
+    const base={program:c.program,seller,source:a.source,mint:a.mint,token:a.token,amount:a.amount,expiry,price:snap.config.price,feeBound:service,index};
+    // The pricing RPC sees a deliberately invalid Ed25519 signature, never a signed
+    // placeholder approval. It only needs the exact message layout and signature counts.
+    const feeQuote=buildTx(latest,seller,feeInstructions({...base,evidenceHash:'01'.repeat(32)},signer.publicKey));
+    seen.add(vaultKey);
+    return {a,index,exists,rent,base,feeQuote};
+  });
+  const fetchedFees=await Promise.all(drafts.map(d=>c.conn.getFeeForMessage(d.feeQuote.compileMessage(),'confirmed')));
+  notExpired();
+  let treasury=snap.treasuryLamports,walletFunding=snap.walletLamports;
+  const proposed=drafts.map(({a,index,exists,rent,base},offset)=>{
+    const q=fetchedFees[offset];
+    if(q.value===null)return reject('Solana network fee is not available.',503);
+    const fee=uintLamports(q.value,'Solana network fee is not available.');
+    const step=projectedTerms({exists,prefunded:a.vaultPrefunded,rent,sourceRefund:a.rentRefund,
+      price:snap.config.price,flatFee:snap.config.fee,networkFee:fee,treasury,wallet:walletFunding});
+    treasury=step.afterTreasury; walletFunding=step.afterWallet;
+    const summary={priceLamports:String(snap.config.price),feeLamports:String(step.serviceFee),
+      rentRefundLamports:String(a.rentRefund),networkFeeLamports:String(fee)};
+    const intent={wallet,source:p(a.source),mint:p(a.mint),amount:String(a.amount)};
+    if(cluster==='mainnet-beta'&&!reviewedSaleEvidence(market[offset],intent).accepted)
+      return reject('Market evidence became stale or changed while preparing the batch. Review again.');
+    const evidence={...(cluster==='mainnet-beta'?market[offset]:{}),schema:'last-bid-evidence/1',stage:'approved-unsigned',
+      mode:cluster==='devnet'?'devnet-fixture':'mainnet-readonly',cluster,programId:p(c.program),...intent,decimals:a.decimals,tokenProgram:p(a.token),...summary,
+      saleIndex:String(index),slotSequence:String(index),expiresAt:String(expiry),reviewedAt:new Date().toISOString(),
+      marketChecked:cluster==='mainnet-beta',purchaseChecked:cluster==='mainnet-beta'};
+    const evidenceHash=hash(evidence);
+    const tx=buildTx(latest,seller,instructions({...base,evidenceHash},signer.secretKey));
+    return {a,tx,evidence,evidenceHash,summary,index,intent};
+  });
+  // Future ordinals cannot simulate against pre-batch state. Only simulate the first and
+  // disclose that later packets require sequential confirmation and a fresh preflight.
+  const firstWire=encode(proposed[0].tx);
+  const confirmed=await c.conn.getBlockHeight('confirmed');
+  notExpired();
+  if(latest.lastValidBlockHeight-confirmed<25||expiry-clockSeconds()<30n)return reject('Review expired while assembling the batch. Try again.');
+  if(cluster==='mainnet-beta'&&(!await t.gate().catch(()=>false)||!t.durable()))return reject('Mainnet gate or evidence storage is unavailable.',503);
+  if(cluster==='mainnet-beta'&&proposed.some(q=>!reviewedSaleEvidence(q.evidence,q.intent).accepted))return reject('Market evidence is no longer fresh. Review again.');
+  notExpired();
+  const archived=await Promise.all(proposed.map(q=>t.archive(q.evidence,cluster)));
+  notExpired();
+  if(archived.some((id,i)=>id!==proposed[i].evidenceHash))return reject('Evidence could not be retained.',503);
+  if(cluster==='mainnet-beta'&&proposed.some(q=>!reviewedSaleEvidence(q.evidence,q.intent).accepted))return reject('Market evidence expired before review could be delivered.');
+  // Even an unsigned seller packet carries an authentic oracle signature. Do not
+  // expose those bytes outside this process (including the simulation RPC) until all
+  // evidence is durably retained. Staged evidence is not a confirmed sale receipt.
+  const [_,height]=await Promise.all([simulation(c.conn,firstWire),c.conn.getBlockHeight('confirmed')]);
+  notExpired();
+  if(latest.lastValidBlockHeight-height<20||expiry-clockSeconds()<25n)return reject('Review expired before delivery. Try again.');
+  return {cluster,wallet,programId:p(c.program),transactions:proposed.map((q,i)=>({
+    base64:(i===0?firstWire:encode(q.tx)).toString('base64'),blockhash:latest.blockhash,lastValidBlockHeight:latest.lastValidBlockHeight,
+    mint:p(q.a.mint),source:p(q.a.source),amount:String(q.a.amount),evidenceHash:q.evidenceHash,summary:q.summary,saleIndex:String(q.index),
+    simulation:i===0?'passed':'after-previous-finalized',
+  }))};
+}
+function buildTx(latest:{blockhash:string,lastValidBlockHeight:number},payer:PublicKey,ixs:TransactionInstruction[]){
+  return new Transaction({feePayer:payer,...latest}).add(...ixs);
+}
+function encode(tx:Transaction){
+  const b=tx.serialize({requireAllSignatures:false,verifySignatures:false});
+  if(b.length>1232)return reject('Unsigned transaction exceeds the Solana packet limit.',503);
+  return b;
+}
+async function simulation(conn:Connection,wire:Buffer){
+  const sim=await conn.simulateTransaction(VersionedTransaction.deserialize(wire),{sigVerify:false,commitment:'confirmed'});
+  if(sim.value.err)return reject('The transaction did not pass simulation. Refresh the review.');
+}
+export async function sourceForAction(cluster:Cluster,wallet:string,mint:string,requested:string|null){
+  // Wallet acknowledgement is always next; this path only reads balances.
+  const c=await configured(cluster,true);
+  if(cluster==='devnet'&&!c.mints.includes(mint))return reject('Only configured devnet fixtures are supported.');
+  const net=new Net({...process.env,RPC_URL:c.rpc});
+  const all=await net.accounts(wallet);
+  const hits=all.filter(x=>x.mint===mint&&(!requested||x.address===requested));
+  if(hits.length!==1)return reject('Exactly one matching source account must be selected.');
+  return hits[0].address;
+}
+export async function vaultState(cluster:Cluster='devnet'){
+  const c=await configured(cluster), key=pda(c.program,'config'), auth=pda(c.program,'vault');
+  const [acc,v1,v2]=await Promise.all([c.conn.getAccountInfo(key,'finalized'),c.conn.getParsedTokenAccountsByOwner(auth,{programId:new PublicKey(TOKEN)},'finalized'),c.conn.getParsedTokenAccountsByOwner(auth,{programId:new PublicKey(TOKEN22)},'finalized')]);
+  if(!acc?.owner.equals(c.program))return reject('Vault source unavailable.',503);
+  const conf=parseConfig(acc.data);
+  const vault=[...v1.value,...v2.value].map(r=>{
+    const i=r.account.data.parsed?.info,tokenProgram=p(r.account.owner);
+    return {mint:i?.mint,amount:i?.tokenAmount?.amount,address:p(r.pubkey),tokenProgram};
+  }).filter(r=>pubkey(r.mint)&&raw(r.amount)&&r.amount!=='0'&&tokenProgram(new PublicKey(r.tokenProgram))&&r.address===p(ata(auth,new PublicKey(r.mint),new PublicKey(r.tokenProgram))));
+  return {mode:cluster,cluster,programId:p(c.program),vaultAuthority:p(auth),sequence:String(conf.index),totalSales:String(conf.finalizedSales),resalePriceLamports:String(conf.resale),paused:conf.paused,mints:c.mints.length,vault};
+}
+export async function reviewResale(cluster:Cluster,wallet:string,mintAddress:string){
+  if(!pubkey(wallet)||!validSigner(wallet)||!pubkey(mintAddress))return reject('Enter a wallet and mint.',400);
+  transferEligibleMint(mintAddress);
+  const c=await configured(cluster,true), buyer=new PublicKey(wallet),mint=new PublicKey(mintAddress);
+  const tr=pda(c.program,'treasury'),va=pda(c.program,'vault'),key=pda(c.program,'config');
+  const [pi,ci,mi,bi]=await c.conn.getMultipleAccountsInfo([c.program,key,mint,buyer],'confirmed');
+  const conf=verifiedProgram(pi,ci,c.program), funds=systemLamports(bi,'Buyer wallet is unavailable.');
+  const {token}=verifiedMint(mi);
+  const source=ata(va,mint,token),buyerAta=ata(buyer,mint,token);
+  const [vault,buyerToken,treasury]=await c.conn.getMultipleAccountsInfo([source,buyerAta,tr],'confirmed');
+  systemLamports(treasury,'Resale treasury is unavailable.');
+  const {amount}=verifiedToken(vault,mint,va,token);
+  if(amount===0n||conf.resale===0n)return reject('This vault has no token balance available to buy.');
+  const buyerExists=!!buyerToken?.owner.equals(token);
+  let buyerAtaRent=0n;
+  if(buyerExists)verifiedToken(buyerToken,mint,buyer,token);
+  else{
+    const fund=buyerToken?systemLamports(buyerToken,'Existing buyer token address is unsupported.'):0n;
+    const quote=uintLamports(await c.conn.getMinimumBalanceForRentExemption(p(token)===TOKEN22?170:165,'confirmed'),'Buyer rent quote unavailable.');
+    buyerAtaRent=quote>fund?quote-fund:0n;
+  }
+  const ixs=buyerExists?[]:[createBuyerAta(buyer,mint,token)];
+  ixs.push(resaleInstruction({program:c.program,buyer,mint,token,amount,price:conf.resale}));
+  const latest=await c.conn.getLatestBlockhash('confirmed'),tx=buildTx(latest,buyer,ixs);
+  const q=await c.conn.getFeeForMessage(tx.compileMessage(),'confirmed');
+  if(q.value===null)return reject('Network fee unavailable.',503);
+  const network=uintLamports(q.value,'Network fee unavailable.');
+  if(funds<conf.resale+buyerAtaRent+network)return reject('The wallet cannot cover the reviewed price, rent, and fees.');
+  const wire=encode(tx);
+  await simulation(c.conn,wire);
+  return {cluster,wallet,programId:p(c.program),base64:wire.toString('base64'),
+    blockhash:latest.blockhash,lastValidBlockHeight:latest.lastValidBlockHeight,mint:mintAddress,source:p(source),amount:String(amount),
+    summary:{priceLamports:String(conf.resale),networkFeeLamports:String(network),buyerAtaRentLamports:String(buyerAtaRent)}};
+}
+
+function decode58(s:string){
+  const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  if(!s||s.length>500)throw Error('Invalid encoded event');
+  let n=0n;for(const c of s){const i=alphabet.indexOf(c);if(i<0)throw Error('Invalid encoded event');n=n*58n+BigInt(i);}
+  const bytes:number[]=[];for(;n>0;n>>=8n)bytes.push(Number(n&255n));bytes.reverse();
+  return Buffer.concat([Buffer.alloc(s.match(/^1+/)?.[0].length??0),Buffer.from(bytes)]);
+}
+export function eventFrom(data:Buffer){
+  if(data.length!==216||!data.subarray(0,8).equals(Buffer.from('e445a52e51cb9a1d','hex'))||
+    !data.subarray(8,16).equals(discriminator('event:SaleEvent')))throw Error('Not a Last Bid SaleEvent');
+  const field=(i:number)=>new PublicKey(data.subarray(i,i+32)).toBase58();
+  const u=(i:number)=>String(data.readBigUInt64LE(i));
+  const ts=Number(data.readBigInt64LE(200));
+  if(!Number.isSafeInteger(ts)||ts<0||ts>4_102_444_800)throw Error('Bad event timestamp');
+  return {wallet:field(16),mint:field(48),source:field(80),amount:u(112),priceLamports:u(120),feeLamports:u(128),
+    rentRefundLamports:u(136),netBeforeNetworkFeeLamports:u(144),vaultRentLamports:u(152),evidenceHash:data.subarray(160,192).toString('hex'),
+    slot:u(192),soldAt:new Date(ts*1000).toISOString(),saleId:u(208)};
+}
+export async function confirmedReceipt(signature:string,cluster:Cluster='devnet'){
+  if(!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)||decode58(signature).length!==64)return reject('Invalid Solana transaction signature.',400);
+  const {program,conn}=await configured(cluster);
+  const tx=await conn.getParsedTransaction(signature,{commitment:'finalized',maxSupportedTransactionVersion:0});
+  if(!tx)return null;
+  return decodeConfirmedReceipt(tx,program,signature,cluster);
+}
+export function decodeConfirmedReceipt(tx:ParsedTransactionWithMeta,program:PublicKey,signature:string,cluster:Cluster){
+  if(tx.transaction.signatures[0]!==signature)return reject('Finalized signature does not match the requested record.');
+  if(!tx.meta||tx.meta.err)return reject('The finalized transaction failed.');
+  const outer=tx.transaction.message.instructions;
+  const ix=outer[1];
+  if(outer.length!==2||!('data' in ix)||!ix.programId.equals(program)||!outer[0].programId.equals(new PublicKey('Ed25519SigVerify111111111111111111111111111'))||ix.accounts.length!==13)return reject('Not a finalized Last Bid sale.');
+  const data=decode58(ix.data);
+  if(data.length!==80||!data.subarray(0,8).equals(discriminator('global:sell')))return reject('Not a finalized Last Bid sale.');
+  const group=tx.meta.innerInstructions?.find(i=>i.index===1);
+  const hits=group?.instructions.flatMap(i=>{
+    if(!('data' in i)||!i.programId.equals(program))return [];
+    try{return [eventFrom(decode58(i.data))];}catch{return [];}
+  })??[];
+  if(hits.length!==1)return reject('No unique finalized Last Bid event.');
+  const r=hits[0];
+  if(r.wallet!==p(ix.accounts[3])||r.source!==p(ix.accounts[4])||r.mint!==p(ix.accounts[5])||
+    r.amount!==String(data.readBigUInt64LE(8))||r.evidenceHash!==data.subarray(16,48).toString('hex')||
+    r.priceLamports!==String(data.readBigUInt64LE(56))||BigInt(r.feeLamports)>data.readBigUInt64LE(64)||r.saleId!==String(data.readBigUInt64LE(72))||
+    r.slot!==String(tx.slot)||p(tx.transaction.message.accountKeys[0].pubkey)!==r.wallet||
+    BigInt(r.rentRefundLamports)+BigInt(r.priceLamports)-BigInt(r.feeLamports)!==BigInt(r.netBeforeNetworkFeeLamports))return reject('Finalized event does not match the reviewed sale.');
+  const fee=uintLamports(tx.meta.fee,'Finalized network fee is unavailable.');
+  return {...r,signature,cluster,networkFeeLamports:String(fee),netLamports:String(BigInt(r.netBeforeNetworkFeeLamports)-fee)};
+}

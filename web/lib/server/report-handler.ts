@@ -1,0 +1,58 @@
+import {MarketSources,referenceInputs} from './report-sources.ts';
+import {createRecord,reportCsv} from '../../../src/report.ts';
+import type {ChainReceipt,Currency,Report,ReportCluster} from '../../../src/report.ts';
+import {reportPdf} from '../../../src/report-pdf.ts';
+
+const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff'};
+const SIG=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+const err=(error:string,status:number)=>Response.json({error},{status,headers});
+
+type ReportDeps={
+  confirmedReceipt:(signature:string,cluster:ReportCluster)=>Promise<ChainReceipt|null>;
+  getEvidence:(id:string)=>Promise<unknown>;
+  newMarket?:()=>MarketSources;
+};
+export function reportHandler(deps:ReportDeps){
+let active=0;
+return async function GET(req:Request){
+  const q=new URL(req.url).searchParams;
+  const signatures=q.getAll('signature');
+  if(!signatures.length||signatures.length>5||new Set(signatures).size!==signatures.length||signatures.some(s=>!SIG.test(s)))
+    return err('Use one to five distinct Solana transaction signatures.',400);
+  const givenCluster=q.get('cluster');
+  if(givenCluster!=='mainnet-beta'&&givenCluster!=='mainnet'&&givenCluster!=='devnet')return err('Specify the settlement cluster.',400);
+  const cluster:ReportCluster=givenCluster==='devnet'?'devnet':'mainnet-beta';
+  const currency=q.get('currency')??'usd';
+  if(currency!=='usd'&&currency!=='eur'&&currency!=='gbp')return err('Unsupported report currency.',400);
+  if(cluster==='devnet'&&currency!=='usd')return err('Devnet receipts do not use a fiat currency.',400);
+  const format=q.get('format')??'json';
+  if(!['json','csv','pdf'].includes(format))return err('Invalid report format.',400);
+  if(active>=3)return err('Report generation is busy. Try again shortly.',429);
+  active++;
+  try {
+    let settlements:(ChainReceipt|null)[];
+    try {
+      settlements=await Promise.all(signatures.map(s=>deps.confirmedReceipt(s,cluster)));
+    } catch { return err('Unable to verify the requested Last Bid settlement on the selected cluster.',409); }
+    if(settlements.some((r,i)=>!r||r.signature!==signatures[i]||r.cluster!==cluster))return err('Every settlement must have a finalized Last Bid receipt on the selected cluster.',409);
+    const results=settlements as ChainReceipt[];
+    if(new Set(results.map(r=>r.wallet)).size!==1)return err('A combined report must contain one wallet only.',400);
+    const market=deps.newMarket?.()??new MarketSources();
+    const records=[];
+    // Deterministic allocation of the bounded data call budget; do not race rows against one another.
+    for(const receipt of results){
+      const raw=await deps.getEvidence(receipt.evidenceHash).catch(()=>null);
+      const {evidence,price,fx,marketContext}=await referenceInputs(receipt,raw,market,currency as Currency);
+      records.push(createRecord(receipt,evidence,price,currency as Currency,fx,marketContext));
+    }
+    const report:Report={schema:'last-bid-export/1',cluster,currency,records};
+    const name='last-bid-'+(cluster==='devnet'?'devnet-test-receipts':'token-disposal-record');
+    const reply=(body:BodyInit,type:string)=>new Response(body,{headers:{...headers,'content-type':type,
+      'content-disposition':'attachment; filename="'+name+'.'+format+'"'}});
+    if(format==='csv')return reply(reportCsv(report),'text/csv; charset=utf-8');
+    if(format==='pdf')return reply(new Uint8Array(reportPdf(report)),'application/pdf');
+    return reply(JSON.stringify(report,null,2)+'\n','application/json; charset=utf-8');
+  }catch{return err('Could not build a report from verified records. No transaction was sent.',503);}
+  finally{active--;}
+};
+}
