@@ -28,3 +28,7 @@ scripts/verify-mvp.sh
 The private package includes the exact emulator binary (no keypair). In a source checkout without it, use the SBF build instructions in the on-chain README first. Rust test command and artifact digest are in [onchain/PROOF.md](../onchain/PROOF.md).
 
 For browser checks with a production process on localhost, run `python3 scripts/browser-smoke.py --out artifacts/browser` using a configured Playwright Chromium. No paid or owner account is required. The staged credential guard is not a complete history scan; complete the latter before a public Git change.
+
+## Solana Action HTTP smoke check
+
+Start the unconfigured local app with `npm --prefix web run dev`, then run `node scripts/verify-actions-http.mjs` (pass a local origin if you chose another port). Dev and production both use webpack because the web app imports shared modules from the repository root. The smoke check verifies the mapping, cross-origin preflights, different Mainnet and Devnet chain IDs, disabled metadata when unconfigured, and invalid POST refusal. Use an explicit `?cluster=devnet` in the Devnet Action URL; omission intentionally selects Mainnet, whose sale path is disabled by default. This is not a third-party Blink render, a successful sale transaction, or a deployment.
