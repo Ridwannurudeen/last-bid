@@ -1,10 +1,10 @@
 # Competition video script and acceptance shots
 
-**Target: 2:35 hard cut.** Record only commissioned, reproducible flows. If a real market result or chain action is absent, show the labelled local/devnet result but do not imply mainnet use. Retain a raw version of each shot with date, signed-out access and transaction explorer proof for replay.
+**Target: 2:35 hard cut.** [Sol Incinerator already offers nominal Solana sales](https://sol-incinerator.com/tax). Do not pitch buying rather than burning as novel. Lead with a still-routable or unverified holding Last Bid refuses, then show a finalized sale whose receipt binds the reviewed evidence and disclosed terms. Record only commissioned, reproducible flows. If a real market result or chain action is absent, show the labelled local/devnet result but do not imply mainnet use. Retain a raw version of each shot with date, signed-out access and transaction explorer proof for replay.
 
 | Time | Shot / actual proof | Narration prompt |
 |---|---|---|
-| 0:00–0:12 | Open on the completed test sale, custody and receipt in one frame, with chain badge visible. | “A Solana token can stay in your wallet after buyers disappear. Last Bid gives it a documented exit.” |
+| 0:00–0:12 | Open on one clearly refused holding (still routable or unknown), with the selected wallet mode visible. | “A dust quote does not make a token worthless. Here’s the evidence that stops us from offering this sale.” |
 | 0:12–0:38 | Live read-only scan of the verified public demo address; expand one exact observed no-route/dust candidate and one still-routable control. | “The quote is sized to what this wallet actually holds. A dust quote by itself cannot qualify.” |
 | 0:38–0:59 | CoinGecko records: exact-mint reserves, seven-day market window and observed purchase source. If provider is unavailable, show it remains unknown. | “CoinGecko can say no to a sale. Missing data never turns into a zero.” |
 | 0:59–1:31 | Real test wallet confirms audited terms, selected full balance, source closure and net. Show the visible approval, then finalized explorer link after a jump cut. | “The wallet approves the entire reviewed balance. The program checks that exact signed evidence before it moves tokens.” |

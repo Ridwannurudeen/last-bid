@@ -2,7 +2,7 @@
 
 **Last Bid — a receipt for the Solana tokens your wallet cannot sell**
 
-A token can stay in your wallet after buyers disappear. Last Bid checks whether Jupiter can quote the entire balance, then checks CoinGecko’s indexed pools, recent trades and purchase history. If the reviewed evidence supports a disposal, it prepares a sale into a public vault. This is a transfer for a disclosed price, not a burn.
+A token can stay in your wallet after buyers disappear. Last Bid checks whether Jupiter can quote the entire balance, then checks CoinGecko’s indexed pools, recent trades and purchase history. If the reviewed evidence supports a disposal, it prepares a sale into a public vault. This is a transfer for a disclosed price, not a burn. Nominal Solana sales already exist; the product’s focus is a conservative market and purchase gate, visibly refusing unverifiable holdings, and tying a finalized receipt to the evidence behind that sale.
 
 **What CoinGecko does:** Exact-mint pool reserves and seven-day trading can stop a sale even if Jupiter quotes less than a cent. Wallet trade data supports purchase verification. Missing data is shown as unknown and cannot authorize a sale. Historical SOL prices and exact pool candles add context to the report. Devnet fixtures skip live market and purchase checks and are labeled as tests.
 

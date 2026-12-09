@@ -37,28 +37,50 @@ export function fifo(events:Trade[], amount:bigint) {
   return {costMicros:String(lots.reduce((a,b)=>a+b.cost,0n)),lotDates:[...new Set(lots.map(l=>new Date(l.ts).toISOString()))],costSource:[...new Set(lots.map(l=>l.source))].join('+'),lots:lots.map(l=>({amount:String(l.amount),costMicros:String(l.cost),acquiredAt:new Date(l.ts).toISOString(),source:l.source,signature:l.signature,...(l.pool?{pool:l.pool}:{})}))};
 }
 
-export function coinHistory(net:Net,wallet:string):Promise<Awaited<ReturnType<typeof fetchCoinHistory>>> {
-  return net.marketCache('wallet-history:'+wallet,async()=>{
-    const r=await fetchCoinHistory(net,wallet);
+const WALLET_HISTORY_WINDOW_SECONDS=30*24*3600;
+export function walletTradeWindows(now=Date.now(),windows=3){
+  if(!Number.isFinite(now)||now<0||!Number.isInteger(windows)||windows<1||windows>6)throw Error('Invalid wallet history window');
+  const last=Math.floor(now/1000);
+  const date=(s:number)=>new Date(s*1000).toISOString().slice(0,19);
+  return Array.from({length:windows},(_,i)=>{
+    const end=last-i*WALLET_HISTORY_WINDOW_SECONDS;
+    return {from:date(end-WALLET_HISTORY_WINDOW_SECONDS+1),to:date(end)};
+  });
+}
+export function coinHistory(net:Net,wallet:string,windows=3):Promise<Awaited<ReturnType<typeof fetchCoinHistory>>> {
+  return net.marketCache('wallet-history:'+wallet+':'+windows,async()=>{
+    const r=await fetchCoinHistory(net,wallet,windows);
     return {...r,kind:r.complete?'known':'unknown'};
   });
 }
-async function fetchCoinHistory(net:Net,wallet:string) {
-  if(!net.credentials)return {complete:false,trades:[],pnl:'not requested: Analyst access needed',sources:[]};
-  const sources:string[]=[];const trades:any[]=[];let cursor:string|null=null;const seen=new Set<string>();
-  let complete=false;
-  for(let page=0;page<4;page++){
-    const r=await net.cg('/networks/solana/wallets/'+wallet+'/trades',{per_page:'300',...(cursor?{cursor}:{})});
-    sources.push(r.url);
-    if(r.status!==200||!Array.isArray(r.payload?.data)||!Object.hasOwn(r.payload?.meta??{},'next_cursor'))break;
-    trades.push(...r.payload.data.map((x:any)=>x.attributes));
-    const next=r.payload.meta.next_cursor;
-    if(next===null){complete=true;break;}
-    if(typeof next!=='string'||!next||seen.has(next))break;
-    seen.add(next);cursor=next;
-  }
-  const p=await net.cg('/wallets/'+wallet+'/pnl',{networks:'solana'});
-  return {complete,trades,sources,pnl:p.status===200&&Array.isArray(p.payload?.data)?'available; not used as cost authority':'unavailable',pnlSource:p.url};
+export async function fetchCoinHistory(net:Net,wallet:string,windows=3,now=Date.now()) {
+  const ranges=walletTradeWindows(now,windows);
+  if(!net.credentials)return {complete:false,trades:[],pnl:'not requested: Analyst access needed',sources:[],coverage:[]};
+  const within=async(range:{from:string;to:string})=>{
+    const seen=new Set<string>();const sources:string[]=[];const rows:any[]=[];
+    let cursor:string|null=null,complete=false;
+    for(let page=0;page<4;page++){
+      const r=await net.cg('/networks/solana/wallets/'+wallet+'/trades',{...range,per_page:'300',...(cursor?{cursor}:{})});
+      sources.push(r.url);
+      if(r.status!==200||!Array.isArray(r.payload?.data)||!Object.hasOwn(r.payload?.meta??{},'next_cursor'))break;
+      const from=Date.parse(range.from+'Z'),to=Date.parse(range.to+'Z')+999;
+      const attrs=r.payload.data.map((x:any)=>x?.attributes);
+      if(attrs.some((x:any)=>{const ms=Date.parse(x?.block_timestamp);return !Number.isFinite(ms)||ms<from||ms>to;}))break;
+      rows.push(...attrs);
+      const next:unknown=r.payload.meta.next_cursor;
+      if(next===null){complete=true;break;}
+      if(typeof next!=='string'||!next||seen.has(next))break;
+      seen.add(next);cursor=next;
+    }
+    return {sources,rows,coverage:{...range,complete,rows:rows.length,pages:sources.length}};
+  };
+  const p=net.cg('/wallets/'+wallet+'/pnl',{networks:'solana'});
+  const pages=[];
+  // Bound fanout even in a six-window research probe.
+  for(let i=0;i<ranges.length;i+=3)pages.push(...await Promise.all(ranges.slice(i,i+3).map(within)));
+  const pnl=await p;
+  return {complete:pages.every(x=>x.coverage.complete),trades:pages.flatMap(x=>x.rows),sources:pages.flatMap(x=>x.sources),
+    coverage:pages.map(x=>x.coverage),pnl:pnl.status===200&&Array.isArray(pnl.payload?.data)?'available; not used as cost authority':'unavailable',pnlSource:pnl.url};
 }
 export function indexedRows(h:Awaited<ReturnType<typeof coinHistory>>,wallet:string,a:any) {
   const relevant=h.trades.filter(x=>x&& (x.from_token_address===a.mint||x.to_token_address===a.mint));

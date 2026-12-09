@@ -176,3 +176,25 @@ test('native swap proof requires exact signed wrapped funding spent inside Jupit
   const altered=structuredClone(t);altered.meta.innerInstructions[0].instructions[0].parsed.info.amount='799999';
   assert.equal(rpcSwap(altered,wallet,a),null);
 });
+
+test('wallet trade history requests explicit nonoverlapping windows and follows each cursor',async()=>{
+  const {walletTradeWindows,fetchCoinHistory}=await import('../src/history.ts');
+  const now=Date.parse('2026-12-09T20:00:00Z');
+  const ranges=walletTradeWindows(now,3);
+  assert.equal(Date.parse(ranges[0].from+'Z')-Date.parse(ranges[1].to+'Z'),1000);
+  const seen:string[]=[];
+  const net=new Net({COINGECKO_API_KEY:'fixture'},(async(url:any)=>{
+    const u=new URL(url);
+    if(u.pathname.endsWith('/pnl'))return Response.json({data:[]});
+    const from=u.searchParams.get('from'),to=u.searchParams.get('to'),cursor=u.searchParams.get('cursor');
+    assert.ok(from&&to);
+    seen.push(from);
+    if(from===ranges[1].from)return Response.json({data:[{attributes:{block_timestamp:'2025-01-01T00:00:00Z'}}],meta:{next_cursor:null}});
+    return Response.json({data:[],meta:{next_cursor:cursor?null:'more'}});
+  }) as typeof fetch);
+  const h=await fetchCoinHistory(net,SOL,3,now);
+  assert.equal(seen.length,5);
+  assert.deepEqual(h.coverage.map(x=>x.complete),[true,false,true]);
+  assert.equal(h.complete,false);
+  assert.equal(h.trades.length,0);
+});

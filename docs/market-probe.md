@@ -24,3 +24,10 @@ Bucket a = live Jupiter output of at least one cent; bucket b = a recognized no-
 The *actionable eligibility* decision is separate from bucket b. It requires the five source checks, not just market-size or quote output. Poll failure, empty versus unavailable, and missing purchase proof are separately represented. Tickers are display-only; all decisions use the exact mint. Do not add a mainnet signer until real schema captures, support limits, and percentile coverage are verified.
 
 **Status: not run, by owner request to leave wallet work pending.** No pass, fail, competitor comparison or customer demand claim.
+
+
+## Window coverage and judge proof
+
+Wallet trades default to a short recent window. Set explicit paired ranges: three adjacent 30-day windows for the normal scanner or approval refresh, and six for the full CLI research probe. Follow a separate cursor for each window. A capped, repeated, denied, or inconsistent page is not complete. The probe reports from/to, pages and rows per window; these are bounded observed trades, not a verified lifetime transfer history. Cross-check the exact account balance and keep an irreconcilable basis unknown. CoinGecko wallet transfers can identify a candidate transaction, but an inbound transfer or a SOL balance movement alone never proves a purchase.
+
+Preserve the original 20% gate separately from the count that passed every eligibility check and the count with independently reviewed net proceeds. The latter is explicitly unmeasured without current terms and a real fee quote. Test equal current deposits, older deposits and an existing vault in the approved pilot; verify actual fees after finality.

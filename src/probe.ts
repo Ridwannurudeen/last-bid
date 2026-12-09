@@ -10,7 +10,7 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   const remaining=accounts.filter(a=>(!options.source||a.address===options.source)&&(!options.cursor||a.address>options.cursor))
     .sort((a,b)=>a.address<b.address?-1:a.address===b.address?0:1);
   const scope=remaining.slice(0,options.cap??20);
-  const h=await coinHistory(net,wallet);
+  const h=await coinHistory(net,wallet,options.fallback&&!options.source?6:3);
   const mintCount=new Map<string,number>();
   for(const a of accounts)mintCount.set(a.mint,1+(mintCount.get(a.mint)??0));
   const rows:any[]=[];
@@ -43,7 +43,7 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   }
   const nextCursor=rows.length&&rows.length<remaining.length?rows.at(-1)?.address??null:null;
   return {wallet,mode:'mainnet-readonly',rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
-    history:{complete:h.complete,pnl:h.pnl,sources:h.sources,pnlSource:h.pnlSource??null},
+    history:{complete:h.complete,coverage:h.coverage,pnl:h.pnl,sources:h.sources,pnlSource:h.pnlSource??null},
     notes:['Read-only. No sell transactions are generated for mainnet.',
       'Unpriced assets and incomplete records remain unknown. Evidence covers the named venues and time window only.',
       'Dollar estimates are screening estimates, not filing-ready tax figures.',
@@ -52,10 +52,11 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
     timings:{elapsedMs:Date.now()-begin}};
 }
 export function summarize(report:any){
-  let b=0n, denominator=0n, a=0n,c=0n, unverifiedCostBudget=0n, quoteMissing=0, purchaseHits=0, bucketB=0, knownRows=0;
+  let b=0n, denominator=0n, a=0n,c=0n, unverifiedCostBudget=0n, quoteMissing=0, purchaseHits=0, bucketB=0, knownRows=0, eligibleRows=0;
   for(const r of report.rows) {
     const bucket=r.transfer.kind==='blocked'?'c':r.transfer.kind!=='ok'?'other':r.quote.kind==='sellable'?'a':['dust','no_route'].includes(r.quote.kind)?'b':'other';
     if(bucket==='b'){bucketB++;if(r.purchase.source==='coingecko_trades')purchaseHits++;}
+    if(r.status==='eligible')eligibleRows++;
     if(bucket==='other')quoteMissing++;
     if(r.costMicros===null)continue;
     knownRows++;
@@ -70,7 +71,8 @@ export function summarize(report:any){
   const usable=report.complete&&denominator>0n&&knownRows>0&&quoteMissing===0;
   return {wallet:report.wallet,usable,passes:usable&&b*5n>=denominator,scanned:report.scanned,tokenAccounts:report.tokenAccounts,knownRows,
     lossProxyMicros:{a:String(a),b:String(b),c:String(c),unverified:String(unverifiedCostBudget),knownCostDenominator:String(denominator)},
-    purchaseRecord:{indexed:purchaseHits,noRouteOrDust:bucketB,needsRpcFallback:bucketB>0&&purchaseHits*10<bucketB*7},quoteMissing};
+    purchaseRecord:{indexed:purchaseHits,noRouteOrDust:bucketB,needsRpcFallback:bucketB>0&&purchaseHits*10<bucketB*7},quoteMissing,
+    fullyEligibleRows:eligibleRows,positiveNetRows:null,positiveNetStatus:'Not measured. A current transaction fee, vault reimbursement and exact payout are required.',tradeWindows:report.history?.coverage??[]};
 }
 export function probeSummary(reports:any[],owner:string|null) {
   const summaries=reports.map(summarize);
