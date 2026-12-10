@@ -46,7 +46,7 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   const nextCursor=rows.length&&rows.length<remaining.length?rows.at(-1)?.address??null:null;
   return {wallet,mode:'mainnet-readonly',rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
     history:{complete:h.complete,coverage:h.coverage,pnl:h.pnl,sources:h.sources,pnlSource:h.pnlSource??null},
-    notes:['Read-only. No sell transactions are generated for mainnet.',
+    notes:['This probe is read-only. Mainnet sales stay disabled unless the verified market gate passes.',
       'Unpriced assets and incomplete records remain unknown. Evidence covers the named venues and time window only.',
       'Dollar estimates are screening estimates, not filing-ready tax figures.',
       !net.credentials?'CoinGecko Analyst not configured: no seven-day or indexed-buy inference.':'CoinGecko Analyst request enabled; inspect source states for each row.',
