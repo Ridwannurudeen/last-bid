@@ -4,6 +4,14 @@ const now=()=>new Date().toISOString();
 const paused=(n:number)=>new Promise(r=>setTimeout(r,n));
 const absolute=(base:string,path:string,params:Record<string,string>)=>base+path+'?'+new URLSearchParams(params);
 const sourceCache=new Map<string,{until:number,value:any}>();
+const metadataMintExtensions=new Set(['metadataPointer','tokenMetadata']);
+const accountExtensions=new Set(['immutableOwner']);
+function extensionNames(value:unknown):string[]|null {
+  if(value===undefined)return [];
+  if(!Array.isArray(value)||value.some(x=>!x||typeof x.extension!=='string'||!x.extension))return null;
+  const names=value.map(x=>x.extension as string);
+  return new Set(names).size===names.length?names:null;
+}
 export class Net {
   credentials=false;
   rpcUrl:string;
@@ -89,18 +97,24 @@ export class Net {
       return r.value.map((x:any)=>{
         const i=x?.account?.data?.parsed?.info;
         if(!pubkey(x?.pubkey)||!pubkey(i?.mint)||i?.owner!==wallet||x.account.owner!==program||!raw(i?.tokenAmount?.amount))throw Error('Malformed token account inventory');
-        return {address:x.pubkey,mint:i.mint,amount:i.tokenAmount.amount,decimals:i.tokenAmount.decimals,program,state:i.state,delegate:i.delegate??null,closeAuthority:i.closeAuthority??null,lamports:x.account.lamports};
+        return {address:x.pubkey,mint:i.mint,amount:i.tokenAmount.amount,decimals:i.tokenAmount.decimals,program,state:i.state,delegate:i.delegate??null,closeAuthority:i.closeAuthority??null,lamports:x.account.lamports,tokenExtensions:extensionNames(i.extensions)};
       });}));
     return sets.flat().filter(x=>BigInt(x.amount)>0n);
   }
   async transfer(a:any,wallet:string) {
     if(a.state!=='initialized'||a.mint===SOL||a.delegate|| (a.closeAuthority&&a.closeAuthority!==wallet))return {kind:'blocked',reason:'Frozen, delegated, wrapped SOL, or separately controlled close authority'};
     if(a.program===TOKEN)return {kind:'ok'};
+    if(a.program!==TOKEN22)return {kind:'unknown',reason:'Unsupported token program'};
+    if(a.tokenExtensions===null)return {kind:'unknown',reason:'Token-2022 account extensions could not be decoded'};
+    if((a.tokenExtensions??[]).some((name:string)=>!accountExtensions.has(name)))return {kind:'blocked',reason:'Token-2022 account has unsupported extensions'};
     try{
       const m=await this.rpc('getAccountInfo',[a.mint,{encoding:'jsonParsed',commitment:'finalized'}]); const e=m?.value?.data?.parsed?.info;
       if(!e||m.value.owner!==TOKEN22)return {kind:'unknown',reason:'Token-2022 mint unavailable'};
-      // Restricted to extension-free mints for the first implementation.
-      return Array.isArray(e.extensions)&&e.extensions.length?{kind:'blocked',reason:'Token-2022 mint has extensions'}:{kind:'ok'};
+      const names=extensionNames(e.extensions);
+      if(names===null)return {kind:'unknown',reason:'Token-2022 mint extensions could not be decoded'};
+      return names.some(name=>!metadataMintExtensions.has(name))
+        ?{kind:'blocked',reason:'Token-2022 mint has unsupported extensions',extensions:names}
+        :{kind:'ok',extensions:names};
     } catch {return {kind:'unknown',reason:'Token-2022 mint unavailable'};}
   }
   async marketCache(key:string,lookup:()=>Promise<any>){

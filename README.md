@@ -49,12 +49,15 @@ Jupiter requests quote the full balance to SOL, without a taker. A validated rou
 ## Verify and ship
 
 ```sh
+git config --local core.hooksPath .githooks
 python3 scripts/check-secrets.py
 npm run check && npm test
 npm --prefix web ci
 npm --prefix web test
 npm --prefix web run build
 ```
+
+Before making a repo public, run `gitleaks git --log-opts='--all' --redact=100 --no-banner .` against the exact repository and all refs to be shared. Configure the local hook after every fresh clone; the hook blocks known key patterns in staged files, but is not a substitute for checking Git history.
 
 [On-chain build and tests](onchain/README.md) · [Five-wallet probe and gate](docs/market-probe.md) · [Report method](docs/reporting.md) · [Release runbook](docs/launch-checklist.md) · [Submission draft](docs/submission-draft.md)
 

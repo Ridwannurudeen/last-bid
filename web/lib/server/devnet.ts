@@ -6,6 +6,7 @@ import {isAbsolute} from 'node:path';
 import {hash,TOKEN,TOKEN22,pubkey,SOL,raw} from '../../../src/core.ts';
 import {ata,createBuyerAta,discriminator,feeInstructions,instructions,parseConfig,pda,resaleInstruction} from './abi.ts';
 import {archiveEvidence,getEvidence,hasDurableEvidence} from './evidence-store.ts';
+import {supportedMintLayout} from './mint-layout.ts';
 import {approveMarketAsset,marketGateStatus} from './market-approval.ts';
 
 export {getEvidence};
@@ -176,7 +177,7 @@ function verifiedToken(a:SolAccount|null, mint:PublicKey, owner:PublicKey, targe
   return {token:a.owner,amount:d.readBigUInt64LE(64),lamports:uintLamports(a.lamports,'Unexpected token account funding.')};
 }
 function verifiedMint(m:SolAccount|null, token?:PublicKey){
-  if(!m||!tokenProgram(m.owner)||m.executable||token&&!m.owner.equals(token)||m.data.length!==82||m.data[45]!==1)
+  if(!m||!tokenProgram(m.owner)||m.executable||token&&!m.owner.equals(token)||!supportedMintLayout(m.data,p(m.owner)===TOKEN22))
     return reject('Mint is unavailable or has unsupported extensions.');
   return {token:m.owner,decimals:m.data[44]};
 }
