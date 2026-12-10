@@ -1,13 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import {allocatePacketFee,verifiedStaticTable,MAX_WIRE_BYTES} from '../static-lookup.ts';
-import {APPROVAL_DOMAIN} from '../../../src/chain-layout.ts';
+import {APPROVAL_DOMAIN,RESALE_HOLD_SECONDS} from '../../../src/chain-layout.ts';
 import {AddressLookupTableAccount,AddressLookupTableProgram,Connection,Keypair,PublicKey,Transaction,TransactionMessage,VersionedTransaction,SystemProgram,clusterApiUrl} from '@solana/web3.js';
 import type {AccountInfo,ConnectionConfig,ParsedTransactionWithMeta,TransactionInstruction} from '@solana/web3.js';
 import {Net} from '../../../src/providers.ts';
 import {reviewedSaleEvidence} from '../../../src/approval.ts';
 import {isAbsolute} from 'node:path';
 import {hash,TOKEN,TOKEN22,pubkey,SOL,raw} from '../../../src/core.ts';
-import {approvalDigest,ata,createBuyerAta,discriminator,feeInstructions,instructions,parseConfig,pda,resaleInstruction} from './abi.ts';
+import {ACTIVITY_SIZE,activityPda,approvalDigest,parseActivity,ata,createBuyerAta,discriminator,feeInstructions,instructions,parseConfig,pda,resaleInstruction} from './abi.ts';
 import {archiveEvidence,getEvidence,hasDurableEvidence} from './evidence-store.ts';
 import {supportedMintLayout} from './mint-layout.ts';
 import {approveMarketAsset,marketGateStatus} from './market-approval.ts';
@@ -32,7 +32,7 @@ function tokenProgram(key:PublicKey){return key.equals(new PublicKey(TOKEN))||ke
 function clockSeconds(){return BigInt(Math.floor(Date.now()/1000));}
 type SolAccount=AccountInfo<Buffer>;
 type Snapshot={program:PublicKey,wallet:PublicKey,config:ReturnType<typeof parseConfig>,treasuryLamports:bigint,walletLamports:bigint,assets:Loaded[]};
-type Loaded={source:PublicKey,mint:PublicKey,token:PublicKey,vault:PublicKey,amount:bigint,decimals:number,rentRefund:bigint,vaultExists:boolean,vaultPrefunded:bigint};
+type Loaded={source:PublicKey,mint:PublicKey,token:PublicKey,vault:PublicKey,amount:bigint,decimals:number,rentRefund:bigint,vaultExists:boolean,vaultPrefunded:bigint,activityExists:boolean,activityPrefunded:bigint};
 type ReviewInputs={cluster:Cluster,wallet:string,assets:Asset[],versioned?:boolean};
 type PreparedConfig={cluster:Cluster,program:PublicKey,rpc:string,mints:string[],lookup?:PublicKey};
 export class ReviewError extends Error {
@@ -200,13 +200,13 @@ async function snapshot(conn:Connection,program:PublicKey,wallet:PublicKey,a:Ass
     const mint=new PublicKey(one.mint),source=new PublicKey(one.source);
     return {mint,source,legacy:ata(va,mint,new PublicKey(TOKEN)),extended:ata(va,mint,new PublicKey(TOKEN22))};
   });
-  const addresses=[...base,...groups.flatMap(g=>[g.mint,g.source,g.legacy,g.extended])];
+  const addresses=[...base,...groups.flatMap(g=>[g.mint,g.source,g.legacy,g.extended,activityPda(program,g.mint)])];
   const [pi,ci,ti,wi,...items]=await conn.getMultipleAccountsInfo(addresses,'confirmed');
   const config=verifiedProgram(pi,ci,program);
   const treasuryLamports=systemLamports(ti,'Treasury is unavailable.');
   const walletLamports=systemLamports(wi,'The selected wallet cannot pay Solana network fees.');
   const assets=groups.map((g,i)=>{
-    const [mi,si,li,ei]=items.slice(i*4,i*4+4);
+    const [mi,si,li,ei,ai]=items.slice(i*5,i*5+5);
     const {token,decimals}=verifiedMint(mi);
     const {amount,lamports}=verifiedToken(si,g.mint,wallet,token);
     if(!amount)return reject('Source balance is empty.');
@@ -216,20 +216,22 @@ async function snapshot(conn:Connection,program:PublicKey,wallet:PublicKey,a:Ass
     const vaultExists=!!paired?.owner.equals(token);
     const vaultPrefunded=paired&&!vaultExists?systemLamports(paired,'Unexpected vault allocation.'):0n;
     if(vaultExists)verifiedToken(paired,g.mint,va,token);
-    return {source:g.source,mint:g.mint,token,vault,amount,decimals,rentRefund:lamports,vaultExists,vaultPrefunded};
+    const activity=verifiedActivity(ai,program),activityExists=activity!==null;
+    const activityPrefunded=ai&&!activityExists?systemLamports(ai,'Unexpected vault activity allocation.'):0n;
+    return {source:g.source,mint:g.mint,token,vault,amount,decimals,rentRefund:lamports,vaultExists,vaultPrefunded,activityExists,activityPrefunded};
   });
   return {program,wallet,config,treasuryLamports,walletLamports,assets};
 }
-export function projectedTerms(args:{exists:boolean,prefunded:bigint,rent:bigint,sourceRefund:bigint,price:bigint,flatFee:bigint,networkFee:bigint,treasury:bigint,wallet:bigint}) {
-  const {exists,prefunded,rent,sourceRefund,price,flatFee,networkFee,treasury,wallet}=args;
+export function projectedTerms(args:{activityRent?:bigint,exists:boolean,prefunded:bigint,rent:bigint,sourceRefund:bigint,price:bigint,flatFee:bigint,networkFee:bigint,treasury:bigint,wallet:bigint}) {
+  const {exists,prefunded,rent,sourceRefund,price,flatFee,networkFee,treasury,wallet,activityRent=0n}=args;
   const rentDue=exists||prefunded>=rent?0n:rent-prefunded;
   const serviceFee=exists?flatFee:rentDue;
   const sellerProceeds=sourceRefund+price-serviceFee-networkFee;
-  const treasuryPeakDebit=rentDue+(price>serviceFee?price-serviceFee:0n);
+  const treasuryPeakDebit=activityRent+rentDue+(price>serviceFee?price-serviceFee:0n);
   if(sourceRefund<serviceFee||sellerProceeds<0n)return reject('The wallet would lose lamports after the reviewed service and Solana fees.');
   if(wallet<networkFee)return reject('The wallet needs enough SOL to pay the network fee before rent returns.');
   if(treasury<treasuryPeakDebit+MIN_TREASURY)return reject('Treasury cannot cover the ordered sale and vault rent.');
-  return {rentDue,serviceFee,afterTreasury:treasury-rentDue-price+serviceFee,afterWallet:wallet+sellerProceeds,sellerProceeds};
+  return {rentDue,serviceFee,afterTreasury:treasury-activityRent-rentDue-price+serviceFee,afterWallet:wallet+sellerProceeds,sellerProceeds};
 }
 function snapshotStillMatches(x:Snapshot,y:Snapshot) {
   if(x.config.configVersion!==y.config.configVersion||x.config.price!==y.config.price||x.config.fee!==y.config.fee||
@@ -237,7 +239,7 @@ function snapshotStillMatches(x:Snapshot,y:Snapshot) {
   return x.assets.every((a,i)=>{
     const b=y.assets[i];
     return a.source.equals(b.source)&&a.token.equals(b.token)&&a.amount===b.amount&&a.rentRefund===b.rentRefund&&
-      a.vaultExists===b.vaultExists&&a.vaultPrefunded===b.vaultPrefunded;
+      a.vaultExists===b.vaultExists&&a.vaultPrefunded===b.vaultPrefunded&&a.activityExists===b.activityExists&&a.activityPrefunded===b.activityPrefunded;
   });
 }
 export async function sale(single:{wallet:string,mint:string,source:string,cluster?:Cluster}) {
@@ -292,12 +294,14 @@ async function issue({cluster,wallet,assets:requested,versioned}:ReviewInputs,t:
   const expiry=clockSeconds()+180n,seen=new Set<string>();
   // Only newly funded vaults actually need rent estimates. Estimate once per distinct token program.
   const rents=new Map<number,bigint>();
-  const sizes=[...new Set(snap.assets.filter(a=>!a.vaultExists).map(a=>p(a.token)===TOKEN22?170:165))];
+  const sizes:number[]=[...new Set(snap.assets.filter(a=>!a.vaultExists).map(a=>p(a.token)===TOKEN22?170:165))];
+  if(snap.assets.some(a=>!a.activityExists))sizes.push(ACTIVITY_SIZE);
   await Promise.all(sizes.map(async length=>rents.set(length,uintLamports(await c.conn.getMinimumBalanceForRentExemption(length,'confirmed'),'Vault rent quote is unavailable.'))));
   const configVersion=snap.config.configVersion;
   const drafts=snap.assets.map(a=>{
     const vaultKey=p(a.vault),exists=a.vaultExists||seen.has(vaultKey),length=p(a.token)===TOKEN22?170:165;
-    const rent=rents.get(length)??0n;
+    const rent=rents.get(length)??0n,activityMinimum=rents.get(ACTIVITY_SIZE)??0n;
+    const activityRent=a.activityExists||seen.has(vaultKey)||a.activityPrefunded>=activityMinimum?0n:activityMinimum-a.activityPrefunded;
     const reimbursement=exists?0n:rent>a.vaultPrefunded?rent-a.vaultPrefunded:0n;
     const service=exists?snap.config.fee:reimbursement;
     const base={program:c.program,seller,source:a.source,mint:a.mint,token:a.token,amount:a.amount,expiry,price:snap.config.price,feeBound:service,configVersion};
@@ -305,7 +309,7 @@ async function issue({cluster,wallet,assets:requested,versioned}:ReviewInputs,t:
     // placeholder approval. It only needs the exact message layout and signature counts.
     const feeQuote=feeInstructions({...base,evidenceHash:'01'.repeat(32)},signer.publicKey);
     seen.add(vaultKey);
-    return {a,exists,rent,base,feeQuote};
+    return {a,exists,rent,activityRent,base,feeQuote};
   });
   const makePacket=(ixs:TransactionInstruction[])=>table
     ?new VersionedTransaction(new TransactionMessage({payerKey:seller,recentBlockhash:latest.blockhash,instructions:ixs}).compileToV0Message([table]))
@@ -318,9 +322,9 @@ async function issue({cluster,wallet,assets:requested,versioned}:ReviewInputs,t:
   const fees=allocatePacketFee(packetFee,drafts.length);
   notExpired();
   let treasury=snap.treasuryLamports,walletFunding=snap.walletLamports;
-  const proposed=drafts.map(({a,exists,rent,base},offset)=>{
+  const proposed=drafts.map(({a,exists,rent,activityRent,base},offset)=>{
     const fee=fees[offset];
-    const step=projectedTerms({exists,prefunded:a.vaultPrefunded,rent,sourceRefund:a.rentRefund,
+    const step=projectedTerms({exists,prefunded:a.vaultPrefunded,rent,activityRent,sourceRefund:a.rentRefund,
       price:snap.config.price,flatFee:snap.config.fee,networkFee:fee,treasury,wallet:walletFunding});
     treasury=step.afterTreasury; walletFunding=step.afterWallet;
     const summary={priceLamports:String(snap.config.price),feeLamports:String(step.serviceFee),
@@ -385,6 +389,17 @@ export async function sourceForAction(cluster:Cluster,wallet:string,mint:string,
   if(hits.length!==1)return reject('Exactly one matching source account must be selected.');
   return hits[0].address;
 }
+function verifiedActivity(ai:SolAccount|null,program:PublicKey){
+  if(!ai||!ai.owner.equals(program))return null;
+  if(ai.executable)return reject('Invalid vault activity account.',503);
+  return parseActivity(ai.data);
+}
+function resaleAvailableAt(activity:ReturnType<typeof verifiedActivity>){
+  if(!activity)return null;
+  const seconds=activity.lastSaleAt+BigInt(RESALE_HOLD_SECONDS);
+  if(seconds<0n||seconds>4_102_444_800n)return reject('Unexpected vault holding deadline.',503);
+  return new Date(Number(seconds)*1000).toISOString();
+}
 export async function vaultState(cluster:Cluster='devnet'){
   const c=await configured(cluster), key=pda(c.program,'config'), auth=pda(c.program,'vault');
   const [acc,v1,v2]=await Promise.all([c.conn.getAccountInfo(key,'finalized'),c.conn.getParsedTokenAccountsByOwner(auth,{programId:new PublicKey(TOKEN)},'finalized'),c.conn.getParsedTokenAccountsByOwner(auth,{programId:new PublicKey(TOKEN22)},'finalized')]);
@@ -394,21 +409,32 @@ export async function vaultState(cluster:Cluster='devnet'){
     const i=r.account.data.parsed?.info,tokenProgram=p(r.account.owner);
     return {mint:i?.mint,amount:i?.tokenAmount?.amount,address:p(r.pubkey),tokenProgram};
   }).filter(r=>pubkey(r.mint)&&raw(r.amount)&&r.amount!=='0'&&tokenProgram(new PublicKey(r.tokenProgram))&&r.address===p(ata(auth,new PublicKey(r.mint),new PublicKey(r.tokenProgram))));
-  return {mode:cluster,cluster,programId:p(c.program),vaultAuthority:p(auth),sequence:String(conf.salesCount),totalSales:String(conf.finalizedSales),resalePriceLamports:String(conf.resale),paused:conf.paused,mints:c.mints.length,vault};
+  const records=[];
+  for(let i=0;i<vault.length;i+=100){
+    const rows=vault.slice(i,i+100),ai=await c.conn.getMultipleAccountsInfo(rows.map(r=>activityPda(c.program,new PublicKey(r.mint))),'finalized');
+    records.push(...rows.map((r,j)=>({...r,resaleAvailableAt:resaleAvailableAt(verifiedActivity(ai[j],c.program))})));
+  }
+  return {mode:cluster,cluster,programId:p(c.program),vaultAuthority:p(auth),sequence:String(conf.salesCount),totalSales:String(conf.finalizedSales),resalePriceLamports:String(conf.resale),paused:conf.paused,mints:c.mints.length,vault:records};
 }
-export async function reviewResale(cluster:Cluster,wallet:string,mintAddress:string){
+export async function reviewResale(cluster:Cluster,wallet:string,mintAddress:string,open:typeof configured=configured){
+  const deadline=AbortSignal.timeout(45_000);
   if(!pubkey(wallet)||!validSigner(wallet)||!pubkey(mintAddress))return reject('Enter a wallet and mint.',400);
   transferEligibleMint(mintAddress);
-  const c=await configured(cluster,true), buyer=new PublicKey(wallet),mint=new PublicKey(mintAddress);
+  const c=await open(cluster,true,deadline), buyer=new PublicKey(wallet),mint=new PublicKey(mintAddress);
   const tr=pda(c.program,'treasury'),va=pda(c.program,'vault'),key=pda(c.program,'config');
   const [pi,ci,mi,bi]=await c.conn.getMultipleAccountsInfo([c.program,key,mint,buyer],'confirmed');
   const conf=verifiedProgram(pi,ci,c.program), funds=systemLamports(bi,'Buyer wallet is unavailable.');
   const {token}=verifiedMint(mi);
   const source=ata(va,mint,token),buyerAta=ata(buyer,mint,token);
-  const [vault,buyerToken,treasury]=await c.conn.getMultipleAccountsInfo([source,buyerAta,tr],'confirmed');
+  const {value:[vault,buyerToken,treasury,activityInfo],context}=await c.conn.getMultipleAccountsInfoAndContext([source,buyerAta,tr,activityPda(c.program,mint)],'finalized');
   systemLamports(treasury,'Resale treasury is unavailable.');
   const {amount}=verifiedToken(vault,mint,va,token);
   if(amount===0n||conf.resale===0n)return reject('This vault has no token balance available to buy.');
+  const activity=verifiedActivity(activityInfo,c.program),available=resaleAvailableAt(activity);
+  if(!activity||!available)return reject('No finalized sale history is available for this vault.',503);
+  if(Date.parse(available)>Date.now())return reject("Vault resale is closed during this mint's 30-day holding period.");
+  await denyPriorSeller(c.conn,c.program,source,mint,buyer,conf.initializationSlot,context.slot,activity.salesCount);
+  if(deadline.aborted)return reject('Finalized seller history could not be verified.',503);
   const buyerExists=!!buyerToken?.owner.equals(token);
   let buyerAtaRent=0n;
   if(buyerExists)verifiedToken(buyerToken,mint,buyer,token);
@@ -449,6 +475,58 @@ export function eventFrom(data:Buffer){
     rentRefundLamports:u(136),netBeforeNetworkFeeLamports:u(144),vaultRentLamports:u(152),evidenceHash:data.subarray(160,192).toString('hex'),
     slot:u(192),soldAt:new Date(ts*1000).toISOString(),saleId:u(208)};
 }
+// Reconcile the canonical vault history against the finalized on-chain lifetime count.
+async function denyPriorSeller(conn:Connection,program:PublicKey,vault:PublicKey,mint:PublicKey,buyer:PublicKey,start:bigint,context:number,expectedCount:bigint){
+  const unverifiable=()=>reject('Finalized seller history could not be verified. No purchase was offered.',503);
+  const limit=16,pages=4;
+  if(!Number.isSafeInteger(context)||context<0||start>BigInt(context)||expectedCount<1n||expectedCount>BigInt(limit*pages*2))return unverifiable();
+  try{
+    const seen=new Set<string>(),saleIds=new Set<string>();
+    let before:string|undefined,last=Infinity;
+    for(let page=0;page<pages;page++){
+      const rows=await conn.getSignaturesForAddress(vault,{limit,before,minContextSlot:context},'finalized');
+      if(rows.length>limit)return unverifiable();
+      for(const row of rows){
+        if(!Number.isSafeInteger(row.slot)||row.slot<0||row.slot>last||seen.has(row.signature))return unverifiable();
+        last=row.slot;seen.add(row.signature);
+      }
+      const relevant=rows.filter(r=>r.slot<=context&&BigInt(r.slot)>=start&&!r.err);
+      for(let offset=0;offset<relevant.length;offset+=8){
+        const batch=relevant.slice(offset,offset+8);
+        const txs=await conn.getParsedTransactions(batch.map(r=>r.signature),{commitment:'finalized',maxSupportedTransactionVersion:0});
+        if(txs.length!==batch.length)return unverifiable();
+        for(const [j,tx] of txs.entries()){
+          const ref=batch[j];
+          if(!tx?.meta||tx.meta.err||tx.slot!==ref.slot||tx.transaction.signatures[0]!==ref.signature)return unverifiable();
+          for(const [index,ix] of tx.transaction.message.instructions.entries()){
+            if(!ix.programId.equals(program)||!('accounts' in ix))continue;
+            const data=decode58(ix.data);
+            if(!data.subarray(0,8).equals(discriminator('global:sell')))continue;
+            if(data.length!==80||ix.accounts.length!==14)return unverifiable();
+            if(!ix.accounts[6].equals(vault))continue;
+            const hits=tx.meta.innerInstructions?.find(r=>r.index===index)?.instructions.flatMap(inner=>{
+              if(!('data' in inner)||!inner.programId.equals(program))return [];
+              try{return [eventFrom(decode58(inner.data))];}catch{return [];}
+            })??[];
+            const r=hits[0];
+            if(hits.length!==1||!ix.accounts[11].equals(activityPda(program,mint))||!ix.accounts[5].equals(mint)||r.mint!==p(mint)||r.wallet!==p(ix.accounts[3])||
+                r.source!==p(ix.accounts[4])||r.slot!==String(tx.slot)||r.amount!==String(data.readBigUInt64LE(8))||
+                r.evidenceHash!==data.subarray(16,48).toString('hex'))return unverifiable();
+            if(saleIds.has(r.saleId))return unverifiable();
+            saleIds.add(r.saleId);
+            if(r.wallet===p(buyer))return reject('This wallet previously sold into this mint. Buy-back is not offered.');
+          }
+        }
+      }
+      // The PDA counts each successful sale for this mint, including grouped events.
+      // Archival claims or a short page alone do not prove the absence of a seller.
+      if(BigInt(saleIds.size)===expectedCount)return;
+      if(BigInt(saleIds.size)>expectedCount||rows.length<limit||BigInt(rows.at(-1)!.slot)<start)return unverifiable();
+      before=rows.at(-1)!.signature;
+    }
+  }catch(e){if(e instanceof ReviewError)throw e;return unverifiable();}
+  return unverifiable();
+}
 export async function confirmedReceipts(signature:string,cluster:Cluster='devnet'){
   if(!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)||decode58(signature).length!==64)return reject('Invalid Solana transaction signature.',400);
   const {program,conn}=await configured(cluster);
@@ -466,7 +544,7 @@ export function decodeConfirmedReceipts(tx:ParsedTransactionWithMeta,program:Pub
   const fees=allocatePacketFee(packetFee,outer.length/2);
   const receipts=fees.map((fee,index)=>{
   const offset=index*2,ix=outer[offset+1];
-  if(!('data' in ix)||!ix.programId.equals(program)||!outer[offset].programId.equals(new PublicKey('Ed25519SigVerify111111111111111111111111111'))||ix.accounts.length!==13)return reject('Not a finalized Last Bid sale.');
+  if(!('data' in ix)||!ix.programId.equals(program)||!outer[offset].programId.equals(new PublicKey('Ed25519SigVerify111111111111111111111111111'))||ix.accounts.length!==14||!ix.accounts[11].equals(activityPda(program,ix.accounts[5])))return reject('Not a finalized Last Bid sale.');
   const data=decode58(ix.data);
   if(data.length!==80||!data.subarray(0,8).equals(discriminator('global:sell')))return reject('Not a finalized Last Bid sale.');
   const signatureIx=outer[offset];

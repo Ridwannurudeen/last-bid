@@ -2,7 +2,7 @@ use anchor_lang::prelude::*;
 use anchor_lang::solana_program::{
     hash::hash, program_option::COption, sysvar::instructions::ID as INSTRUCTIONS_ID,
 };
-use anchor_lang::system_program::{self, Transfer};
+use anchor_lang::system_program::{self, Allocate, Assign, Transfer};
 use anchor_spl::{associated_token::{self, AssociatedToken, Create}, token_2022::spl_token_2022,
     token_interface::{self, CloseAccount, Mint, TokenAccount, TokenInterface, TransferChecked}};
 use spl_token_2022::{extension::{BaseStateWithExtensions, ExtensionType, StateWithExtensions}, state};
@@ -12,6 +12,7 @@ mod evidence;
 // Approvals are consumed for their entire signed lifetime. Full capacity refuses
 // new approvals rather than evicting an entry that still authorizes a sale.
 pub const REPLAY_SLOTS: usize = 64;
+pub const RESALE_HOLD_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 declare_id!("Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt");
 
@@ -31,6 +32,7 @@ pub mod last_bid {
         cfg.sales_count = 0;
         cfg.finalized_sales = 0;
         cfg.config_version = 0;
+        cfg.initialization_slot = Clock::get()?.slot;
         Ok(())
     }
 
@@ -93,6 +95,10 @@ pub mod last_bid {
         ))?;
         let vault_rent = old_treasury.checked_sub(a.treasury.get_lamports()).ok_or(SaleError::Arithmetic)?;
         let fee = if already_created { cfg.fee_lamports } else { vault_rent };
+        // Activity rent stays with a permanent mint PDA and is paid by treasury,
+        // never added to seller fees or the SaleEvent vault ATA rent.
+        record_vault_sale(&a.activity, &a.system_program, &a.treasury, treasury_signer,
+                          &mint, ctx.bumps.activity, ctx.program_id, replay_now)?;
         let refund = a.source.get_lamports();
         let net = sale_net(refund, price, fee, max_fee)?;
         let sale_id = cfg.sales_count;
@@ -138,6 +144,8 @@ pub mod last_bid {
         require!(expected_price == a.config.resale_price_lamports, SaleError::TermsChanged);
         require!(a.vault.amount != 0, SaleError::EmptyVault);
         require!(a.vault.amount == expected_amount, SaleError::ResaleAmountChanged);
+        let eligible_at = a.activity.last_sale_at.checked_add(RESALE_HOLD_SECONDS).ok_or(SaleError::Arithmetic)?;
+        require!(a.activity.sales_count != 0 && Clock::get()?.unix_timestamp >= eligible_at, SaleError::VaultHoldingPeriod);
         require!(!a.buyer_token.is_frozen(), SaleError::Frozen);
         check_mint(&a.mint.to_account_info(), &a.token_program.key())?;
         check_token_account(&a.buyer_token.to_account_info(), &a.token_program.key())?;
@@ -186,6 +194,33 @@ pub mod last_bid {
         let seeds: &[&[u8]] = &[b"treasury", &bump];
         pay(&a.system_program, a.treasury.to_account_info(), a.admin.to_account_info(), &[seeds], lamports)
     }
+}
+
+#[inline(never)]
+fn record_vault_sale<'info>(activity: &UncheckedAccount<'info>, system: &Program<'info, System>,
+                            treasury: &SystemAccount<'info>, treasury_signer: &[&[&[u8]]],
+                            mint: &Pubkey, activity_bump: u8, program: &Pubkey, now: i64) -> Result<()> {
+    let ai = activity.to_account_info();
+    let mut existing = if ai.owner == program {
+        let data = ai.try_borrow_data()?;
+        require!(data.len() == VaultActivity::SPACE, SaleError::InvalidVaultActivity);
+        VaultActivity::try_deserialize(&mut data.as_ref())?
+    } else {
+        require!(ai.owner == &system_program::ID && ai.data_is_empty(), SaleError::InvalidVaultActivity);
+        let due = Rent::get()?.minimum_balance(VaultActivity::SPACE).saturating_sub(ai.lamports());
+        if due != 0 { pay(system, treasury.to_account_info(), ai.clone(), treasury_signer, due)?; }
+        let bump = [activity_bump];
+        let seeds: &[&[u8]] = &[b"activity", mint.as_ref(), &bump];
+        let signer = &[seeds];
+        system_program::allocate(CpiContext::new_with_signer(system.to_account_info(), Allocate { account_to_allocate: ai.clone() }, signer),
+                                 VaultActivity::SPACE as u64)?;
+        system_program::assign(CpiContext::new_with_signer(system.to_account_info(), Assign { account_to_assign: ai.clone() }, signer), program)?;
+        VaultActivity { last_sale_at: now, sales_count: 0 }
+    };
+    existing.last_sale_at = existing.last_sale_at.max(now);
+    existing.sales_count = existing.sales_count.checked_add(1).ok_or(SaleError::Arithmetic)?;
+    existing.try_serialize(&mut &mut ai.try_borrow_mut_data()?[..])?;
+    Ok(())
 }
 
 fn replay_slot(digests: &[[u8; 16]; REPLAY_SLOTS], expiries: &[i64; REPLAY_SLOTS],
@@ -281,6 +316,9 @@ pub struct Sell<'info> {
     /// CHECK: the runtime constructs this sysvar; address locked here and checked by helpers.
     #[account(address = INSTRUCTIONS_ID)]
     pub instructions: UncheckedAccount<'info>,
+    /// CHECK: canonical vault activity PDA; owner, size and encoding are verified in the handler.
+    #[account(mut, seeds = [b"activity", mint.key().as_ref()], bump)]
+    pub activity: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -303,6 +341,8 @@ pub struct Resale<'info> {
     pub buyer_token: Box<InterfaceAccount<'info, TokenAccount>>,
     pub token_program: Interface<'info, TokenInterface>,
     pub system_program: Program<'info, System>,
+    #[account(seeds = [b"activity", mint.key().as_ref()], bump)]
+    pub activity: Account<'info, VaultActivity>,
 }
 
 #[derive(Accounts)]
@@ -359,8 +399,18 @@ pub struct Config {
     /// Fixed-size, up-front-funded replay ledger. This adds no per-sale rent.
     pub replay_digests: [[u8; 16]; REPLAY_SLOTS],
     pub replay_expiries: [i64; REPLAY_SLOTS],
+    /// Monotonic clock floor for expiry and replay protection.
     pub replay_clock_floor: i64,
+    /// Earliest slot with a valid SaleEvent; used for fail-closed archive lookups.
+    pub initialization_slot: u64,
 }
+
+#[account]
+pub struct VaultActivity {
+    pub last_sale_at: i64,
+    pub sales_count: u64,
+}
+impl VaultActivity { pub const SPACE: usize = 8 + 8 + 8; }
 
 #[event]
 pub struct SaleEvent {
@@ -398,6 +448,8 @@ pub enum SaleError {
     #[msg("The approved vault balance changed. Review resale again")] ResaleAmountChanged,
     #[msg("This signed settlement proof was already used")] EvidenceConsumed,
     #[msg("The recent approval ledger is full. Retry after earlier approvals expire")] ReplayWindowFull,
+    #[msg("Vault resale is closed during this mint’s 30-day holding period")] VaultHoldingPeriod,
+    #[msg("Vault activity account has an invalid owner or layout")] InvalidVaultActivity,
 }
 
 #[cfg(test)]

@@ -255,6 +255,30 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "activity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  116,
+                  105,
+                  118,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
         }
       ],
       "args": [
@@ -368,6 +392,31 @@
         {
           "name": "instructions",
           "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "activity",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  116,
+                  105,
+                  118,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
         },
         {
           "name": "event_authority",
@@ -626,6 +675,19 @@
         204,
         130
       ]
+    },
+    {
+      "name": "VaultActivity",
+      "discriminator": [
+        23,
+        153,
+        140,
+        99,
+        99,
+        240,
+        202,
+        164
+      ]
     }
   ],
   "events": [
@@ -773,6 +835,16 @@
       "code": 6025,
       "name": "ReplayWindowFull",
       "msg": "The recent approval ledger is full. Retry after earlier approvals expire"
+    },
+    {
+      "code": 6026,
+      "name": "VaultHoldingPeriod",
+      "msg": "Vault resale is closed during this mint’s 30-day holding period"
+    },
+    {
+      "code": 6027,
+      "name": "InvalidVaultActivity",
+      "msg": "Vault activity account has an invalid owner or layout"
     }
   ],
   "types": [
@@ -843,6 +915,10 @@
           {
             "name": "replay_clock_floor",
             "type": "i64"
+          },
+          {
+            "name": "initialization_slot",
+            "type": "u64"
           }
         ]
       }
@@ -907,6 +983,22 @@
           },
           {
             "name": "sale_id",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultActivity",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "last_sale_at",
+            "type": "i64"
+          },
+          {
+            "name": "sales_count",
             "type": "u64"
           }
         ]

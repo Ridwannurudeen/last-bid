@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Icon,MarketGraphic} from '../ui/icons';
 import {ReportPreview} from '../ui/report-preview';
-import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,daysUntilYearEnd} from '../ui/model';
+import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,daysUntilYearEnd,resaleAvailableTime} from '../ui/model';
 import type {Check,Cluster,Config,Draft,Offer,Receipt,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from '../ui/model';
 import type {Wallet} from '../ui/wallet';
 import type {WalletBrand} from '../ui/wallet-standard';
@@ -69,6 +69,11 @@ export default function Page(){
   const [foundReport,setFoundReport]=useState<{signature:string;cluster:Cluster}|null>(null),[reportError,setReportError]=useState(''),[reportBusy,setReportBusy]=useState(false);
   const [yearEnd,setYearEnd]=useState<number|null>(null),[copiedAction,setCopiedAction]=useState<string|null>(null);
   const [vault,setVault]=useState<Vault|null>(null),[vaultError,setVaultError]=useState(''),[vaultBusy,setVaultBusy]=useState(false);
+  const [vaultClock,setVaultClock]=useState(0);
+  const nextUnlock=vault?.vault.reduce<number|null>((next,row)=>{
+    const release=resaleAvailableTime(row.resaleAvailableAt);
+    return release!==null&&release>vaultClock&&(next===null||release<next)?release:next;
+  },null)??null;
   const walletProvider=useRef<Wallet|null>(null),activeScan=useRef<AbortController|null>(null),generation=useRef(0),saleLock=useRef(false);
   const cluster=modeCluster(mode),config=cluster&&saleConfig?.clusters?.[cluster],maxAssets=Math.max(1,Math.min(4,saleConfig?.maxAssets||1));
   const addressBox=useRef<HTMLInputElement|null>(null), desk=useRef<HTMLElement|null>(null), dialog=useRef<HTMLDialogElement|null>(null);
@@ -94,6 +99,11 @@ export default function Page(){
       setCopiedAction('Action link copied for '+cut(row.mint)+'.');
     } catch {setCopiedAction('Could not copy. Open the Action metadata link to get its address.');}
   }
+  useEffect(()=>{
+    if(nextUnlock===null)return;
+    const timeout=setTimeout(()=>setVaultClock(Date.now()),Math.max(1,Math.min(60_000,nextUnlock-Date.now())));
+    return ()=>clearTimeout(timeout);
+  },[nextUnlock,vaultClock]);
   useEffect(()=>{
     if(review&&!dialog.current?.open)dialog.current?.showModal();
     else if(!review&&dialog.current?.open)dialog.current.close();
@@ -185,7 +195,10 @@ export default function Page(){
     finally{if(generation.current===t)setBusy(false);}
   }
   async function prepareResale(row:VaultRow){
-    if(!cluster||!config?.enabled||!vault||vault.paused||!wallet||!walletProvider.current||busy||saleLock.current||pending)return;
+    if(!cluster||!config?.enabled||!vault||vault.mode!==cluster||vault.paused||!wallet||!walletProvider.current||busy||saleLock.current||pending)return;
+    const current=vault.vault.find(x=>x.address===row.address&&x.mint===row.mint);
+    const release=resaleAvailableTime(current?.resaleAvailableAt);
+    if(!current||release===null||release>Date.now())return;
     const t=++generation.current;
     setBusy(true);setError('');setReview(null);
     try{
@@ -250,7 +263,8 @@ export default function Page(){
       if(!r.ok)throw Error(apiMessage(data,'Vault is not configured.'));
       if(data?.mode!==network||typeof data.programId!=='string'||!Array.isArray(data.vault)||!isUInt(data.resalePriceLamports)||
         data.vault.some((row:VaultRow)=>typeof row?.mint!=='string'||typeof row?.address!=='string'||!isUInt(row?.amount)))throw Error('Vault response could not be verified.');
-      setVault(data);
+      setVaultClock(Date.now());
+      setVault({...data,vault:data.vault.map((row:VaultRow)=>({...row,resaleAvailableAt:resaleAvailableTime(row.resaleAvailableAt)===null?null:row.resaleAvailableAt}))});
     }catch(e){setVault(null);setVaultError(fromErrors(e));}
     finally{setVaultBusy(false);}
   }
@@ -443,10 +457,19 @@ export default function Page(){
             <div className="table-foot"><span>Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a> {mode==='example'?'in live mode':''}</span><span><Icon name="shield" size={14}/> {cluster==='devnet'?'DEVNET TEST ONLY':cluster==='mainnet-beta'?'EXPLICIT MAINNET REVIEW':'READ-ONLY'}</span></div>
           </div>
         </>}
-        {cluster&&<section id="vault" className="vault table-card" aria-labelledby="vault-title"><div className="table-head"><div><h3 id="vault-title">{clusterName(cluster)} custody vault</h3><p>Read the inventory without a wallet. Listed holdings may be purchased as-is; a future offer is not guaranteed.</p></div><button type="button" className="secondary" disabled={vaultBusy} onClick={()=>void loadVault()}>{vaultBusy?'Reading…':'Read vault'}</button></div>
+        {cluster&&<section id="vault" className="vault table-card" aria-labelledby="vault-title"><div className="table-head"><div><h3 id="vault-title">{clusterName(cluster)} custody vault</h3><p>Read the inventory without a wallet. Each holding has its own 30-day resale hold. A wallet that sold this mint cannot buy it back.</p></div><button type="button" className="secondary" disabled={vaultBusy} onClick={()=>void loadVault()}>{vaultBusy?'Reading…':'Read vault'}</button></div>
           {vaultError&&<p className="vault-note" role="status">{vaultError}</p>}
           {vault&&vault.mode===cluster&&<div className="vault-note"><p><a href={explorer('address',vault.programId,cluster)} target="_blank" rel="noreferrer">Verify the {clusterName(cluster)} program <Icon name="external" size={13}/></a> · Posted price {sols(vault.resalePriceLamports)}{isUInt(vault.totalSales)?' · '+BigInt(vault.totalSales).toLocaleString('en-US')+' completed sales':''}{vault.paused?' · Sales paused':''}</p>
-            {vault.vault.filter(x=>x.amount!=='0').length?<ul className="vault-items">{vault.vault.filter(x=>x.amount!=='0').map(x=><li key={x.address}><span><a href={explorer('address',x.address,cluster)} target="_blank" rel="noreferrer">{cut(x.mint)}</a> · {x.amount} raw units</span><button type="button" className="secondary" disabled={!wallet||!config?.enabled||vault.paused||busy||!!review||!!pending} onClick={()=>void prepareResale(x)}>Review purchase</button></li>)}</ul>:<p>No positive vault balances found.</p>}
+            {vault.vault.some(x=>x.amount!=='0')?<ul className="vault-items">{vault.vault.filter(x=>x.amount!=='0').map(x=>{
+              const opensAt=resaleAvailableTime(x.resaleAvailableAt);
+              const holdComplete=opensAt!==null&&opensAt<=vaultClock;
+              return <li key={x.address}>
+                <span><a href={explorer('address',x.address,cluster)} target="_blank" rel="noreferrer">{cut(x.mint)}</a> · {x.amount} raw units<br/>
+                  {opensAt===null?<span>Resale availability could not be verified.</span>:!holdComplete?<span><strong>Resale is on hold.</strong> Opens <time dateTime={x.resaleAvailableAt!}>{new Date(opensAt).toISOString().slice(0,19).replace('T',' ')} UTC</time>.</span>:<span>{vault.paused?'The hold elapsed, but resale is paused.':'Public resale is open. Prior sellers are ineligible.'}</span>}
+                </span>
+                <button type="button" className="secondary" disabled={!wallet||!config?.enabled||vault.paused||!holdComplete||busy||!!review||!!pending} onClick={()=>void prepareResale(x)}>Review purchase</button>
+              </li>;
+            })}</ul>:<p>No positive vault balances found.</p>}
           </div>}
         </section>}
         {receipt.length>0&&<section className="receipt table-card" aria-labelledby="receipt-title"><div className="table-head"><div><h3 id="receipt-title">Finalized receipts</h3><p>Only matching on-chain sale events appear here. Devnet receipts are tests.</p></div><div className="receipt-actions"><button className="secondary" type="button" onClick={exportReceipts}><Icon name="file" size={17}/> Raw CSV</button><button className="secondary" type="button" onClick={()=>window.print()}>Print view</button></div></div>

@@ -22,6 +22,7 @@ const ID = new PublicKey('Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt');
 const LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 const pd = PublicKey.findProgramAddressSync([ID.toBuffer()], LOADER)[0];
 const pda = name => PublicKey.findProgramAddressSync([Buffer.from(name)], ID)[0];
+const activity=mint=>PublicKey.findProgramAddressSync([Buffer.from('activity'),mint.toBuffer()],ID)[0];
 const [cfg, treasury, va, ea] = ['config','treasury','vault','__event_authority'].map(pda);
 const { programId: sys } = SystemProgram;
 const as = pubkey => pubkey.toBase58();
@@ -37,6 +38,8 @@ const ix = (name, keys, ...fields) => new TransactionInstruction({programId:ID,k
 const ELF = readFileSync(process.env.LAST_BID_TEST_ELF??new URL('../target/deploy/last_bid.so', import.meta.url));
 const decoder = getTransactionDecoder();
 const PRICE=1000n, FLAT=100000n, RESALE=2100n, AMOUNT=42n;
+const HOLD=30n*24n*60n*60n;
+function advanceClock(v,seconds){const c=v.chain.getClock();c.unixTimestamp+=seconds;v.chain.setClock(c);}
 const HASH = Buffer.alloc(32, 99);
 const tokenBalance = (v, k) => Buffer.from(v.chain.getAccount(as(k)).data).readBigUInt64LE(64);
 const balance = (v, k) => v.chain.getBalance(as(k)) ?? 0n;
@@ -126,7 +129,7 @@ function sale(v, t, overrides={}, signedOverrides={}, oracle=v.oracle) {
   const ed=Ed25519Program.createInstructionWithPrivateKey({privateKey:oracle.secretKey,message:createHash('sha256').update(msg).digest()});
   const sell=ix('sell',[acct(cfg,true),acct(treasury,true),acct(va),acct(seller.publicKey,true,true),
     acct(source,true),acct(mint),acct(vaultAddress(mint,tokenProgram),true),acct(tokenProgram),
-    acct(ASSOCIATED_TOKEN_PROGRAM_ID),acct(sys),acct(SYSVAR_INSTRUCTIONS_PUBKEY),acct(ea),acct(ID)],
+    acct(ASSOCIATED_TOKEN_PROGRAM_ID),acct(sys),acct(SYSVAR_INSTRUCTIONS_PUBKEY),acct(activity(mint),true),acct(ea),acct(ID)],
     num(amount),hash,num(expiry,true),num(price),num(maxFee),num(version));
   return [ed,sell];
 }
@@ -156,6 +159,7 @@ function measureSaleNetworkFee(v,t) {
 function go(v,t,vaultFee) {
   const networkFee=measureSaleNetworkFee(v,t);
   const tb=balance(v,treasury), sb=balance(v,t.seller.publicKey), sourceRent=balance(v,t.source), saleIndex=state(v), count=total(v);
+  const activityBefore=balance(v,activity(t.mint));
   const {r,size}=fight(v,t.seller,sale(v,t));
   const result=event(r);
   const vault=vaultAddress(t.mint,t.tokenProgram);
@@ -168,9 +172,12 @@ function go(v,t,vaultFee) {
   const sellerBeforeNetwork=balance(v,t.seller.publicKey)-sb+networkFee;
   assert.equal(sellerBeforeNetwork,result.net,'event agrees with seller balance change after adding back measured network cost');
   assert(sellerBeforeNetwork>=PRICE,'settlement alone cannot leave the seller with less than the posted price');
-  const treasuryDelta=balance(v,treasury)-tb;
+  const activityLocked=balance(v,activity(t.mint))-activityBefore;
+  const treasuryDelta=balance(v,treasury)-tb+activityLocked;
+  assert.equal(activityLocked,v.chain.minimumBalanceForRentExemption(24n)>activityBefore
+    ?v.chain.minimumBalanceForRentExemption(24n)-activityBefore:0n,'only the first activity rent top-up is locked by treasury');
   assert.equal(treasuryDelta,-PRICE+(vaultFee==='rent'?0n:expectedFee));
-  assert(treasuryDelta>=-PRICE,'a sale cannot reduce the treasury by more than the posted price');
+  assert(treasuryDelta>=-PRICE,'settlement excluding the separate activity rent reserve cannot reduce treasury by more than the posted price');
   assert.equal(result.saleIndex,saleIndex);
   assert.equal(result.amount,AMOUNT);
   assert.equal(result.price,PRICE);
@@ -210,9 +217,10 @@ test('SPL transfer, exact fresh vault rent, second seller fee, CPI receipts, res
     acct(va),acct(m.mint),acct(r.vault,true),acct(m.tokenProgram)]);
   fight(v,v.admin,[close],[],/VaultHasTokens/);
   const resale=(price,amount=2n*AMOUNT)=>ix('resale',[acct(cfg),acct(treasury,true),acct(va),acct(buyer.seller.publicKey,true,true),
-    acct(m.mint),acct(r.vault,true),acct(buyer.source,true),acct(m.tokenProgram),acct(sys)],num(price),num(amount));
+    acct(m.mint),acct(r.vault,true),acct(buyer.source,true),acct(m.tokenProgram),acct(sys),acct(activity(m.mint))],num(price),num(amount));
   fight(v,buyer.seller,[resale(RESALE,AMOUNT)],[],/ResaleAmountChanged/);
   fight(v,buyer.seller,[resale(RESALE+1n)],[],/TermsChanged/);
+  advanceClock(v,HOLD);
   fight(v,buyer.seller,[resale(RESALE)]);
   assert.equal(tokenBalance(v,buyer.source),2n*AMOUNT);
   assert.equal(tokenBalance(v,r.vault),0n);
@@ -220,6 +228,8 @@ test('SPL transfer, exact fresh vault rent, second seller fee, CPI receipts, res
   fight(v,v.admin,[close]);
   assert.equal(balance(v,r.vault),0n);
   assert.equal(balance(v,treasury),t0+RESALE+vaultBefore);
+  const history=Buffer.from(v.chain.getAccount(as(activity(m.mint))).data);
+  assert.equal(history.readBigUInt64LE(16),2n,'closing the empty token ATA preserves vault lifetime history');
   assert.equal(total(v),2n);
   console.log('SPL fresh vault single-sale wire bytes:',r.size,'compute units:',String(r.cu));
   for(const [path,x] of [['new',r],['existing',later]])
@@ -368,7 +378,7 @@ test('a prefunded but uninitialized vault reimburses only its measured top-up',(
   assert.equal(result.fee,balance(v,vault)-prefund);
   assert.equal(result.vaultRent,result.fee);
   assert.equal(result.net,sourceRent+PRICE-result.fee);
-  assert.equal(balance(v,treasury),t0-PRICE);
+  assert.equal(balance(v,treasury)+balance(v,activity(t.mint)),t0-PRICE);
 });
 test('new vault rejects a source refund one lamport below its exact rent and rolls back ATA creation',()=>{
   const v=env(), m=newMint(v), t=ownerToken(v,m), vault=vaultAddress(m.mint,m.tokenProgram);
@@ -533,6 +543,7 @@ test('web resale creates the buyer ATA and will not silently accept any changed 
   // The amount mismatch must revert the ATA creation and every monetary effect.
   const t0=balance(v,treasury);
   fight(v,buyer,packet(AMOUNT-1n),[],/ResaleAmountChanged/);
+  advanceClock(v,HOLD);
   assert.equal(balance(v,buyerAta),0n);
   assert.equal(balance(v,treasury),t0);
   assert.equal(tokenBalance(v,vault),AMOUNT);
@@ -543,4 +554,31 @@ test('web resale creates the buyer ATA and will not silently accept any changed 
   assert.equal(balance(v,treasury),t0+RESALE);
   assert.equal(tokenBalance(v,buyerAta),AMOUNT);
   assert.equal(tokenBalance(v,vault),0n);
+});
+
+test('a vault uses only its own latest sale for the exact resale holding period',()=>{
+  const v=env(), m=newMint(v), original=ownerToken(v,m);
+  const initial=v.chain.getClock().unixTimestamp;
+  fight(v,original.seller,sale(v,original));
+  const buyer=Keypair.generate();v.chain.airdrop(as(buyer.publicKey),100_000_000n);
+  const packet=()=>[webBuyerAta(buyer.publicKey,m.mint,m.tokenProgram),
+    webResale({program:ID,buyer:buyer.publicKey,mint:m.mint,token:m.tokenProgram,price:RESALE,amount:AMOUNT})];
+  fight(v,buyer,packet(),[],/VaultHoldingPeriod/);
+  advanceClock(v,HOLD/2n);
+  const later=ownerToken(v,m);fight(v,later.seller,sale(v,later));
+  const other=ownerToken(v,newMint(v));
+  advanceClock(v,HOLD/2n);
+  fight(v,other.seller,sale(v,other));
+  const groupedAmount=2n*AMOUNT;
+  const grouped=()=>[webBuyerAta(buyer.publicKey,m.mint,m.tokenProgram),
+    webResale({program:ID,buyer:buyer.publicKey,mint:m.mint,token:m.tokenProgram,price:RESALE,amount:groupedAmount})];
+  fight(v,buyer,grouped(),[],/VaultHoldingPeriod/);
+  const clock=v.chain.getClock();clock.unixTimestamp=initial+HOLD+HOLD/2n-1n;v.chain.setClock(clock);
+  v.chain.expireBlockhash();
+  fight(v,buyer,grouped(),[],/VaultHoldingPeriod/);
+  clock.unixTimestamp+=1n;v.chain.setClock(clock);v.chain.expireBlockhash();
+  fight(v,buyer,grouped());
+  const activityInfo=v.chain.getAccount(as(activity(m.mint)));
+  assert.equal(Buffer.from(activityInfo.data).readBigUInt64LE(16),2n,'resale preserves the lifetime sale count');
+  assert.equal(tokenBalance(v,vaultAddress(m.mint,m.tokenProgram)),0n);
 });

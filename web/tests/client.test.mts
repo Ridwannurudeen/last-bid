@@ -14,6 +14,7 @@ const ASSOCIATED=new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 const TOKEN=new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const program=pk('program'), seller=pk('seller'), source=pk('source'), mint=pk('mint'), blockhash=pk('blockhash').toBase58();
 const pda=(seed:string)=>PublicKey.findProgramAddressSync([Buffer.from(seed)],program)[0];
+const activity=(mint:PublicKey)=>PublicKey.findProgramAddressSync([Buffer.from('activity'),mint.toBuffer()],program)[0];
 const evidenceHash='17'.repeat(32);
 const summary={priceLamports:'10000',feeLamports:'1488440',rentRefundLamports:'1488440',networkFeeLamports:'5000'};
 const row:Row={mint:mint.toBase58(),address:source.toBase58(),amount:'123',decimals:4,status:'eligible',transfer:{kind:'ok'},quote:{kind:'unknown'},pools:{kind:'unknown'},trades:{kind:'unknown'},purchase:{kind:'unknown'},costMicros:null};
@@ -32,8 +33,8 @@ function build(mutate?:(tx:Transaction)=>void,index=1n,testRow:Row=row){
   const signature=Ed25519Program.createInstructionWithPublicKey({publicKey:pk('authority').toBytes(),message:createHash('sha256').update(domain).digest(),signature:new Uint8Array(64)});
   const vault=pda('vault');
   const vaultATA=PublicKey.findProgramAddressSync([vault.toBuffer(),TOKEN.toBuffer(),mint.toBuffer()],ASSOCIATED)[0];
-  const keys=[pda('config'),pda('treasury'),vault,seller,source,mint,vaultATA,TOKEN,ASSOCIATED,SystemProgram.programId,SYSVAR_INSTRUCTIONS_PUBKEY,pda('__event_authority'),program];
-  const sale=new TransactionInstruction({programId:program,data:payload,keys:keys.map((pubkey,i)=>({pubkey,isSigner:i===3,isWritable:[0,1,3,4,6].includes(i)}))});
+  const keys=[pda('config'),pda('treasury'),vault,seller,source,mint,vaultATA,TOKEN,ASSOCIATED,SystemProgram.programId,SYSVAR_INSTRUCTIONS_PUBKEY,activity(mint),pda('__event_authority'),program];
+  const sale=new TransactionInstruction({programId:program,data:payload,keys:keys.map((pubkey,i)=>({pubkey,isSigner:i===3,isWritable:[0,1,3,4,6,11].includes(i)}))});
   const tx=new Transaction({feePayer:seller,blockhash,lastValidBlockHeight:555}).add(signature,sale);
   mutate?.(tx);
   return {cluster:'devnet',wallet:seller.toBase58(),programId:program.toBase58(),transactions:[{base64:tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'),blockhash,lastValidBlockHeight:555,source:testRow.address,mint:testRow.mint,amount:testRow.amount,summary:{...summary},evidenceHash:hash.toString('hex'),configVersion:String(index)}]} satisfies Draft;
@@ -57,6 +58,7 @@ test('rejects extra instructions and altered transfer accounts',async()=>{
   await assert.rejects(verify(build(tx=>{tx.add(SystemProgram.transfer({fromPubkey:seller,toPubkey:pk('extra'),lamports:1}));})));
   await assert.rejects(verify(build(tx=>{tx.instructions[1].keys[6].pubkey=pk('wrong vault')})));
   await assert.rejects(verify(build(tx=>{tx.instructions[0].data[115]^=1})));
+  await assert.rejects(verify(build(tx=>{tx.instructions[1].keys[11].pubkey=activity(pk('unrelated mint'));})));
 });
 test('review does not proceed against mainnet, stale blockhash or changed network fee',async()=>{
   const {tx,offered}=await verify(build());
@@ -134,12 +136,12 @@ test('vault purchase binds exact amount, price and buyer ATAs; permits no arbitr
   const vaultAuth=pda('vault');
   const ata=(owner:PublicKey)=>PublicKey.findProgramAddressSync([owner.toBuffer(),TOKEN.toBuffer(),mint.toBuffer()],ASSOCIATED)[0];
   const vault=ata(vaultAuth),buyer=ata(seller);
-  const vaultRow={mint:mint.toBase58(),address:vault.toBase58(),tokenProgram:TOKEN.toBase58(),amount:'700'};
+  const vaultRow={mint:mint.toBase58(),address:vault.toBase58(),tokenProgram:TOKEN.toBase58(),amount:'700',resaleAvailableAt:null};
   function makeResale(ataSetup=false,adjust?: (instruction:TransactionInstruction)=>void):ResaleOffer {
     const data=Buffer.alloc(24);
     createHash('sha256').update('global:resale').digest().copy(data,0,0,8);
     data.writeBigUInt64LE(1_000n,8);data.writeBigUInt64LE(700n,16);
-    const keys=[pda('config'),pda('treasury'),vaultAuth,seller,mint,vault,buyer,TOKEN,SystemProgram.programId];
+    const keys=[pda('config'),pda('treasury'),vaultAuth,seller,mint,vault,buyer,TOKEN,SystemProgram.programId,activity(mint)];
     const sale=new TransactionInstruction({programId:program,data,keys:keys.map((pubkey,i)=>({pubkey,isSigner:i===3,isWritable:[1,3,5,6].includes(i)}))});
     adjust?.(sale);
     const tx=new Transaction({feePayer:seller,blockhash,lastValidBlockHeight:555});
@@ -156,6 +158,7 @@ test('vault purchase binds exact amount, price and buyer ATAs; permits no arbitr
   await assert.rejects(verify(makeResale(false,i=>i.data.writeBigUInt64LE(701n,16))));
   await assert.rejects(verify(makeResale(false,i=>i.data.writeBigUInt64LE(2000n,8))));
   await assert.rejects(verify(makeResale(false,i=>{i.keys[6].pubkey=pk('unrelated recipient')})));
+  await assert.rejects(verify(makeResale(false,i=>{i.keys[9].pubkey=activity(pk('unrelated mint'));})));
   await assert.rejects(verify({...makeResale(),cluster:'devnet'}));
 });
 test('receipt CSV quotes formulas and never invents receipt rows',()=>{

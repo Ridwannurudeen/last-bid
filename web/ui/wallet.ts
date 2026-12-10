@@ -21,6 +21,7 @@ export const pinnedProgram=(cluster:Cluster)=>cluster==='devnet'?process.env.NEX
 export const connectChain=(cluster:Cluster)=>new Connection(clusterApiUrl(cluster),'confirmed');
 export function validAddress(s:string) {try{return new PublicKey(s).toBase58()===s;}catch{return false;}}
 function programAddress(program:PublicKey, name:string){return PublicKey.findProgramAddressSync([bytes(name)],program)[0];}
+const activityAddress=(program:PublicKey,mint:PublicKey)=>PublicKey.findProgramAddressSync([bytes('activity'),mint.toBuffer()],program)[0];
 
 export async function inspect(draft:Draft, row:Row, wallet:string, expectedProgram:string|undefined=pinnedProgram('devnet')) {
   ensure(expectedProgram,'Devnet sales are not configured in this build.');
@@ -43,7 +44,7 @@ async function inspectPair(signature:TransactionInstruction,sale:TransactionInst
   ensure(offered.mint===row.mint&&offered.source===row.address&&offered.amount===row.amount&&isUInt(offered.amount)&&BigInt(offered.amount)>0n);
   const seller=new PublicKey(wallet),mint=new PublicKey(row.mint),source=new PublicKey(row.address),program=new PublicKey(expectedProgram);
   ensure(signature.programId.equals(Ed25519Program.programId)&&signature.keys.length===0&&sale.programId.equals(program));
-  ensure(sale.keys.length===13&&sale.data.length===80);
+  ensure(sale.keys.length===14&&sale.data.length===80);
   const disc=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('global:sell'));
   ensure(eq(sale.data.subarray(0,8),new Uint8Array(disc).subarray(0,8)));
   ensure(sale.data.readBigUInt64LE(8).toString()===row.amount);
@@ -61,8 +62,8 @@ async function inspectPair(signature:TransactionInstruction,sale:TransactionInst
   const tokenProgram=sale.keys[7].pubkey;
   ensure([TOKEN,TOKEN22].includes(tokenProgram.toBase58()));
   const vaultAta=PublicKey.findProgramAddressSync([vault.toBuffer(),tokenProgram.toBuffer(),mint.toBuffer()],ASSOCIATED)[0];
-  const addresses=[programAddress(program,'config'), programAddress(program,'treasury'),vault,seller,source,mint,vaultAta,tokenProgram,ASSOCIATED,SystemProgram.programId,SYSVAR_INSTRUCTIONS_PUBKEY,programAddress(program,'__event_authority'),program];
-  ensure(sale.keys.every((k,idx)=>k.pubkey.equals(addresses[idx])&&k.isSigner===(idx===3)&&k.isWritable===[0,1,3,4,6].includes(idx)));
+  const addresses=[programAddress(program,'config'), programAddress(program,'treasury'),vault,seller,source,mint,vaultAta,tokenProgram,ASSOCIATED,SystemProgram.programId,SYSVAR_INSTRUCTIONS_PUBKEY,activityAddress(program,mint),programAddress(program,'__event_authority'),program];
+  ensure(sale.keys.every((k,idx)=>k.pubkey.equals(addresses[idx])&&k.isSigner===(idx===3)&&k.isWritable===[0,1,3,4,6,11].includes(idx)));
   const attestation=Buffer.concat([DOMAIN,program.toBuffer(),seller.toBuffer(),source.toBuffer(),mint.toBuffer(),sale.data.subarray(8)]);
   const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',Uint8Array.from(attestation)));
   const d=signature.data;
@@ -164,13 +165,13 @@ export async function inspectResale(offer:ResaleOffer,row:VaultRow,wallet:string
   const ix=tx.instructions.at(-1)!;
   const disc=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('global:resale'));
   ensure(ix.programId.equals(program)&&ix.data.length===24&&eq(ix.data.subarray(0,8),new Uint8Array(disc).subarray(0,8))&&
-    ix.data.readBigUInt64LE(8).toString()===offer.summary.priceLamports&&ix.data.readBigUInt64LE(16).toString()===offer.amount&&ix.keys.length===9);
+    ix.data.readBigUInt64LE(8).toString()===offer.summary.priceLamports&&ix.data.readBigUInt64LE(16).toString()===offer.amount&&ix.keys.length===10);
   const vaultAuth=programAddress(program,'vault'),token=ix.keys[7].pubkey;
   ensure([TOKEN,TOKEN22].includes(token.toBase58())&&(!row.tokenProgram||token.toBase58()===row.tokenProgram));
   const associated=(holder:PublicKey)=>PublicKey.findProgramAddressSync([holder.toBuffer(),token.toBuffer(),mint.toBuffer()],ASSOCIATED)[0];
   const vault=associated(vaultAuth), buyerAta=associated(buyer);
   ensure(vault.toBase58()===offer.source);
-  const keys=[programAddress(program,'config'),programAddress(program,'treasury'),vaultAuth,buyer,mint,vault,buyerAta,token,SystemProgram.programId];
+  const keys=[programAddress(program,'config'),programAddress(program,'treasury'),vaultAuth,buyer,mint,vault,buyerAta,token,SystemProgram.programId,activityAddress(program,mint)];
   ensure(ix.keys.every((m,i)=>m.pubkey.equals(keys[i])&&m.isWritable===[1,3,5,6].includes(i)&&m.isSigner===(i===3)));
   if(tx.instructions.length===2){
     const setup=tx.instructions[0], ataKeys=[buyer,buyerAta,buyer,mint,SystemProgram.programId,token];

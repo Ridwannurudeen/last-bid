@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AddressLookupTableProgram,Ed25519Program,Keypair,PublicKey,SystemProgram,Transaction,VersionedTransaction} from '@solana/web3.js';
 import type {Connection,ParsedTransactionWithMeta} from '@solana/web3.js';
-import {availability,decodeConfirmedReceipt,decodeConfirmedReceipts,projectedTerms,reviewInput,reviewSale} from '../lib/server/devnet.ts';
-import {ATA,ata,createBuyerAta,discriminator,feeInstructions,instructions,pda,resaleInstruction} from '../lib/server/abi.ts';
+import {availability,decodeConfirmedReceipt,decodeConfirmedReceipts,projectedTerms,reviewInput,reviewResale,reviewSale} from '../lib/server/devnet.ts';
+import {ATA,activityPda,ata,createBuyerAta,discriminator,feeInstructions,instructions,pda,resaleInstruction} from '../lib/server/abi.ts';
 import {staticSaleAddresses} from '../lib/static-lookup.ts';
 import {hash,SOL,TOKEN,threshold} from '../../src/core.ts';
 
-const CONFIG_SIZE=121+64*24+8;
+import {CONFIG_SIZE,CONFIG_INITIALIZATION_SLOT_OFFSET,RESALE_HOLD_SECONDS} from '../../src/chain-layout.ts';
 const sys=SystemProgram.programId,loader=new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111'),token=new PublicKey(TOKEN);
 const keys=Array.from({length:12},(_,i)=>Keypair.fromSeed(Buffer.alloc(32,i+1)));
 const [progKey,walletKey,oracleKey,m1,m2,s1,s2]=keys;
@@ -223,4 +223,63 @@ test('RPC fee-calibration message has an invalid zero oracle signature',()=>{
   assert(verifyIx.programId.equals(Ed25519Program.programId));
   assert.deepEqual(verifyIx.data.subarray(48,112),Buffer.alloc(64));
   assert.equal(sellIx.data.length,80);
+});
+
+function resaleMock(knob:'prior-seller'|'other-seller'|'pruned'|'missing'|'recent'|'no-events'|'older-omitted'){
+  const buyer=wallet,mintKey=mint1,vaultAuthority=pda(program,'vault'),vaultKey=ata(vaultAuthority,mintKey,token);
+  const oldSeller=knob==='prior-seller'?buyer:keys[8].publicKey;
+  const terms={program,seller:oldSeller,source:source1,mint:mintKey,token,amount,evidenceHash:'ab'.repeat(32),expiry:600n,price,feeBound:1000n,configVersion:5n};
+  const conf=config();
+  const past=BigInt(Math.floor(Date.now()/1000)-RESALE_HOLD_SECONDS-300);
+  const record=Buffer.alloc(24);discriminator('account:VaultActivity').copy(record);
+  record.writeBigInt64LE(knob==='recent'?past+500n:past,8);
+  record.writeBigUInt64LE(knob==='older-omitted'?2n:1n,16);
+  conf.data.writeBigUInt64LE(50n,CONFIG_INITIALIZATION_SLOT_OFFSET);
+  const event=Buffer.alloc(216);
+  Buffer.from('e445a52e51cb9a1d','hex').copy(event,0);discriminator('event:SaleEvent').copy(event,8);
+  oldSeller.toBuffer().copy(event,16);mintKey.toBuffer().copy(event,48);source1.toBuffer().copy(event,80);
+  event.writeBigUInt64LE(amount,112);event.writeBigUInt64LE(75n,192);
+  Buffer.from(terms.evidenceHash,'hex').copy(event,160);event.writeBigInt64LE(past,200);
+  const signature=b58(Buffer.alloc(64,43));
+  const saleIxs=instructions(terms,oracleKey.secretKey).map(i=>({data:b58(i.data),accounts:i.keys.map(k=>k.pubkey),programId:i.programId}));
+  // A direct sale mixed with an unrelated outer instruction must still be found.
+  const outer=[{programId:sys,accounts:[],data:'1'},...saleIxs];
+  const evidence={slot:75,meta:{err:null,innerInstructions:[{index:2,instructions:[{programId:program,data:b58(event)}]}]},
+    transaction:{signatures:[signature],message:{instructions:outer}}};
+  const held=source(mintKey);vaultAuthority.toBuffer().copy(held.data,32);
+  const accounts=new Map([[addr(program),fake(loader,Buffer.alloc(36),rent,true)],[addr(pda(program,'config')),conf],
+    [addr(mintKey),mint()],[addr(buyer),fake(sys,Buffer.alloc(0),100_000_000)],
+    [addr(vaultKey),held],[addr(activityPda(program,mintKey)),fake(program,record)],[addr(pda(program,'treasury')),fake(sys)]]);
+  const calls={history:0,priced:0,simulated:0};
+  const conn={
+    getMultipleAccountsInfo:async (keys:PublicKey[])=>keys.map(k=>accounts.get(addr(k))??null),
+    getMultipleAccountsInfoAndContext:async (keys:PublicKey[])=>({context:{slot:100},value:keys.map(k=>accounts.get(addr(k))??null)}),
+    async getSignaturesForAddress(key:PublicKey,opts:{minContextSlot:number},commitment:string){
+      calls.history++;assert(key.equals(vaultKey));assert.equal(opts.minContextSlot,100);assert.equal(commitment,'finalized');
+      return knob==='no-events'||knob==='pruned'?[]:[{signature,slot:75,err:null}];
+    },
+    async getParsedTransactions(ids:string[],opts:{commitment:string,maxSupportedTransactionVersion:number}){
+      assert.deepEqual(ids,[signature]);assert.equal(opts.commitment,'finalized');assert.equal(opts.maxSupportedTransactionVersion,0);
+      return knob==='missing'?[null]:[evidence];
+    },
+    getMinimumBalanceForRentExemption:async()=>rent,
+    getLatestBlockhash:async()=>({blockhash:addr(keys[9].publicKey),lastValidBlockHeight:200}),
+    getFeeForMessage:async()=>{calls.priced++;return {value:fee};},
+    simulateTransaction:async()=>{calls.simulated++;return {value:{err:null}};},
+  } as unknown as Connection;
+  return {calls,review:()=>reviewResale('devnet',addr(buyer),addr(mintKey),async()=>({cluster:'devnet',program,conn,rpc:'local test',mints:[addr(mintKey)]}))};
+}
+test('resale review refuses an earlier seller from finalized history before transaction building',async()=>{
+  const prior=resaleMock('prior-seller');await assert.rejects(prior.review(),/previously sold into this mint/);
+  assert.deepEqual(prior.calls,{history:1,priced:0,simulated:0});
+  const other=resaleMock('other-seller'),offer=await other.review();
+  assert.equal(offer.wallet,addr(wallet));assert.equal(offer.mint,addr(mint1));
+  assert.deepEqual(other.calls,{history:1,priced:1,simulated:1});assert.equal(Transaction.from(Buffer.from(offer.base64,'base64')).signature,null);
+});
+test('resale review fails closed on pruned, incomplete or absent history, and skips RPC history during the hold',async()=>{
+  for(const knob of ['pruned','missing','no-events','older-omitted'] as const){
+    const t=resaleMock(knob);await assert.rejects(t.review(),/history could not be verified/);assert.equal(t.calls.priced,0);
+  }
+  const recent=resaleMock('recent');await assert.rejects(recent.review(),/holding period/);
+  assert.deepEqual(recent.calls,{history:0,priced:0,simulated:0});
 });

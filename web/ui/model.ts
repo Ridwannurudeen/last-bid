@@ -13,8 +13,13 @@ export type Draft={cluster:Cluster;wallet:string;programId:string;transactions:O
 export type Receipt={cluster:Cluster;signature:string;wallet:string;mint:string;source:string;amount:string;decimals:number;finalizedAt:string;evidenceHash:string;summary:Summary};
 
 export type ResaleOffer={cluster:Cluster;wallet:string;programId:string;base64:string;blockhash:string;lastValidBlockHeight:number;mint:string;source:string;amount:string;summary:{priceLamports:string;networkFeeLamports:string;buyerAtaRentLamports:string}};
-export type VaultRow={mint:string;amount:string;address:string;tokenProgram?:string};
+export type VaultRow={mint:string;amount:string;address:string;tokenProgram?:string;resaleAvailableAt:string|null};
 export type Vault={mode:Cluster;programId:string;vaultAuthority:string;sequence:string;totalSales?:string;resalePriceLamports:string;paused:boolean;vault:VaultRow[]};
+export function resaleAvailableTime(value:unknown){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(value))return null;
+  const time=Date.parse(value);
+  return Number.isFinite(time)&&new Date(time).toISOString().replace(/\.000Z$/,'Z')===value.replace(/\.000Z$/,'Z')?time:null;
+}
 export type Config={clusters:Record<Cluster,{enabled:boolean;programId?:string}>;maxAssets:number};
 
 export const statusLabel:Record<Status,string>={eligible:'Matches checks',sellable:'Jupiter route',blocked:'Transfer blocked',unknown:'Unverified',market_signal:'Market activity',no_purchase_record:'No purchase record'};
