@@ -1,0 +1,3 @@
+# Public Solana Devnet genesis hash, directly verified using getGenesisHash.
+# Ignore only the exact finding; retain the generic API-key rule everywhere.
+bd11418bcd26c9484ad3b8341ce7fc9adb711027:scripts/check-deploy-rent.mjs:generic-api-key:7
