@@ -1,0 +1,188 @@
+{
+  "schema": "last-bid-seasoned-wallet-diagnostic/1",
+  "mode": "read-only public selected sample; not an owner gate",
+  "source": "https://pumpdata.fun/wallets/top?followable=1 and full top rank; finalized Solana RPC exact current-unit cross-check; Jupiter V2 only",
+  "quoteStart": "2026-12-10T06:31:15.792Z",
+  "quoteEnd": "2026-12-10T06:33:38.527Z",
+  "quoteRows": 114,
+  "referenceUsdRange": [
+    60.74,
+    60.77
+  ],
+  "outcome": "INCONCLUSIVE",
+  "wallets": [
+    {
+      "ordinal": 1,
+      "stratum": "followable",
+      "rank": 13,
+      "positiveMints": 135,
+      "positiveAccounts": 136,
+      "indexShown": 100,
+      "indexOmitted": 35,
+      "agedMints": 9,
+      "auditedIndexMatchedMints": 11,
+      "agedApproximatePrincipalSol": "4.8019",
+      "sampledApproximatePrincipalSol": "13.3203",
+      "quoteCounts": {
+        "routable": 9,
+        "unknown": 2
+      },
+      "poolCounts": {
+        "not queried": 9,
+        "at or above $100": 2
+      },
+      "unknownPoolCounts": {
+        "at or above $100": 2
+      },
+      "validatedExplicitNoRouteOrDustApproximatePrincipalSol": "0",
+      "unknownQuoteApproximatePrincipalSol": "1.5295",
+      "routedOnlyObservedDownsidePrincipalSolProxy": "6.264815210",
+      "liveV2DustOrNoRouteDenominator": 0,
+      "wholeWalletKnownCostUsd": null,
+      "paidHistoricalPurchasesInTargetedAudit": 0,
+      "verifiedPaidHistoricalPurchasesPriced": 0,
+      "observedPurchaseUsdMicrosNotRetainedBasis": null,
+      "fullyReconciledSingleLotProofs": [],
+      "gate": "INCONCLUSIVE"
+    },
+    {
+      "ordinal": 2,
+      "stratum": "followable",
+      "rank": 14,
+      "positiveMints": 6305,
+      "positiveAccounts": 6305,
+      "indexShown": 100,
+      "indexOmitted": 6205,
+      "agedMints": 14,
+      "auditedIndexMatchedMints": 21,
+      "agedApproximatePrincipalSol": "40.3203",
+      "sampledApproximatePrincipalSol": "62.3224",
+      "quoteCounts": {
+        "routable": 17,
+        "unknown": 4
+      },
+      "poolCounts": {
+        "not queried": 17,
+        "at or above $100": 3,
+        "unknown": 1
+      },
+      "unknownPoolCounts": {
+        "at or above $100": 3,
+        "unknown": 1
+      },
+      "validatedExplicitNoRouteOrDustApproximatePrincipalSol": "0",
+      "unknownQuoteApproximatePrincipalSol": "10.3634",
+      "routedOnlyObservedDownsidePrincipalSolProxy": "38.341682971",
+      "liveV2DustOrNoRouteDenominator": 0,
+      "wholeWalletKnownCostUsd": null,
+      "paidHistoricalPurchasesInTargetedAudit": 5,
+      "verifiedPaidHistoricalPurchasesPriced": 5,
+      "observedPurchaseUsdMicrosNotRetainedBasis": "36645341",
+      "fullyReconciledSingleLotProofs": [],
+      "gate": "INCONCLUSIVE"
+    },
+    {
+      "ordinal": 3,
+      "stratum": "followable",
+      "rank": 15,
+      "positiveMints": 787,
+      "positiveAccounts": 787,
+      "indexShown": 100,
+      "indexOmitted": 687,
+      "agedMints": 25,
+      "auditedIndexMatchedMints": 45,
+      "agedApproximatePrincipalSol": "102.1447",
+      "sampledApproximatePrincipalSol": "211.2046",
+      "quoteCounts": {
+        "routable": 45
+      },
+      "poolCounts": {
+        "not queried": 45
+      },
+      "unknownPoolCounts": {},
+      "validatedExplicitNoRouteOrDustApproximatePrincipalSol": "0",
+      "unknownQuoteApproximatePrincipalSol": "0",
+      "routedOnlyObservedDownsidePrincipalSolProxy": "87.432872736",
+      "liveV2DustOrNoRouteDenominator": 0,
+      "wholeWalletKnownCostUsd": null,
+      "paidHistoricalPurchasesInTargetedAudit": 9,
+      "verifiedPaidHistoricalPurchasesPriced": 9,
+      "observedPurchaseUsdMicrosNotRetainedBasis": "2190007543",
+      "fullyReconciledSingleLotProofs": [],
+      "gate": "INCONCLUSIVE"
+    },
+    {
+      "ordinal": 4,
+      "stratum": "full",
+      "rank": 6,
+      "positiveMints": 762,
+      "positiveAccounts": 762,
+      "indexShown": 100,
+      "indexOmitted": 662,
+      "agedMints": 10,
+      "auditedIndexMatchedMints": 12,
+      "agedApproximatePrincipalSol": "40.0736",
+      "sampledApproximatePrincipalSol": "44.5124",
+      "quoteCounts": {
+        "routable": 12
+      },
+      "poolCounts": {
+        "not queried": 12
+      },
+      "unknownPoolCounts": {},
+      "validatedExplicitNoRouteOrDustApproximatePrincipalSol": "0",
+      "unknownQuoteApproximatePrincipalSol": "0",
+      "routedOnlyObservedDownsidePrincipalSolProxy": "33.722393818",
+      "liveV2DustOrNoRouteDenominator": 0,
+      "wholeWalletKnownCostUsd": null,
+      "paidHistoricalPurchasesInTargetedAudit": 4,
+      "verifiedPaidHistoricalPurchasesPriced": 4,
+      "observedPurchaseUsdMicrosNotRetainedBasis": "718687406",
+      "fullyReconciledSingleLotProofs": [],
+      "gate": "INCONCLUSIVE"
+    },
+    {
+      "ordinal": 5,
+      "stratum": "full",
+      "rank": 7,
+      "positiveMints": 13288,
+      "positiveAccounts": 13288,
+      "indexShown": 100,
+      "indexOmitted": 13188,
+      "agedMints": 25,
+      "auditedIndexMatchedMints": 25,
+      "agedApproximatePrincipalSol": "13.5786",
+      "sampledApproximatePrincipalSol": "13.5786",
+      "quoteCounts": {
+        "routable": 25
+      },
+      "poolCounts": {
+        "not queried": 25
+      },
+      "unknownPoolCounts": {},
+      "validatedExplicitNoRouteOrDustApproximatePrincipalSol": "0",
+      "unknownQuoteApproximatePrincipalSol": "0",
+      "routedOnlyObservedDownsidePrincipalSolProxy": "8.109346744",
+      "liveV2DustOrNoRouteDenominator": 0,
+      "wholeWalletKnownCostUsd": null,
+      "paidHistoricalPurchasesInTargetedAudit": 4,
+      "verifiedPaidHistoricalPurchasesPriced": 4,
+      "observedPurchaseUsdMicrosNotRetainedBasis": "1001816273",
+      "fullyReconciledSingleLotProofs": [
+        {
+          "quoteStatus": "routable",
+          "historicalPrincipalUsdMicros": "251497856"
+        }
+      ],
+      "gate": "INCONCLUSIVE"
+    }
+  ],
+  "cohortSha256": "d1e4941cb5726cd2f155b8dc3590bc49b1be231e8a3decc291e456b0f55de62d",
+  "rechecks": {
+    "initialPoolUnknownOrdinal": 2,
+    "rawQuote": "generic HTTP 400 Failed to get quotes again; unknown",
+    "exactMintPoolReserveUsd": 46.4453,
+    "poolSecondPage": "HTTP 200 and empty",
+    "tradeWindow": "public trades HTTP 401; no live age coverage established"
+  }
+}
