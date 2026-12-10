@@ -191,7 +191,12 @@ export async function rpcHistory(net:Net,wallet:string,a:any,limit=12) {
     all=sigs.length<=limit;
     for(const s of sigs.slice(0,limit)){
       if(s.err)continue;
-      const tx=await net.rpc('getTransaction',[s.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'finalized'}]);
+      let tx:unknown;
+      try{
+        // Parsed v1 has the same account/signature view; strict swap proof below
+        // still checks exact owner, account, executed consideration and amount.
+        tx=await net.rpc('getTransaction',[s.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'finalized'}]);
+      }catch{all=false;continue;}
       const event=rpcSwap(tx,wallet,a);
       if(!event){all=false;continue;}
       let usd:bigint|null=null;

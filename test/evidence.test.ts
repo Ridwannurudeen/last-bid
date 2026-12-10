@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {SOL,USDC,TOKEN,classify,gate,hash,micros,pubkey,raw,stable} from '../src/core.ts';
 import {Net,parseQuote} from '../src/providers.ts';
-import {fifo,units,rpcSwap,indexedRows} from '../src/history.ts';
+import {fifo,units,rpcSwap,rpcHistory,indexedRows} from '../src/history.ts';
 import {probeSummary,summarize,scan} from '../src/probe.ts';
 
 const valid={transfer:{kind:'ok'},quote:{kind:'no_route'},pools:{kind:'low'},trades:{kind:'stale'},purchase:{kind:'purchased'}};
@@ -208,6 +208,30 @@ test('native swap proof requires exact signed wrapped funding spent inside Jupit
   assert.equal(rpcSwap(t,wallet,a)?.spent,800000n);
   const altered=structuredClone(t);altered.meta.innerInstructions[0].instructions[0].parsed.info.amount='799999';
   assert.equal(rpcSwap(altered,wallet,a),null);
+});
+
+test('parsed v1 purchase remains observable after a missing RPC transaction, without inventing full basis',async()=>{
+  const wallet=TOKEN,source=USDC,target='TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+  const tx={version:1,blockTime:1796700000,meta:{err:null,
+    preTokenBalances:[{accountIndex:2,mint:USDC,owner:wallet,uiTokenAmount:{amount:'1000000'}}],
+    postTokenBalances:[{accountIndex:1,mint:target,owner:wallet,uiTokenAmount:{amount:'5'}}]},
+    transaction:{message:{accountKeys:[{pubkey:wallet,signer:true},{pubkey:source},{pubkey:SOL}],
+      transactionConfig:{computeUnitLimit:50000},instructions:[{programId:'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'}]}}};
+  const calls:string[]=[];
+  const net=new Net({COINGECKO_API_KEY:'synthetic'},async (url,req)=>{
+    if(new URL(String(url)).hostname==='pro-api.coingecko.com'){
+      return Response.json({market_data:{current_price:{usd:1}}});
+    }
+    const {method,params}=JSON.parse(req?.body as string);
+    if(method==='getSignaturesForAddress')return Response.json({result:[{signature:'not-returned',err:null},{signature:'observed',err:null}]});
+    assert.equal(method,'getTransaction');assert.equal(params[1].maxSupportedTransactionVersion,1);
+    calls.push(params[0]);
+    return Response.json(params[0]==='observed'?{result:tx}:{error:{code:-32001,message:'missing'}});
+  });
+  const result=await rpcHistory(net,wallet,{address:source,mint:target,amount:'5'});
+  assert.deepEqual(calls,['not-returned','observed']);
+  assert.deepEqual(result.buys,['observed']);
+  assert.equal(result.cost.costMicros,null);
 });
 
 test('wallet trade history requests explicit nonoverlapping windows and follows each cursor',async()=>{
