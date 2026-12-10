@@ -25,6 +25,8 @@ Open [localhost:3000](http://localhost:3000). Expand **Rust Club** under **Examp
 2. **Devnet, when commissioned:** use the approved public test-mint fixture in Phantom or Solflare. The operator dry-run and authorized setup commands are in [the launch runbook](docs/launch-checklist.md). Test tokens intentionally skip purchase and market checks. Submit only via the browser's separate user approval. Wait for the receipt, open custody, download CSV/PDF and self-contained JSON. Never treat a devnet output as fiat proceeds or traction.
 3. **Mainnet, after go/no-go:** preview reads are always separate from sales. Mainnet sales require a confirmed five-wallet gate, authenticated fresh evidence, a distinct program and signer, a tested issuer wallet and treasury, and a durable evidence store. A sale batches reviewed account closures into ordered single-sale packets. A compatible wallet can sign in one approval; the browser sends them one at a time, while the next sequence is valid, and stops at a mismatch or unresolved confirmation. This is not an atomic multi-transaction batch. Record actual outcomes, not intended ones.
 
+For the hosted judge link, see the [Vercel preview checklist](docs/preview-deploy.md). The repo can stay private during a protected preview build. Test the final judge URL from a fresh signed-out browser; a working protected preview does not certify external Blink access.
+
 ## How CoinGecko API is used
 
 | Endpoint | Product decision |

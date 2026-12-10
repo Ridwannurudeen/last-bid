@@ -13,3 +13,21 @@
 | 2:22–2:35 | End card: product URL, repo, chain tag, test receipt link, CoinGecko attribution. | “Last Bid. One record for a token you couldn’t otherwise exit.” |
 
 No waiting spinners, private key or account setup on camera, fabricated volume, implied tax deduction, or hidden wallet warning. Don’t use a synthetic test count as a real sale count. Keep a signed-out access screenshot and the exact final source revision linked in the private preflight.
+
+## Read-aloud draft
+
+Use the lines below only for shots you can actually show. The Devnet caption is mandatory for a test sale. No Mainnet claim is needed for the rehearsal.
+
+**0:00–0:12.** “This token looks worthless. Last Bid won’t take it. Here’s why.” Open on the exact refusal reason. If it still has a route, show the route and skip the phrase “looks worthless” unless its on-screen value supports that description.
+
+**0:12–0:38.** “I built Last Bid for Solana users stuck with tokens they can’t sell. Paste a public address to see what’s still sellable. The app asks Jupiter for a quote on the whole balance. It doesn’t use the token’s last price as what the wallet could get today.”
+
+**0:38–0:59.** “CoinGecko can stop the sale. Last Bid checks indexed reserves and trades across seven days. It also checks whether this wallet has a verifiable purchase. If the evidence is missing, the app leaves the token unverified.” Show the visible source and timestamp on one row.
+
+**0:59–1:31.** “Now I’ll show settlement on Solana Devnet. These are test tokens, so this sale skips the live market and purchase checks. The review shows the exact balance, price, vault fee, returned deposit and Solana fee before I approve it.” Cut to finality only after the actual test sale confirms. Never use a local-validator capture with a Devnet caption.
+
+**1:31–1:59.** “Here’s the same sale in the vault and the report. The tokens are still there. The receipt shows what was paid and links to the evidence. I can download a CSV or PDF. If cost basis is unknown, the report leaves it unknown.”
+
+**1:59–2:22.** “You can try the check without connecting a wallet. Open the judge link and paste a public address.” Show a signed-out hosted path once it exists. If an external Blink has actually passed, use the last few seconds of this shot to show its one-token review.
+
+**2:22–2:35.** “Last Bid leaves a record of what you sold and why it was eligible. The report is documentation, not tax advice.” Show the repo, judge link, network label, finalized receipt if verified, and CoinGecko attribution.
