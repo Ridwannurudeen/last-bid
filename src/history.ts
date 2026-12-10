@@ -80,7 +80,14 @@ export async function fetchCoinHistory(net:Net,wallet:string,windows=3,now=Date.
   for(let i=0;i<ranges.length;i+=3)pages.push(...await Promise.all(ranges.slice(i,i+3).map(within)));
   const pnl=await p;
   return {complete:pages.every(x=>x.coverage.complete),trades:pages.flatMap(x=>x.rows),sources:pages.flatMap(x=>x.sources),
-    coverage:pages.map(x=>x.coverage),pnl:pnl.status===200&&Array.isArray(pnl.payload?.data)?'available; not used as cost authority':'unavailable',pnlSource:pnl.url};
+    coverage:pages.map(x=>x.coverage),pnl:pnl.status===200&&validWalletPnl(pnl.payload,wallet)?'available; not used as cost authority':'unavailable',pnlSource:pnl.url};
+}
+// The PnL endpoint returns one JSON:API resource, not a row array.
+export function validWalletPnl(body:any,wallet:string) {
+  const d=body?.data, a=d?.attributes;
+  return !!a&&d.type==='wallet_pnl'&&d.id===wallet&&a.wallet_address===wallet&&
+    Array.isArray(a.networks)&&a.networks.every((row:any)=>row?.network==='solana')&&
+    Array.isArray(a.token_stats)&&a.token_stats.every((row:any)=>row?.network==='solana'&&pubkey(row.address));
 }
 export function indexedRows(h:Awaited<ReturnType<typeof coinHistory>>,wallet:string,a:any) {
   const relevant=h.trades.filter(x=>x&& (x.from_token_address===a.mint||x.to_token_address===a.mint));

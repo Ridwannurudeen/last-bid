@@ -10,7 +10,9 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   const remaining=accounts.filter(a=>(!options.source||a.address===options.source)&&(!options.cursor||a.address>options.cursor))
     .sort((a,b)=>a.address<b.address?-1:a.address===b.address?0:1);
   const scope=remaining.slice(0,options.cap??20);
-  const h=await coinHistory(net,wallet,options.fallback&&!options.source?6:3);
+  // Do not request wallet history for an exact source the RPC did not verify as owned.
+  const h=scope.length?await coinHistory(net,wallet,options.fallback&&!options.source?6:3):
+    {complete:false,trades:[],pnl:'not requested: no verified source in this page',sources:[],coverage:[],pnlSource:undefined};
   const mintCount=new Map<string,number>();
   for(const a of accounts)mintCount.set(a.mint,1+(mintCount.get(a.mint)??0));
   const rows:any[]=[];
