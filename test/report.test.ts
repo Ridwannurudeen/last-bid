@@ -182,3 +182,17 @@ test('acquisition pool can recover an older daily candle without manufacturing r
   assert.ok('acquisition' in ctx&&ctx.acquisition?.[0].dayCandle?.at==='2025-12-08T00:00:00.000Z');
   assert.equal(seen.length,3);
 });
+
+test('grouped report keeps both sales and attributes the packet fee only once',async()=>{
+  const {reportHandler}=await import('../web/lib/server/report-handler.ts');
+  const first={...tx,cluster:'devnet' as const,networkFeeLamports:'7501',transactionNetworkFeeLamports:'15001'};
+  const second={...first,source:USDC,networkFeeLamports:'7500'};
+  const get=reportHandler({confirmedReceipts:async()=>[first,second],getEvidence:async()=>null});
+  const url='http://localhost/api/report?cluster=devnet&signature='+signature;
+  const response=await get(new Request(url)), report=await response.json();
+  assert.equal(response.status,200);assert.equal(report.records.length,2);
+  assert.equal(report.records.reduce((n:number,r:any)=>n+Number(r.receipt.networkFeeLamports),0),15001);
+  const csv=await (await get(new Request(url+'&format=csv'))).text();
+  assert.match(csv,/Allocated network fee/);assert.match(csv,/shared packet fee \(15001 lamports total\)/);
+  assert.equal((await (await get(new Request(url+'&source='+USDC))).json()).records[0].receipt.source,USDC);
+});

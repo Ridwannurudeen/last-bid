@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Ed25519Program,Keypair,PublicKey,SystemProgram,Transaction} from '@solana/web3.js';
+import {AddressLookupTableProgram,Ed25519Program,Keypair,PublicKey,SystemProgram,Transaction,VersionedTransaction} from '@solana/web3.js';
 import type {Connection,ParsedTransactionWithMeta} from '@solana/web3.js';
-import {availability,decodeConfirmedReceipt,projectedTerms,reviewInput,reviewSale} from '../lib/server/devnet.ts';
+import {availability,decodeConfirmedReceipt,decodeConfirmedReceipts,projectedTerms,reviewInput,reviewSale} from '../lib/server/devnet.ts';
 import {ATA,ata,createBuyerAta,discriminator,feeInstructions,instructions,pda,resaleInstruction} from '../lib/server/abi.ts';
+import {staticSaleAddresses} from '../lib/static-lookup.ts';
 import {hash,SOL,TOKEN,threshold} from '../../src/core.ts';
 
 const CONFIG_SIZE=121+64*24+8;
@@ -16,7 +17,7 @@ const amount=42n,rent=1_488_440,fee=10_000,flat=100_000n,price=25_000n;
 const addr=(k:PublicKey)=>k.toBase58();
 const asset=(mint:PublicKey,source:PublicKey)=>({mint:addr(mint),source:addr(source)});
 const first=asset(mint1,source1),second=asset(mint1,source2);
-const request=(assets=[first,second],cluster='devnet')=>reviewInput({cluster,wallet:addr(wallet),assets});
+const request=(assets=[first,second],cluster='devnet',versioned=false)=>reviewInput({cluster,wallet:addr(wallet),assets,versioned});
 const fake=(owner:PublicKey,data=Buffer.alloc(0),lamports=rent,executable=false)=>({owner,data,lamports,executable,rentEpoch:0});
 function config(n=5n,p=price){
   const data=Buffer.alloc(CONFIG_SIZE);
@@ -33,7 +34,7 @@ function source(k:PublicKey,balance=amount){
   const b=Buffer.alloc(165);k.toBuffer().copy(b,0);wallet.toBuffer().copy(b,32);
   b.writeBigUInt64LE(balance,64);b[108]=1;return fake(token,b);
 }
-function mock(opts:{different?:boolean,treasury?:number,price?:bigint,race?:boolean,simulationFail?:boolean,archiveFail?:boolean,gate?:boolean,invalidMarket?:boolean,expire?:boolean}={}){
+function mock(opts:{different?:boolean,treasury?:number,price?:bigint,race?:boolean,simulationFail?:boolean,archiveFail?:boolean,gate?:boolean,invalidMarket?:boolean,expire?:boolean,table?:'valid'|'wrong-owner'}={}){
   const found=new Map<string,ReturnType<typeof fake>>([
     [addr(program),fake(loader,Buffer.alloc(36),rent,true)],
     [addr(pda(program,'config')),config(5n,opts.price)],
@@ -43,7 +44,15 @@ function mock(opts:{different?:boolean,treasury?:number,price?:bigint,race?:bool
     [addr(source2),source(opts.different?mint2:mint1)],
   ]);
   const calls={read:0,market:0,simulate:0,archive:[] as {evidence:any,cluster:string}[]};
+  const lookup=opts.table?keys[10].publicKey:undefined;
   const conn={
+    async getAccountInfoAndContext(key:PublicKey){
+      assert(key.equals(lookup!));
+      const addresses=staticSaleAddresses(program),data=Buffer.alloc(56+addresses.length*32);
+      data.writeUInt32LE(1);data.writeBigUInt64LE((1n<<64n)-1n,4);
+      addresses.forEach((k,i)=>k.toBuffer().copy(data,56+32*i));
+      return {context:{slot:100},value:fake(opts.table==='valid'?AddressLookupTableProgram.programId:sys,data)};
+    },
     async getMultipleAccountsInfo(a:PublicKey[]){
       calls.read++;
       return a.map(k=>opts.race&&calls.read>1&&k.equals(source1)?source(mint1,41n):found.get(addr(k))??null);
@@ -59,7 +68,7 @@ function mock(opts:{different?:boolean,treasury?:number,price?:bigint,race?:bool
   } as unknown as Connection;
   return {calls,deps:{
     open:async(c:'devnet'|'mainnet-beta',issuer=false)=>{
-      assert(issuer);return {cluster:c,program,conn,mints:[addr(mint1),addr(mint2)],rpc:'synthetic local transport'};
+      assert(issuer);return {cluster:c,program,conn,lookup,mints:[addr(mint1),addr(mint2)],rpc:'synthetic local transport'};
     },
     signer:()=>oracleKey,
     gate:async()=>opts.gate??true,
@@ -88,23 +97,32 @@ test('sale request refuses duplicates, unsupported clusters and wallet PDAs',()=
   assert.throws(()=>reviewInput({cluster:'devnet',wallet:addr(pda(program,'vault')),assets:[first]}),/wallet-controlled/);
   assert.throws(()=>request([asset(new PublicKey(SOL),source1)]),/Wrapped SOL/);
 });
-test('devnet batch signs independently bound envelopes at the same reviewed terms, uses first vault rent once, archives before returning and sends nothing',async()=>{
-  const {calls,deps}=mock();
-  const r=await reviewSale(request(),deps);
-  assert.equal(r.wallet,addr(wallet));assert.equal(r.cluster,'devnet');
-  assert.equal(calls.market,0);assert.equal(calls.simulate,1);assert.equal(calls.archive.length,2);
-  assert.equal(r.transactions[0].blockhash,r.transactions[1].blockhash);
-  assert.deepEqual(r.transactions.map(x=>[x.configVersion,x.summary.feeLamports,x.simulation]),
-    [['5',String(rent),'passed'],['5',String(flat),'after-previous-finalized']]);
-  for(const [i,x] of r.transactions.entries()){
-    const tx=Transaction.from(Buffer.from(x.base64,'base64')),e=calls.archive[i].evidence;
-    assert.equal(tx.instructions.length,2);assert(tx.instructions[0].programId.equals(Ed25519Program.programId));
-    assert.equal(tx.signature,null);
+test('legacy fallback archives and returns only the first offer; it does not pre-sign the rest',async()=>{
+  for(const knob of [undefined,'wrong-owner'] as const){
+    const {calls,deps}=mock({table:knob});
+    const r=await reviewSale(request(undefined,'devnet',Boolean(knob)),deps);
+    assert.deepEqual(r.remaining,[second]);assert.equal(r.packet,undefined);
+    assert.equal(r.transactions.length,1);assert.equal(calls.archive.length,1);
+    assert.equal(calls.market,0);assert.equal(calls.simulate,1);
+    const x=r.transactions[0], e=calls.archive[0].evidence, tx=Transaction.from(Buffer.from(x.base64,'base64'));
+    assert.equal(x.simulation,'passed');assert.equal(x.summary.feeLamports,String(rent));assert.equal(tx.signature,null);
     assert.equal(x.source,e.source);assert.equal(x.evidenceHash,hash(e));assert.equal(e.mode,'devnet-fixture');
     assert.equal(e.marketChecked,false);assert.equal(e.purchaseChecked,false);
-    assert.equal(tx.instructions[1].data.readBigUInt64LE(72),5n);
-    assert.equal(tx.instructions[1].data.readBigUInt64LE(64),BigInt(x.summary.feeLamports));
   }
+});
+test('one v0 review packet archives both sales, allocates a shared fee, and leaves the third unsigned',async()=>{
+  const {calls,deps}=mock({table:'valid'});
+  const extra=asset(mint2,keys[9].publicKey);
+  const review=await reviewSale(request([first,second,extra],'devnet',true),deps);
+  assert.deepEqual(review.remaining,[extra]);assert.deepEqual(review.transactions,[]);
+  assert.equal(calls.archive.length,2);assert.equal(calls.simulate,1);
+  assert.ok(review.packet);
+  const {packet}=review,wire=Buffer.from(packet.base64,'base64'),tx=VersionedTransaction.deserialize(wire);
+  assert(wire.length<=1232);assert.equal(tx.version,0);assert.equal(tx.message.compiledInstructions.length,4);
+  assert.equal(tx.message.addressTableLookups.length,1);assert.equal(tx.signatures.length,1);assert(tx.signatures[0].every(b=>b===0));
+  assert.deepEqual(packet.items.map(x=>[x.configVersion,x.summary.feeLamports,x.summary.networkFeeLamports,x.simulation]),
+    [['5',String(rent),'5000','passed'],['5',String(flat),'5000','passed']]);
+  assert.deepEqual(packet.items.map(x=>x.evidenceHash),calls.archive.map(x=>hash(x.evidence)));
 });
 test('mainnet binds fresh market and purchase evidence to this precise source; gate and evidence retention fail closed',async()=>{
   const t=mock();
@@ -129,13 +147,13 @@ test('sale review refuses changed balances, failed simulation, expiry, cumulativ
   const race=mock({race:true});
   await assert.rejects(reviewSale(request(),race.deps),/state or source balances changed/);
   assert.equal(race.calls.archive.length,0);
-  const noSim=mock({simulationFail:true});
-  await assert.rejects(reviewSale(request(),noSim.deps),/simulation/);
+  const noSim=mock({simulationFail:true,table:'valid'});
+  await assert.rejects(reviewSale(request(undefined,'devnet',true),noSim.deps),/simulation/);
   assert.equal(noSim.calls.archive.length,2);
   const late=mock({expire:true});
   await assert.rejects(reviewSale(request(),late.deps),/expired/);
-  const treasury=mock({different:true,treasury:rent+1_000_000+1_000});
-  await assert.rejects(reviewSale(request([first,asset(mint2,source2)]),treasury.deps),/Treasury cannot cover/);
+  const treasury=mock({different:true,table:'valid',treasury:rent+1_000_000+1_000});
+  await assert.rejects(reviewSale(request([first,asset(mint2,source2)],'devnet',true),treasury.deps),/Treasury cannot cover/);
   assert.equal(treasury.calls.archive.length,0);
   const neg=mock({price:1000n});
   await assert.rejects(reviewSale(request(),neg.deps),/lose lamports/);
@@ -186,6 +204,14 @@ test('finalized readback authenticates signed bytes, event identity, fee, slot a
   assert.throws(()=>decodeConfirmedReceipt(tx,program,b58(Buffer.alloc(64,43)),'mainnet-beta'),/signature/);
   assert.throws(()=>decodeConfirmedReceipt({...tx,slot:101},program,signature,'mainnet-beta'),/does not match/);
   assert.equal(decodeConfirmedReceipt(tx,program,signature,'mainnet-beta').saleId,'16');
+  const s2={...s,source:source2,mint:mint2};
+  const e2=Buffer.from(event);source2.toBuffer().copy(e2,80);mint2.toBuffer().copy(e2,48);e2.writeBigUInt64LE(17n,208);
+  const group={...tx,version:0,meta:{...meta,fee:15001,innerInstructions:[...meta.innerInstructions,{index:3,instructions:[{programId:program,data:b58(e2)}]}]},
+    transaction:{...tx.transaction,message:{...tx.transaction.message,instructions:[...outer,...instructions(s2,oracleKey.secretKey).map(i=>({data:b58(i.data),accounts:i.keys.map(x=>x.pubkey),programId:i.programId}))]}}} as unknown as ParsedTransactionWithMeta;
+  const rows=decodeConfirmedReceipts(group,program,signature,'mainnet-beta');
+  assert.deepEqual(rows.map(x=>[x.saleId,x.networkFeeLamports,x.transactionNetworkFeeLamports]),[['16','7501','15001'],['17','7500','15001']]);
+  assert.equal(decodeConfirmedReceipt(group,program,signature,'mainnet-beta',addr(source2)).saleId,'17');
+  assert.throws(()=>decodeConfirmedReceipt(group,program,signature,'mainnet-beta'),/Specify a source/);
   const signatureBytes=Buffer.from(instructions(s,oracleKey.secretKey)[0].data);
   signatureBytes[113]^=1;outer[0].data=b58(signatureBytes);
   assert.throws(()=>decodeConfirmedReceipt(tx,program,signature,'mainnet-beta'),/does not match/);

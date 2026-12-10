@@ -7,7 +7,9 @@ export type Row={mint:string;address:string;amount:string;decimals:number;status
 export type Scan={wallet:string;mode:'mainnet-readonly'|'devnet';rows:Row[];notes:string[];nextCursor?:string|null;tokenAccounts?:number;history?:{sources?:string[]}};
 export type Summary={priceLamports:string;feeLamports:string;rentRefundLamports:string;networkFeeLamports:string};
 export type Offer={base64:string;blockhash:string;lastValidBlockHeight:number;mint:string;source:string;amount:string;summary:Summary;evidenceHash:string;configVersion:string};
-export type Draft={cluster:Cluster;wallet:string;programId:string;transactions:Offer[]};
+export type SaleSource={mint:string;source:string};
+export type SalePacket={base64:string;blockhash:string;lastValidBlockHeight:number;lookupTable:string;networkFeeLamports:string;items:Offer[]};
+export type Draft={cluster:Cluster;wallet:string;programId:string;transactions:Offer[];remaining?:SaleSource[];packet?:SalePacket};
 export type Receipt={cluster:Cluster;signature:string;wallet:string;mint:string;source:string;amount:string;decimals:number;finalizedAt:string;evidenceHash:string;summary:Summary};
 
 export type ResaleOffer={cluster:Cluster;wallet:string;programId:string;base64:string;blockhash:string;lastValidBlockHeight:number;mint:string;source:string;amount:string;summary:{priceLamports:string;networkFeeLamports:string;buyerAtaRentLamports:string}};

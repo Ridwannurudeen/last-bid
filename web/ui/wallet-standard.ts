@@ -3,7 +3,7 @@ import {StandardConnect,StandardDisconnect,StandardEvents} from '@wallet-standar
 import type {StandardConnectFeature,StandardDisconnectFeature,StandardEventsFeature} from '@wallet-standard/features';
 import {SolanaSignTransaction} from '@solana/wallet-standard-features';
 import type {SolanaSignTransactionFeature} from '@solana/wallet-standard-features';
-import {PublicKey,Transaction} from '@solana/web3.js';
+import {PublicKey,Transaction,VersionedTransaction} from '@solana/web3.js';
 import {Buffer} from 'buffer';
 import type {Cluster} from './model.ts';
 import type {Wallet} from './wallet.ts';
@@ -47,6 +47,15 @@ export function adaptRegistered(wallet:RegisteredWallet,cluster:Cluster):Wallet|
       if(feature)await feature.disconnect();
     },
     signAllTransactions,
+    get supportsV0(){return Boolean(capabilities()[SolanaSignTransaction]?.supportedTransactionVersions.includes(0));},
+    async signVersionedTransaction(tx){
+      const feature=capabilities()[SolanaSignTransaction];
+      if(!active||!connected()||!feature?.supportedTransactionVersions.includes(0)||tx.version!==0)throw Error('The wallet does not advertise v0 signing on this network.');
+      const account=active;
+      const out=await feature.signTransaction({account,chain,transaction:tx.serialize()});
+      if(!connected()||out.length!==1)throw Error('The wallet account changed or did not return the requested v0 transaction.');
+      return VersionedTransaction.deserialize(out[0].signedTransaction);
+    },
     async signTransaction(tx){return (await signAllTransactions([tx]))[0];},
     on(event,callback){
       // A single subscription is enough when the caller uses one callback for both events.

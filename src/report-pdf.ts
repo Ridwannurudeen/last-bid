@@ -50,7 +50,8 @@ export function reportPdf(report:Report):Buffer {
     put('Evidence SHA-256: '+rec.evidenceHash);
     put('Evidence status: '+r.evidenceStatus);
     put('Gross price: '+rec.priceLamports+' lamports   |   Vault fee: '+rec.feeLamports+' lamports');
-    put('Returned rent: '+rec.rentRefundLamports+' lamports   |   Network fee: '+rec.networkFeeLamports+' lamports');
+    put('Returned rent: '+rec.rentRefundLamports+' lamports   |   Allocated network fee: '+rec.networkFeeLamports+' lamports');
+    if(rec.transactionNetworkFeeLamports)put('Shared packet network fee: '+rec.transactionNetworkFeeLamports+' lamports total.');
     y-=5;
     if(!devnet) {
       const cur=report.currency.toUpperCase();

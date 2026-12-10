@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createPublicKey,verify} from 'node:crypto';
 import {Ed25519Program,Keypair,PublicKey,SYSVAR_INSTRUCTIONS_PUBKEY,Transaction} from '@solana/web3.js';
-import {ata,attestation,discriminator,instructions,parseConfig,payload,pda} from '../lib/server/abi.ts';
+import {ata,attestation,approvalDigest,discriminator,instructions,parseConfig,payload,pda} from '../lib/server/abi.ts';
 import {eventFrom} from '../lib/server/devnet.ts';
 import {TOKEN} from '../../src/core.ts';
 import {CONFIG_SIZE} from '../../src/chain-layout.ts';
@@ -13,7 +13,7 @@ const t={program,seller,mint,source,token,amount:42n,evidenceHash:'ab'.repeat(32
 test('abi preserves byte-exact domain, accounts, amount, evidence and economics',()=>{
   const b=attestation(t);
   assert.equal(b.length,216);
-  assert.equal(b.subarray(0,16).toString(),'LAST_BID_SALE_V2');
+  assert.equal(b.subarray(0,16).toString(),'LAST_BID_SALE_V3');
   for(const [i,p] of [program,seller,source,mint].entries()) assert.equal(new PublicKey(b.subarray(16+i*32,48+i*32)).toBase58(),p.toBase58());
   assert.equal(b.readBigUInt64LE(144),42n);
   assert.equal(b.subarray(152,184).toString('hex'),t.evidenceHash);
@@ -32,8 +32,8 @@ test('unsigned packet fits and carries verify-before-sell, with no seller custod
   const pk=buf.subarray(buf.readUInt16LE(6),buf.readUInt16LE(6)+32);
   const key=createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),pk]),format:'der',type:'spki'});
   const sign=buf.subarray(buf.readUInt16LE(2),buf.readUInt16LE(2)+64);
-  assert.ok(verify(null,attestation(t),key,sign));
-  assert.equal(verify(null,attestation({...t,amount:41n}),key,sign),false);
+  assert.ok(verify(null,approvalDigest(attestation(t)),key,sign));
+  assert.equal(verify(null,approvalDigest(attestation({...t,amount:41n})),key,sign),false);
   assert.deepEqual(sale.data.subarray(8),payload(t));
   assert.ok(sale.keys[10].pubkey.equals(SYSVAR_INSTRUCTIONS_PUBKEY));
   assert.ok(sale.keys[6].pubkey.equals(ata(pda(program,'vault'),mint,token)));

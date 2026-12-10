@@ -9,7 +9,7 @@ import { eventFrom as webEvent } from '../../web/lib/server/devnet.ts';
 import { createRecord, reportCsv } from '../../src/report.ts';
 import { hash } from '../../src/core.ts';
 import { Keypair, PublicKey, Transaction, TransactionInstruction, Ed25519Program,
-  SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
+  SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, TransactionMessage, VersionedTransaction, AddressLookupTableAccount, AddressLookupTableProgram } from '@solana/web3.js';
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID,
   MINT_SIZE, ACCOUNT_SIZE, TYPE_SIZE, LENGTH_SIZE, ExtensionType, getMintLen, getExtensionTypes, getAssociatedTokenAddressSync,
   createAssociatedTokenAccountInstruction, createInitializeMint2Instruction, createMintToInstruction,
@@ -121,9 +121,9 @@ function sale(v, t, overrides={}, signedOverrides={}, oracle=v.oracle) {
     price:PRICE, maxFee:5_000_000n, version:terms(v), ...t, ...overrides};
   const {amount,hash,expiry,price,maxFee,version,mint,source,tokenProgram,seller}=values;
   const s={...values,...signedOverrides};
-  const msg=Buffer.concat([Buffer.from('LAST_BID_SALE_V2'),ID.toBuffer(),s.seller.publicKey.toBuffer(),
+  const msg=Buffer.concat([Buffer.from('LAST_BID_SALE_V3'),ID.toBuffer(),s.seller.publicKey.toBuffer(),
     s.source.toBuffer(),s.mint.toBuffer(),num(s.amount),s.hash,num(s.expiry,true),num(s.price),num(s.maxFee),num(s.version)]);
-  const ed=Ed25519Program.createInstructionWithPrivateKey({privateKey:oracle.secretKey,message:msg});
+  const ed=Ed25519Program.createInstructionWithPrivateKey({privateKey:oracle.secretKey,message:createHash('sha256').update(msg).digest()});
   const sell=ix('sell',[acct(cfg,true),acct(treasury,true),acct(va),acct(seller.publicKey,true,true),
     acct(source,true),acct(mint),acct(vaultAddress(mint,tokenProgram),true),acct(tokenProgram),
     acct(ASSOCIATED_TOKEN_PROGRAM_ID),acct(sys),acct(SYSVAR_INSTRUCTIONS_PUBKEY),acct(ea),acct(ID)],
@@ -429,12 +429,41 @@ test('failed low-treasury sale rolls back CPI state and non-admin cannot reconfi
   assert.equal(total(v),1n);
 });
 
-test('two distinct mint approvals exceed the v0 packet without an address table',()=>{
+test('three distinct mint approvals exceed the v0 packet without an address table',()=>{
   const v=env(), first=ownerToken(v,newMint(v)), second=ownerToken(v,newMint(v),{seller:first.seller});
-  const instructions=[...sale(v,first),...sale(v,second)];
+  const third=ownerToken(v,newMint(v),{seller:first.seller});
+  const instructions=[...sale(v,first),...sale(v,second),...sale(v,third)];
   const msg=new TransactionMessage({payerKey:first.seller.publicKey,recentBlockhash:v.chain.latestBlockhash(),instructions})
     .compileToV0Message();
   assert.throws(()=>new VersionedTransaction(msg).sign([first.seller]),/overruns Uint8Array/);
+});
+
+test('immutable static ALT fits two distinct mints in one v0 packet and both settle',()=>{
+  const v=env(), first=ownerToken(v,newMint(v)), second=ownerToken(v,newMint(v),{seller:first.seller});
+  v.chain.warpToSlot(2n);
+  const addresses=[cfg,treasury,va,TOKEN_PROGRAM_ID,TOKEN_2022_PROGRAM_ID,ASSOCIATED_TOKEN_PROGRAM_ID,sys,SYSVAR_INSTRUCTIONS_PUBKEY,ea,ID];
+  const data=Buffer.alloc(56+addresses.length*32);
+  data.writeUInt32LE(1);data.writeBigUInt64LE((1n<<64n)-1n,4);
+  addresses.forEach((key,i)=>key.toBuffer().copy(data,56+32*i));
+  const tableKey=Keypair.generate().publicKey;
+  v.chain.setAccount({address:as(tableKey),programAddress:as(AddressLookupTableProgram.programId),
+    data,lamports:10_000_000n,executable:false,rentEpoch:0n});
+  const table=new AddressLookupTableAccount({key:tableKey,state:AddressLookupTableAccount.deserialize(data)});
+  const msg=new TransactionMessage({payerKey:first.seller.publicKey,recentBlockhash:v.chain.latestBlockhash(),
+    instructions:[...sale(v,first),...sale(v,second)]}).compileToV0Message([table]);
+  assert.equal(msg.addressTableLookups.length,1);
+  const tx=new VersionedTransaction(msg);
+  tx.sign([first.seller]);
+  const wire=tx.serialize();
+  assert.ok(wire.length<=1232,'v0 packet: '+wire.length+' bytes');
+  const result=v.chain.sendTransaction(decoder.decode(wire));
+  assert.equal(typeof result.err,'undefined',typeof result.err==='function'?result.meta().logs().join('\n'):'');
+  assert.equal(total(v),2n);
+  for(const row of [first,second]){
+    assert.equal(balance(v,row.source),0n);
+    assert.equal(tokenBalance(v,vaultAddress(row.mint,row.tokenProgram)),AMOUNT);
+  }
+  console.log('Two distinct minted sales in one landed ALT v0 wire: '+wire.length+' bytes');
 });
 
 test('the web server builds the exact SBF sale and reads its actual CPI receipt locally',()=>{

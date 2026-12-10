@@ -1,4 +1,4 @@
-export const APPROVAL_DOMAIN='LAST_BID_SALE_V2';
+export const APPROVAL_DOMAIN='LAST_BID_SALE_V3';
 export const CONFIG_PAUSED_OFFSET=96;
 export const CONFIG_VERSION_OFFSET=113;
 export const CONFIG_SIZE=121+64*(16+8)+8;

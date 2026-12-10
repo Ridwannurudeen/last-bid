@@ -8,7 +8,7 @@ use anchor_lang::solana_program::{
 use crate::SaleError;
 
 pub const MAX_TTL_SECS: i64 = 600;
-const PREFIX: &[u8; 16] = b"LAST_BID_SALE_V2";
+const PREFIX: &[u8; 16] = b"LAST_BID_SALE_V3";
 const HEADER_SIZE: usize = 16;
 const KEY_OFFSET: usize = HEADER_SIZE;
 const SIG_OFFSET: usize = KEY_OFFSET + 32;
@@ -87,7 +87,7 @@ mod tests {
     }
     #[test] fn exact_wire_format() {
         let (ix, signer, msg) = sample();
-        assert_eq!(&msg[..16], b"LAST_BID_SALE_V2");
+        assert_eq!(&msg[..16], b"LAST_BID_SALE_V3");
         assert_eq!(&msg[144..152], &0x0102u64.to_le_bytes());
         assert_eq!(&msg[152..184], &[9; 32]);
         assert_eq!(&msg[184..192], &0x0304i64.to_le_bytes());

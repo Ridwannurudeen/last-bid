@@ -1,6 +1,7 @@
 import {MarketSources,referenceInputs} from './report-sources.ts';
 import {createRecord,reportCsv} from '../../../src/report.ts';
 import type {ChainReceipt,Currency,Report,ReportCluster} from '../../../src/report.ts';
+import {pubkey} from '../../../src/core.ts';
 import {reportPdf} from '../../../src/report-pdf.ts';
 
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff'};
@@ -8,7 +9,8 @@ const SIG=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 const err=(error:string,status:number)=>Response.json({error},{status,headers});
 
 type ReportDeps={
-  confirmedReceipt:(signature:string,cluster:ReportCluster)=>Promise<ChainReceipt|null>;
+  confirmedReceipts?:(signature:string,cluster:ReportCluster)=>Promise<ChainReceipt[]|null>;
+  confirmedReceipt?:(signature:string,cluster:ReportCluster)=>Promise<ChainReceipt|null>;
   getEvidence:(id:string)=>Promise<unknown>;
   newMarket?:()=>MarketSources;
 };
@@ -19,6 +21,8 @@ return async function GET(req:Request){
   const signatures=q.getAll('signature');
   if(!signatures.length||signatures.length>5||new Set(signatures).size!==signatures.length||signatures.some(s=>!SIG.test(s)))
     return err('Use one to five distinct Solana transaction signatures.',400);
+  const source=q.get('source');
+  if(source!==null&&(!pubkey(source)||signatures.length!==1))return err('Use one transaction signature for a specific source.',400);
   const givenCluster=q.get('cluster');
   if(givenCluster!=='mainnet-beta'&&givenCluster!=='mainnet'&&givenCluster!=='devnet')return err('Specify the settlement cluster.',400);
   const cluster:ReportCluster=givenCluster==='devnet'?'devnet':'mainnet-beta';
@@ -30,12 +34,18 @@ return async function GET(req:Request){
   if(active>=3)return err('Report generation is busy. Try again shortly.',429);
   active++;
   try {
-    let settlements:(ChainReceipt|null)[];
+    let settlements:(ChainReceipt[]|null)[];
     try {
-      settlements=await Promise.all(signatures.map(s=>deps.confirmedReceipt(s,cluster)));
+      settlements=await Promise.all(signatures.map(async s=>{
+        if(deps.confirmedReceipts)return deps.confirmedReceipts(s,cluster);
+        const row=await deps.confirmedReceipt?.(s,cluster);
+        return row?[row]:null;
+      }));
     } catch { return err('Unable to verify the requested Last Bid settlement on the selected cluster.',409); }
-    if(settlements.some((r,i)=>!r||r.signature!==signatures[i]||r.cluster!==cluster))return err('Every settlement must have a finalized Last Bid receipt on the selected cluster.',409);
-    const results=settlements as ChainReceipt[];
+    if(settlements.some((rows,i)=>!rows?.length||rows.some(r=>r.signature!==signatures[i]||r.cluster!==cluster)))return err('Every settlement must have a finalized Last Bid receipt on the selected cluster.',409);
+    const results=(settlements as ChainReceipt[][]).flat().filter(r=>source===null||source===r.source);
+    if(!results.length)return err('No finalized sale for the requested source.',404);
+    if(new Set(results.map(r=>r.signature+':'+r.source)).size!==results.length)return err('Duplicate source receipt.',409);
     if(new Set(results.map(r=>r.wallet)).size!==1)return err('A combined report must contain one wallet only.',400);
     const market=deps.newMarket?.()??new MarketSources();
     const records=[];

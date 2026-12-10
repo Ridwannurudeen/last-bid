@@ -17,17 +17,18 @@ export function payload(s:Sale) {
 export function attestation(s:Sale){
   return Buffer.concat([Buffer.from(APPROVAL_DOMAIN),s.program.toBuffer(),s.seller.toBuffer(),s.source.toBuffer(),s.mint.toBuffer(),payload(s)]);
 }
+export const approvalDigest=(envelope:Uint8Array)=>createHash('sha256').update(envelope).digest();
 function saleInstruction(s:Sale){
   const authority=pda(s.program,'vault');
   return new TransactionInstruction({programId:s.program,keys:[meta(pda(s.program,'config'),true),meta(pda(s.program,'treasury'),true),meta(authority),meta(s.seller,true,true),meta(s.source,true),meta(s.mint),meta(ata(authority,s.mint,s.token),true),meta(s.token),meta(ATA),meta(SystemProgram.programId),meta(SYSVAR_INSTRUCTIONS_PUBKEY),meta(pda(s.program,'__event_authority')),meta(s.program)],data:Buffer.concat([discriminator('global:sell'),payload(s)])});
 }
 export function instructions(s:Sale,key:Uint8Array){
-  return [Ed25519Program.createInstructionWithPrivateKey({privateKey:key,message:attestation(s)}),saleInstruction(s)];
+  return [Ed25519Program.createInstructionWithPrivateKey({privateKey:key,message:approvalDigest(attestation(s))}),saleInstruction(s)];
 }
 // Fees depend on signature counts, not validity. Using a deliberately invalid detached
 // signature here ensures the pricing RPC never receives an oracle-signed fake digest.
 export function feeInstructions(s:Sale,oracle:PublicKey){
-  return [Ed25519Program.createInstructionWithPublicKey({publicKey:oracle.toBytes(),signature:new Uint8Array(64),message:attestation(s)}),saleInstruction(s)];
+  return [Ed25519Program.createInstructionWithPublicKey({publicKey:oracle.toBytes(),signature:new Uint8Array(64),message:approvalDigest(attestation(s))}),saleInstruction(s)];
 }
 
 export function parseConfig(buf:Buffer){

@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {Ed25519Program,PublicKey,SystemProgram,SYSVAR_INSTRUCTIONS_PUBKEY,Transaction,TransactionInstruction} from '@solana/web3.js';
-import {inspect,inspectBatch,inspectResale,validAddress,verifyNetwork} from '../ui/wallet.ts';
+import {AddressLookupTableAccount,AddressLookupTableProgram,Ed25519Program,PublicKey,SystemProgram,SYSVAR_INSTRUCTIONS_PUBKEY,Transaction,TransactionInstruction,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
+import {inspect,inspectSaleDraft,inspectResale,checkSignedV0,validAddress,verifyNetwork} from '../ui/wallet.ts';
+import {staticSaleAddresses} from '../lib/static-lookup.ts';
+import {APPROVAL_DOMAIN} from '../../src/chain-layout.ts';
 import {csvCell,money,units,net,receiptCsv} from '../ui/model.ts';
 import type {Draft,ResaleOffer,Row} from '../ui/model.ts';
 
@@ -24,15 +26,17 @@ function build(mutate?:(tx:Transaction)=>void,index=1n,testRow:Row=row){
   payload.writeBigUInt64LE(BigInt(summary.priceLamports),56);
   payload.writeBigUInt64LE(BigInt(summary.feeLamports),64);
   payload.writeBigUInt64LE(index,72);
-  const domain=Buffer.concat([Buffer.from('LAST_BID_SALE_V2'),program.toBuffer(),seller.toBuffer(),source.toBuffer(),mint.toBuffer(),payload.subarray(8)]);
-  const signature=Ed25519Program.createInstructionWithPublicKey({publicKey:pk('authority').toBytes(),message:domain,signature:new Uint8Array(64)});
+  const hash=Buffer.from(testRow.evidenceHash??evidenceHash,'hex');
+  hash.copy(payload,16);
+  const domain=Buffer.concat([Buffer.from(APPROVAL_DOMAIN),program.toBuffer(),seller.toBuffer(),source.toBuffer(),mint.toBuffer(),payload.subarray(8)]);
+  const signature=Ed25519Program.createInstructionWithPublicKey({publicKey:pk('authority').toBytes(),message:createHash('sha256').update(domain).digest(),signature:new Uint8Array(64)});
   const vault=pda('vault');
   const vaultATA=PublicKey.findProgramAddressSync([vault.toBuffer(),TOKEN.toBuffer(),mint.toBuffer()],ASSOCIATED)[0];
   const keys=[pda('config'),pda('treasury'),vault,seller,source,mint,vaultATA,TOKEN,ASSOCIATED,SystemProgram.programId,SYSVAR_INSTRUCTIONS_PUBKEY,pda('__event_authority'),program];
   const sale=new TransactionInstruction({programId:program,data:payload,keys:keys.map((pubkey,i)=>({pubkey,isSigner:i===3,isWritable:[0,1,3,4,6].includes(i)}))});
   const tx=new Transaction({feePayer:seller,blockhash,lastValidBlockHeight:555}).add(signature,sale);
   mutate?.(tx);
-  return {cluster:'devnet',wallet:seller.toBase58(),programId:program.toBase58(),transactions:[{base64:tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'),blockhash,lastValidBlockHeight:555,source:testRow.address,mint:testRow.mint,amount:testRow.amount,summary:{...summary},evidenceHash,configVersion:String(index)}]} satisfies Draft;
+  return {cluster:'devnet',wallet:seller.toBase58(),programId:program.toBase58(),transactions:[{base64:tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'),blockhash,lastValidBlockHeight:555,source:testRow.address,mint:testRow.mint,amount:testRow.amount,summary:{...summary},evidenceHash:hash.toString('hex'),configVersion:String(index)}]} satisfies Draft;
 }
 const verify=(d:Draft,r=row)=>inspect(d,r,seller.toBase58(),program.toBase58());
 test('formatting distinguishes unknown, zero and dust; retains raw precision',()=>{
@@ -62,17 +66,70 @@ test('review does not proceed against mainnet, stale blockhash or changed networ
   await assert.rejects(verifyNetwork({...rpc,isBlockhashValid:async()=>({value:false})} as any,tx,offered));
   await assert.rejects(verifyNetwork({...rpc,getFeeForMessage:async()=>({value:10000})} as any,tx,offered));
 });
-test('mainnet batch pins program, binds one shared terms version and prevents duplicated source accounts',async()=>{
-  const row2={...row,address:pk('second source').toBase58(),mint:pk('second mint').toBase58()};
-  const first=build(),second=build(undefined,1n,row2);
-  const valid={...first,cluster:'mainnet-beta' as const,transactions:[first.transactions[0],second.transactions[0]]};
-  assert.equal((await inspectBatch(valid,[row,row2],seller.toBase58(),'mainnet-beta',program.toBase58())).length,2);
-  await assert.rejects(inspectBatch(valid,[row,row2],seller.toBase58(),'devnet',program.toBase58()));
-  await assert.rejects(inspectBatch(valid,[row,row2],seller.toBase58(),'mainnet-beta',pk('different program').toBase58()));
-  const outOfOrder={...valid,transactions:[first.transactions[0],build(undefined,3n,row2).transactions[0]]};
-  await assert.rejects(inspectBatch(outOfOrder,[row,row2],seller.toBase58(),'mainnet-beta',program.toBase58()));
-  await assert.rejects(inspectBatch(valid,[row,row],seller.toBase58(),'mainnet-beta',program.toBase58()));
+const row2={...row,address:pk('second source').toBase58(),mint:pk('second mint').toBase58(),evidenceHash:'29'.repeat(32)};
+const row3={...row,address:pk('third source').toBase58(),mint:pk('third mint').toBase58()};
+const noRpc={} as any;
+test('legacy prepares a single source and does not authorize or modify its remainder',async()=>{
+  const legacy={...build(),remaining:[{mint:row2.mint,source:row2.address}]};
+  const check=(d:Draft,rows=[row,row2])=>inspectSaleDraft(d,rows,seller.toBase58(),'devnet',noRpc,false,program.toBase58());
+  const got=await check(legacy);
+  assert.equal(got.kind,'legacy');assert.deepEqual(got.included,[row]);assert.deepEqual(got.remaining,[row2]);
+  await assert.rejects(check({...legacy,remaining:[]}));
+  await assert.rejects(check({...legacy,remaining:[{mint:row2.mint,source:row3.address}]}));
+  await assert.rejects(check({...legacy,transactions:[build().transactions[0],build(undefined,1n,row2).transactions[0]],remaining:[]}));
+  await assert.rejects(check(legacy,[row,row]));
 });
+function groupedFixture(opts:{sameMint?:boolean;config?:bigint;extra?:boolean}={}){
+  const rs=opts.sameMint?{...row2,mint:row.mint}:row2;
+  const first=build().transactions[0],second=build(undefined,opts.config??1n,rs).transactions[0];
+  const items=[first,second].map((x,i)=>({...x,base64:'',summary:{...x.summary,networkFeeLamports:String(i===0?5001:5000)}}));
+  const table=new AddressLookupTableAccount({key:pk('lookup'),state:{deactivationSlot:18446744073709551615n,lastExtendedSlot:100,lastExtendedSlotStartIndex:0,addresses:staticSaleAddresses(program)}});
+  const instructions=[first,second].flatMap(x=>Transaction.from(Buffer.from(x.base64,'base64')).instructions);
+  if(opts.extra)instructions.push(SystemProgram.transfer({fromPubkey:seller,toPubkey:pk('extra'),lamports:1}));
+  const message=new TransactionMessage({payerKey:seller,recentBlockhash:blockhash,instructions}).compileToV0Message([table]);
+  const tx=new VersionedTransaction(message);
+  const buffer=Buffer.alloc(56+32*table.state.addresses.length);
+  buffer.writeUInt32LE(1,0);buffer.writeBigUInt64LE(table.state.deactivationSlot,4);buffer.writeBigUInt64LE(BigInt(table.state.lastExtendedSlot),12);
+  table.state.addresses.forEach((v,i)=>v.toBuffer().copy(buffer,56+32*i));
+  const rpc={getGenesisHash:async()=> 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',getAccountInfoAndContext:async()=>({context:{slot:101},value:{owner:AddressLookupTableProgram.programId,data:buffer}})} as any;
+  const draft={cluster:'devnet' as const,wallet:seller.toBase58(),programId:program.toBase58(),transactions:[],
+    packet:{base64:Buffer.from(tx.serialize()).toString('base64'),blockhash,lastValidBlockHeight:555,lookupTable:table.key.toBase58(),networkFeeLamports:'10001',items},
+    remaining:[{mint:row3.mint,source:row3.address}]};
+  return {draft,tx,buffer,rpc,rows:[row,rs,row3]};
+}
+test('grouped v0 binds both sales to the frozen table and preserves exact unsent remainder',async()=>{
+  function check(f:ReturnType<typeof groupedFixture>,cap=true){
+    return inspectSaleDraft(f.draft,f.rows,seller.toBase58(),'devnet',f.rpc,cap,program.toBase58());
+  }
+  for(const sample of [groupedFixture(),groupedFixture({sameMint:true})]){
+    const verified=await check(sample);
+    assert.equal(verified.kind,'v0');assert.equal(verified.pairs.length,2);
+    assert.equal(verified.terms.summary.networkFeeLamports,'10001');assert.deepEqual(verified.remaining,[row3]);
+    assert.ok(verified.tx.serialize().length<=1232);
+  }
+  await assert.rejects(check(groupedFixture(),false));
+  const reordered=groupedFixture();[reordered.draft.packet.items[0],reordered.draft.packet.items[1]]=[reordered.draft.packet.items[1],reordered.draft.packet.items[0]];
+  await assert.rejects(check(reordered));
+  const invalidTable=groupedFixture();invalidTable.buffer[56]^=1;await assert.rejects(check(invalidTable));
+  const alteredCharges=groupedFixture();alteredCharges.draft.packet.items[0].summary.networkFeeLamports='5000';alteredCharges.draft.packet.items[1].summary.networkFeeLamports='5001';await assert.rejects(check(alteredCharges));
+  await assert.rejects(check(groupedFixture({config:3n})));
+  await assert.rejects(check(groupedFixture({extra:true})));
+});
+test('v0 signed bytes require cryptographic payer authentication and the identical reviewed message',async()=>{
+  const keys=await crypto.subtle.generateKey('Ed25519',true,['sign','verify']);
+  const payer=new PublicKey(new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey)));
+  const tx=new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash:blockhash,instructions:[
+    SystemProgram.transfer({fromPubkey:payer,toPubkey:pk('synthetic target'),lamports:1})
+  ]}).compileToV0Message());
+  const msg=tx.message.serialize();
+  tx.signatures[0]=new Uint8Array(await crypto.subtle.sign('Ed25519',keys.privateKey,Uint8Array.from(msg)));
+  await checkSignedV0(msg,tx,payer.toBase58());
+  const fake=VersionedTransaction.deserialize(tx.serialize());fake.signatures[0][0]^=1;
+  await assert.rejects(checkSignedV0(msg,fake,payer.toBase58()));
+  const digest=new Uint8Array(msg);digest[10]^=1;
+  await assert.rejects(checkSignedV0(digest,tx,payer.toBase58()));
+});
+
 test('vault purchase binds exact amount, price and buyer ATAs; permits no arbitrary instructions',async()=>{
   const vaultAuth=pda('vault');
   const ata=(owner:PublicKey)=>PublicKey.findProgramAddressSync([owner.toBuffer(),TOKEN.toBuffer(),mint.toBuffer()],ASSOCIATED)[0];
@@ -118,7 +175,7 @@ test('Wallet Standard selection stays on the requested network and clears on acc
     features:{
       'standard:connect':{connect:async()=>({accounts:active=[selected]})},
       'standard:events':{on:(_event:unknown,f:typeof listener)=>{listener=f;return ()=>released++;}},
-      'solana:signTransaction':{supportedTransactionVersions:['legacy'],signTransaction:async(...items:any[])=>{
+      'solana:signTransaction':{supportedTransactionVersions:['legacy',0],signTransaction:async(...items:any[])=>{
         sign++;
         assert.ok(items.every(i=>i.chain==='solana:devnet'&&i.account.address===selected.address&&i.transaction instanceof Uint8Array));
         return items.map(i=>({signedTransaction:i.transaction}));
@@ -134,11 +191,14 @@ test('Wallet Standard selection stays on the requested network and clears on acc
   const outputs=await adapter.signAllTransactions!([tx,tx]);
   assert.equal(sign,1);
   assert.equal(outputs[0].signatures[0].signature,null); // fake adapter did not sign
+  assert.equal(adapter.supportsV0,true);
+  const v0=await adapter.signVersionedTransaction!(groupedFixture().tx);
+  assert.equal(v0.version,0);assert.equal(sign,2);
   let cleared=0;const change=()=>cleared++;
   adapter.on!('disconnect',change);adapter.on!('accountChanged',change);
   active=[];listener({accounts:[]});
   assert.equal(cleared,1);assert.equal(adapter.publicKey,null);
-  await assert.rejects(adapter.signTransaction(tx));assert.equal(sign,1);
+  await assert.rejects(adapter.signTransaction(tx));assert.equal(sign,2);
   adapter.off!('disconnect',change);adapter.off!('accountChanged',change);assert.equal(released,1);
 });
 

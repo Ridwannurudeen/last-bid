@@ -40,11 +40,11 @@ The config, treasury, and vault-authority PDAs use `config`, `treasury`, and `va
 
 ### Evidence approval v2
 
-The backend attestor signs exactly 216 bytes with Ed25519. The Solana transaction must put a self-contained native Ed25519 verify instruction immediately before Last Bid’s direct top-level `sell`. The client must use that exact structure (one signature, key at 16, signature at 48, message at 112; instruction indices all `u16::MAX`). The wallet builder can use `Ed25519Program.createInstructionWithPublicKey` in web3.js for the detached signature.
+The backend attestor signs the 32-byte SHA-256 digest of the canonical 216-byte envelope with Ed25519. The Solana transaction must put a self-contained native Ed25519 verify instruction immediately before Last Bid’s direct top-level `sell`. The client must use that exact structure (one signature, key at 16, signature at 48, message at 112; instruction indices all `u16::MAX`). The wallet builder can use `Ed25519Program.createInstructionWithPublicKey` in web3.js for the detached signature.
 
 | Offset | Field | Encoding |
 | ---: | --- | --- |
-| 0 | domain | ASCII `LAST_BID_SALE_V2` |
+| 0 | domain | ASCII `LAST_BID_SALE_V3` |
 | 16 | program ID | raw public key (32 bytes) |
 | 48 | seller | raw public key (32 bytes) |
 | 80 | source token account | raw public key (32 bytes) |
@@ -58,7 +58,9 @@ The backend attestor signs exactly 216 bytes with Ed25519. The Solana transactio
 
 The program trusts the configured signer’s market, transferability and purchase checks. It independently constrains what the signed envelope authorizes, revalidates the token/account rules, and fails closed if the treasury cannot settle. Preserve evidence bytes privately and only make an evidence receipt public with explicit consent. Never place secrets or jurisdiction-specific claims inside the envelope.
 
-`Config.sales_count` at byte 97 allocates the event sale ID and advances only on a successful sale. The finalized-sales field at byte 105 is the public count. The admin-only config version is at byte 113. Both config updates and pause changes revoke outstanding approvals by incrementing this version without altering any sale count. Distinct signed approvals against the same version can settle in either order. The new Config account is 1,665 bytes including its discriminator. Its admin-funded 64-entry replay window retains 128-bit prefixes of signed-message digests (a collision can only deny an approval) through their expiration (protocol maximum ten minutes). It refuses at capacity rather than evicting valid entries. Recreating the closed source does not renew a used signature. No new per-sale rent is charged. The retained clock floor also prevents evicted approvals from reviving if a future runtime reports a backwards timestamp. Legacy V1 state and packets require a new deployment or an explicit migration; do not point this build at the earlier V1 program.
+`Config.sales_count` at byte 97 allocates the event sale ID and advances only on a successful sale. The finalized-sales field at byte 105 is the public count. The admin-only config version is at byte 113. Both config updates and pause changes revoke outstanding approvals by incrementing this version without altering any sale count. Distinct signed approvals against the same version can settle in either order. The new Config account is 1,665 bytes including its discriminator. Its admin-funded 64-entry replay window retains 128-bit prefixes of signed-message digests (a collision can only deny an approval) through their expiration (protocol maximum ten minutes). It refuses at capacity rather than evicting valid entries. Recreating the closed source does not renew a used signature. No new per-sale rent is charged. The retained clock floor also prevents evicted approvals from reviving if a future runtime reports a backwards timestamp. Legacy V1 state and V1/V2 approvals are not compatible; do not point this build at an earlier deployment.
+
+Wallet Standard wallets that advertise v0 can review two sales in one atomic packet with a finalized, frozen lookup table containing the static addresses in the exact order defined by `web/lib/static-lookup.ts`. Configure its address with the corresponding `LAST_BID_DEVNET_ALT_ADDRESS` or `LAST_BID_MAINNET_ALT_ADDRESS`. The two-distinct-mint local packet is 922 bytes. The rest of the selection is not signed: after finalization, request a fresh review for remaining sources. Without a verified table or v0 support, the app offers one legacy sale at a time.
 
 `SaleEvent` field order after the CPI event tag and Anchor event discriminator: seller pubkey, mint pubkey, source pubkey, amount u64, price_lamports u64, total_fee u64, source_refund_lamports u64, net_before_network_fee_lamports u64, vault_rent_lamports u64, evidence_hash [u8;32], slot u64, unix_ts i64, sale_id u64. Read the CPI receipt only from successful transactions.
 

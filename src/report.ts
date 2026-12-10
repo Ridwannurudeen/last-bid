@@ -5,7 +5,7 @@ export type Currency='usd'|'eur'|'gbp';
 export type ChainReceipt={
   signature:string; cluster:ReportCluster; wallet:string; mint:string; source:string;
   amount:string; priceLamports:string; feeLamports:string; rentRefundLamports:string;
-  networkFeeLamports:string; evidenceHash:string; soldAt:string; slot:string; saleId?:string;
+  networkFeeLamports:string; transactionNetworkFeeLamports?:string; evidenceHash:string; soldAt:string; slot:string; saleId?:string;
 };
 export type RefPrice={at:string; priceMicros:string; url:string};
 type Lot={amount:string; acquiredAt:string|null; costMicros:string|null; source:string|null; pool:string|null; signature:string|null};
@@ -144,20 +144,22 @@ const quote=(v:string,num=false)=> {
   const protectedValue=!num&&/^\s*[\-=+@]/.test(clean)?"'"+clean:clean;
   return '"'+protectedValue.replaceAll('"','""')+'"';
 };
+const packetFeeNote=(r:ChainReceipt)=>r.transactionNetworkFeeLamports?
+  ' This row allocates part of the shared packet fee ('+r.transactionNetworkFeeLamports+' lamports total).':'';
 export function reportCsv(report:Report){
   const parts:string[]=[];
   const add=(s:string[],nums:number[]=[])=>parts.push(s.map((v,i)=>quote(v,nums.includes(i))).join(','));
   if(report.cluster==='devnet'){
-    add(['Mode','Token mint','Raw amount','Sale timestamp UTC','Price (test lamports)','Service fee (test lamports)','Network fee (test lamports)','Returned rent (test lamports)','Signature','Evidence SHA-256','Note']);
+    add(['Mode','Token mint','Raw amount','Sale timestamp UTC','Price (test lamports)','Service fee (test lamports)','Allocated network fee (test lamports)','Returned rent (test lamports)','Signature','Evidence SHA-256','Note']);
     for(const q of report.records) {
       const r=q.receipt;
-      add(['DEVNET TEST',r.mint,r.amount,r.soldAt,r.priceLamports,r.feeLamports,r.networkFeeLamports,r.rentRefundLamports,r.signature,r.evidenceHash,q.notes[0]]);
+      add(['DEVNET TEST',r.mint,r.amount,r.soldAt,r.priceLamports,r.feeLamports,r.networkFeeLamports,r.rentRefundLamports,r.signature,r.evidenceHash,q.notes[0]+packetFeeNote(r)]);
     }
   } else {
     const c=report.currency.toUpperCase();
-    add(['Description','Date acquired (UTC)','Date sold (UTC)',`Gross proceeds (${c})`,`Observed cost basis (${c})`,`Estimated gain or loss before fees (${c})`,'Raw units','Indicative holding period',`Service fee (${c})`,`Network fee (${c})`,`Rent returned, not proceeds (${c})`,'Cost source','Acquisition signature','Sale signature','Evidence SHA-256','Sale explorer','CoinGecko reference','Note']);
+    add(['Description','Date acquired (UTC)','Date sold (UTC)',`Gross proceeds (${c})`,`Observed cost basis (${c})`,`Estimated gain or loss before fees (${c})`,'Raw units','Indicative holding period',`Service fee (${c})`,`Allocated network fee (${c})`,`Rent returned, not proceeds (${c})`,'Cost source','Acquisition signature','Sale signature','Evidence SHA-256','Sale explorer','CoinGecko reference','Note']);
     for(const q of report.records)for(const row of q.rows) {
-      add(['Solana token '+q.receipt.mint,row.acquisitionDate??'',row.saleDate,decimal(row.grossProceedsMicros),decimal(row.costMicros),decimal(row.gainLossBeforeFeesMicros),row.amount,row.holdingPeriod??'',decimal(row.serviceFeeMicros),decimal(row.networkFeeMicros),decimal(row.rentRefundMicros),row.source??'',row.signature??'',q.signature,q.receipt.evidenceHash,q.chainExplorerUrl,q.prices.sale?.url??q.reference,q.notes[0]+' Blank means unknown.'],[3,4,5,8,9,10]);
+      add(['Solana token '+q.receipt.mint,row.acquisitionDate??'',row.saleDate,decimal(row.grossProceedsMicros),decimal(row.costMicros),decimal(row.gainLossBeforeFeesMicros),row.amount,row.holdingPeriod??'',decimal(row.serviceFeeMicros),decimal(row.networkFeeMicros),decimal(row.rentRefundMicros),row.source??'',row.signature??'',q.signature,q.receipt.evidenceHash,q.chainExplorerUrl,q.prices.sale?.url??q.reference,q.notes[0]+packetFeeNote(q.receipt)+' Blank means unknown.'],[3,4,5,8,9,10]);
     }
   }
   return parts.join('\r\n')+'\r\n';

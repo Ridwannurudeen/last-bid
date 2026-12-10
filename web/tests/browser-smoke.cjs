@@ -47,10 +47,13 @@ const assert=require('node:assert/strict');
     await desktop.locator('.vault [role=status]').waitFor();
     assert.equal(apis.some(u=>u.includes('/api/sell-tx')&&!u.endsWith('/api/sell-tx')),false);
     const signature='2'.repeat(64);
+    const secondSource='EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    const finalizedRows=[{signature,cluster:'mainnet-beta',source:wallet,mint:wallet,evidenceHash:'a'.repeat(64)},
+      {signature,cluster:'mainnet-beta',source:secondSource,mint:secondSource,evidenceHash:'b'.repeat(64)}];
     await desktop.route('**/api/receipt?*',async route=>{
       const params=new URL(route.request().url()).searchParams;
       assert.equal(params.get('signature'),signature);assert.equal(params.get('cluster'),'mainnet-beta');
-      await route.fulfill({json:{signature,cluster:'mainnet-beta',evidenceHash:'a'.repeat(64)}});
+      await route.fulfill({json:{signature,cluster:'mainnet-beta',receipts:finalizedRows}});
     });
     await desktop.getByLabel('Transaction signature').fill(signature);
     await desktop.getByRole('button',{name:'Find sale'}).click();
@@ -60,12 +63,14 @@ const assert=require('node:assert/strict');
     await desktop.route('**/api/report?*',async route=>{
       const q=new URL(route.request().url()).searchParams;
       assert.equal(q.get('cluster'),'mainnet-beta');assert.equal(q.get('format'),'json');assert.equal(q.get('signature'),signature);
-      const cluster='mainnet-beta',currency='usd',evidenceHash='a'.repeat(64);
-      await route.fulfill({json:{schema:'last-bid-export/1',cluster,currency,records:[{signature,cluster,receipt:{signature,cluster,mint:wallet,evidenceHash},evidenceStatus:'hash and scope verified',
-        rows:[{amount:'50',acquisitionDate:'2025-01-01',saleDate:'2026-12-10',holdingPeriod:'long estimate',costMicros:'9000000',grossProceedsMicros:'5000000',gainLossBeforeFeesMicros:'-4000000'}]}]}});
+      assert.equal(q.get('source'),null);
+      const cluster='mainnet-beta',currency='usd';
+      await route.fulfill({json:{schema:'last-bid-export/1',cluster,currency,records:finalizedRows.map((receipt,i)=>({signature,cluster,receipt,evidenceStatus:'hash and scope verified',
+        rows:[{amount:'50',acquisitionDate:'2025-01-01',saleDate:'2026-12-10',holdingPeriod:'long estimate',costMicros:i?'8000000':'9000000',grossProceedsMicros:'5000000',gainLossBeforeFeesMicros:i?'-3000000':'-4000000'}]}))}});
     });
     await desktop.getByRole('button',{name:'Show lot details'}).click();
     await desktop.getByRole('cell',{name:'−$4.00'}).waitFor();
+    assert.equal(await desktop.getByRole('region',{name:'Lot breakdown'}).count(),2);
     await desktop.getByRole('button',{name:'Hide lot details'}).click();
     assert.deepEqual(errors,[]);
     const configured=await browser.newPage({viewport:{width:1440,height:950}});
@@ -81,7 +86,7 @@ const assert=require('node:assert/strict');
     await configured.route('**/api/sell-tx',async route=>{
       if(route.request().method()==='GET')return route.fulfill({json:{clusters:{devnet:{enabled:false},'mainnet-beta':{enabled:true}},maxAssets:4}});
       const body=route.request().postDataJSON();
-      assert.equal(body.wallet,wallet);assert.equal(body.cluster,'mainnet-beta');assert.equal(body.assets.length,2);
+      assert.equal(body.wallet,wallet);assert.equal(body.cluster,'mainnet-beta');assert.equal(body.versioned,false);assert.equal(body.assets.length,2);
       assert.deepEqual(body.assets.map(r=>r.source),holdings);
       return route.fulfill({status:409,json:{error:'Test: stale batch, must not prompt for a signature.'}});
     });

@@ -64,10 +64,14 @@ pub mod last_bid {
         let source = a.source.key();
         let message = evidence::encode(ctx.program_id, &seller, &source, &mint, amount, evidence_hash,
                                      expiry, price, max_fee, config_version);
+        // Use the canonical envelope's full SHA-256 digest in the Ed25519
+        // precompile. Every original field remains authenticated; the digest
+        // leaves room for two independent sales in one Solana packet.
+        let digest = hash(&message).to_bytes();
         evidence::verify_preceding(&a.instructions.to_account_info(), ctx.program_id,
-                                   &cfg.evidence_signer, &message)?;
+                                   &cfg.evidence_signer, &digest)?;
         let mut consumed = [0; 16];
-        consumed.copy_from_slice(&hash(&message).to_bytes()[..16]);
+        consumed.copy_from_slice(&digest[..16]);
         let replay_slot = replay_slot(&cfg.replay_digests, &cfg.replay_expiries, &consumed, replay_now)?;
 
         let treasury_bump = [ctx.bumps.treasury];

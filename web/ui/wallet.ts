@@ -1,10 +1,12 @@
-import {Connection, PublicKey, Transaction, VersionedTransaction, Ed25519Program, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, clusterApiUrl} from '@solana/web3.js';
+import {AddressLookupTableAccount, AddressLookupTableProgram, Connection, PublicKey, Transaction, TransactionMessage, VersionedTransaction, Ed25519Program, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, clusterApiUrl} from '@solana/web3.js';
 import {Buffer} from 'buffer';
+import type {TransactionInstruction} from '@solana/web3.js';
+import {allocatePacketFee,verifiedStaticTable} from '../lib/static-lookup.ts';
 import {APPROVAL_DOMAIN,CONFIG_PAUSED_OFFSET,CONFIG_SIZE,CONFIG_VERSION_OFFSET} from '../../src/chain-layout.ts';
 import {isUInt,net} from './model.ts';
-import type {Cluster,Draft,Offer,ResaleOffer,Row,VaultRow} from './model.ts';
+import type {Cluster,Draft,Offer,ResaleOffer,Row,SalePacket,VaultRow} from './model.ts';
 
-export type Wallet={publicKey?:{toString():string}|null;connect(opts?:unknown):Promise<{publicKey?:{toString():string}}|void>;disconnect?():Promise<void>;signTransaction(tx:Transaction):Promise<Transaction>;signAllTransactions?(txs:Transaction[]):Promise<Transaction[]>;on?(event:string,callback:()=>void):void;off?(event:string,callback:()=>void):void};
+export type Wallet={publicKey?:{toString():string}|null;connect(opts?:unknown):Promise<{publicKey?:{toString():string}}|void>;disconnect?():Promise<void>;signTransaction(tx:Transaction):Promise<Transaction>;signAllTransactions?(txs:Transaction[]):Promise<Transaction[]>;supportsV0?:boolean;signVersionedTransaction?(tx:VersionedTransaction):Promise<VersionedTransaction>;on?(event:string,callback:()=>void):void;off?(event:string,callback:()=>void):void};
 const TOKEN='TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const TOKEN22='TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 const ASSOCIATED=new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
@@ -31,10 +33,15 @@ async function inspectOffer(offered:Offer,row:Row,wallet:string,expectedProgram:
   ensure(Number.isSafeInteger(offered.lastValidBlockHeight)&&offered.lastValidBlockHeight>0);
   ensure(offered.base64.length<=1644);
   const tx=Transaction.from(Buffer.from(offered.base64,'base64'));
-  const seller=new PublicKey(wallet), mint=new PublicKey(row.mint), source=new PublicKey(row.address), program=new PublicKey(expectedProgram);
+  const seller=new PublicKey(wallet);
   ensure(tx.feePayer?.equals(seller)&&tx.signatures.length===1&&tx.signatures[0].publicKey.equals(seller)&&tx.signatures[0].signature===null);
   ensure(tx.recentBlockhash===offered.blockhash&&tx.instructions.length===2);
-  const [signature,sale]=tx.instructions;
+  const pair=await inspectPair(tx.instructions[0],tx.instructions[1],offered,row,expectedProgram,wallet);
+  return {tx,...pair};
+}
+async function inspectPair(signature:TransactionInstruction,sale:TransactionInstruction,offered:Offer,row:Row,expectedProgram:string,wallet:string) {
+  ensure(offered.mint===row.mint&&offered.source===row.address&&offered.amount===row.amount&&isUInt(offered.amount)&&BigInt(offered.amount)>0n);
+  const seller=new PublicKey(wallet),mint=new PublicKey(row.mint),source=new PublicKey(row.address),program=new PublicKey(expectedProgram);
   ensure(signature.programId.equals(Ed25519Program.programId)&&signature.keys.length===0&&sale.programId.equals(program));
   ensure(sale.keys.length===13&&sale.data.length===80);
   const disc=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('global:sell'));
@@ -57,40 +64,82 @@ async function inspectOffer(offered:Offer,row:Row,wallet:string,expectedProgram:
   const addresses=[programAddress(program,'config'), programAddress(program,'treasury'),vault,seller,source,mint,vaultAta,tokenProgram,ASSOCIATED,SystemProgram.programId,SYSVAR_INSTRUCTIONS_PUBKEY,programAddress(program,'__event_authority'),program];
   ensure(sale.keys.every((k,idx)=>k.pubkey.equals(addresses[idx])&&k.isSigner===(idx===3)&&k.isWritable===[0,1,3,4,6].includes(idx)));
   const attestation=Buffer.concat([DOMAIN,program.toBuffer(),seller.toBuffer(),source.toBuffer(),mint.toBuffer(),sale.data.subarray(8)]);
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',Uint8Array.from(attestation)));
   const d=signature.data;
-  ensure(d.length===112+attestation.length&&d[0]===1&&d[1]===0);
-  const offsets=[48,65535,16,65535,112,attestation.length,65535];
+  ensure(d.length===112+digest.length&&d[0]===1&&d[1]===0);
+  const offsets=[48,65535,16,65535,112,digest.length,65535];
   ensure(offsets.every((expected,i)=>d.readUInt16LE(2+2*i)===expected));
-  ensure(eq(d.subarray(112),attestation));
+  ensure(eq(d.subarray(112),digest));
   const configVersion=sale.data.readBigUInt64LE(72);
   ensure(offered.configVersion===configVersion.toString());
-  return {tx,evidenceHash,offered,configVersion};
+  return {sale,evidenceHash,offered,configVersion};
 }
-export async function inspectBatch(draft:Draft,rows:Row[],wallet:string,cluster:Cluster,expectedProgram=pinnedProgram(cluster)){
-  ensure(expectedProgram,'Sales for this network are not configured in this build.');
-  ensure(draft?.cluster===cluster&&draft.programId===expectedProgram&&draft.wallet===wallet);
-  ensure(Array.isArray(draft.transactions)&&rows.length>=1&&rows.length<=4&&draft.transactions.length===rows.length);
-  ensure(rows.every(r=>r.status==='eligible')&&new Set(rows.map(r=>r.address)).size===rows.length);
-  const packets=await Promise.all(rows.map((row,i)=>inspectOffer(draft.transactions[i],row,wallet,expectedProgram)));
-  const first=packets[0].configVersion;
-  ensure(packets.every(p=>p.configVersion===first&&p.offered.configVersion===p.configVersion.toString()&&p.tx.recentBlockhash===packets[0].tx.recentBlockhash),
-    'The reviewed terms version or blockhash could not be verified.');
-  return packets;
-}
+type Pair=Awaited<ReturnType<typeof inspectPair>>;
 type NetworkOffer={blockhash:string;lastValidBlockHeight:number;summary:{networkFeeLamports:string}};
-export async function verifyNetwork(connection:Connection, tx:Transaction, offered:NetworkOffer,cluster:Cluster='devnet') {
+export type ReviewedSale={kind:'legacy';tx:Transaction;terms:NetworkOffer;pairs:Pair[];included:Row[];remaining:Row[]}|{kind:'v0';tx:VersionedTransaction;terms:NetworkOffer;pairs:Pair[];included:Row[];remaining:Row[]};
+export async function inspectSaleDraft(draft:Draft,rows:Row[],wallet:string,cluster:Cluster,rpc:Connection,allowV0:boolean,expectedProgram=pinnedProgram(cluster)):Promise<ReviewedSale>{
+  ensure(expectedProgram,'Sales for this network are not configured in this build.');
+  ensure(draft?.cluster===cluster&&draft.programId===expectedProgram&&draft.wallet===wallet&&Array.isArray(draft.transactions));
+  ensure(rows.length>=1&&rows.length<=4&&rows.every(r=>r.status==='eligible')&&new Set(rows.map(r=>r.address)).size===rows.length);
+  const count=draft.packet?.items?.length??draft.transactions.length;
+  ensure(count>=1&&count<=rows.length&&Array.isArray(draft.remaining??[]));
+  const included=rows.slice(0,count),remaining=rows.slice(count),suffix=draft.remaining??[];
+  ensure(suffix.length===remaining.length&&suffix.every((entry,i)=>entry?.source===remaining[i].address&&entry.mint===remaining[i].mint),'The returned remainder differs from your selection.');
+  if(!draft.packet){
+    ensure(draft.transactions.length===1,'Only one freshly reviewed transaction may be signed.');
+    const leg=await inspectOffer(draft.transactions[0],included[0],wallet,expectedProgram);
+    return {kind:'legacy',tx:leg.tx,terms:leg.offered,pairs:[leg],included,remaining};
+  }
+  ensure(allowV0&&draft.transactions.length===0&&Array.isArray(draft.packet.items)&&count>=2,'The wallet does not advertise support for this grouped review.');
+  const packet=draft.packet;
+  const {tx,pairs}=await inspectPacket(packet,included,wallet,expectedProgram,rpc,cluster);
+  return {kind:'v0',tx,pairs,terms:{blockhash:packet.blockhash,lastValidBlockHeight:packet.lastValidBlockHeight,summary:{networkFeeLamports:packet.networkFeeLamports}},included,remaining};
+}
+async function inspectPacket(packet:SalePacket,rows:Row[],wallet:string,expectedProgram:string,rpc:Connection,cluster:Cluster){
+  ensure(validAddress(packet.lookupTable)&&isUInt(packet.networkFeeLamports)&&Number.isSafeInteger(packet.lastValidBlockHeight)&&packet.lastValidBlockHeight>0&&typeof packet.base64==='string'&&packet.base64.length<=1644);
+  ensure(await rpc.getGenesisHash()===NETWORK[cluster],'Cannot independently verify the selected Solana network.');
+  const wire=Buffer.from(packet.base64,'base64');
+  ensure(wire.length<=1232);
+  const tx=VersionedTransaction.deserialize(wire),msg=tx.message;
+  const seller=new PublicKey(wallet),program=new PublicKey(expectedProgram),lookup=new PublicKey(packet.lookupTable);
+  ensure(msg.version===0&&tx.signatures.length===1&&tx.signatures[0].length===64&&tx.signatures[0].every(b=>b===0)&&msg.header.numRequiredSignatures===1&&
+    msg.staticAccountKeys[0]?.equals(seller)&&msg.recentBlockhash===packet.blockhash&&msg.addressTableLookups.length===1&&msg.addressTableLookups[0].accountKey.equals(lookup));
+  const observed=await rpc.getAccountInfoAndContext(lookup,'finalized'),account=observed.value;
+  ensure(account!==null&&account.owner.equals(AddressLookupTableProgram.programId),'The address lookup table could not be verified.');
+  const state=AddressLookupTableAccount.deserialize(account.data);
+  const table=new AddressLookupTableAccount({key:lookup,state});
+  ensure(verifiedStaticTable(table,program,observed.context.slot),'The address lookup table does not match the reviewed frozen list.');
+
+  const plain=TransactionMessage.decompile(msg,{addressLookupTableAccounts:[table]});
+  ensure(plain.instructions.length===rows.length*2);
+  const pairs=await Promise.all(rows.map((row,i)=>inspectPair(plain.instructions[2*i],plain.instructions[2*i+1],packet.items[i],row,expectedProgram,wallet)));
+  ensure(pairs.every(p=>p.configVersion===pairs[0].configVersion)&&new Set(pairs.map(p=>p.evidenceHash)).size===pairs.length);
+  const fees=allocatePacketFee(BigInt(packet.networkFeeLamports),pairs.length);
+  ensure(pairs.every((p,i)=>p.offered.summary.networkFeeLamports===String(fees[i])),'The displayed network fee allocations do not match this transaction.');
+  ensure(eq(msg.serialize(),plain.compileToV0Message([table]).serialize()),'The v0 account list or instruction encoding is not canonical.');
+  return {tx,pairs};
+}
+export async function verifyNetwork(connection:Connection, tx:Transaction|VersionedTransaction, offered:NetworkOffer,cluster:Cluster='devnet') {
   ensure(await connection.getGenesisHash()===NETWORK[cluster],'Cannot independently verify the selected Solana network.');
-  const [valid,fee]=await Promise.all([connection.isBlockhashValid(offered.blockhash,{commitment:'confirmed'}),connection.getFeeForMessage(tx.compileMessage(),'confirmed')]);
+  const [valid,fee]=await Promise.all([connection.isBlockhashValid(offered.blockhash,{commitment:'confirmed'}),connection.getFeeForMessage(tx instanceof VersionedTransaction?tx.message:tx.compileMessage(),'confirmed')]);
   ensure(valid.value,'The transaction expired. Review it again.');
   ensure(fee.value!==null&&String(fee.value)===offered.summary.networkFeeLamports,'The network fee differs from your review.');
 }
-export async function simulate(connection:Connection,tx:Transaction){
-  const unsigned=VersionedTransaction.deserialize(tx.serialize({requireAllSignatures:false,verifySignatures:false}));
+export async function simulate(connection:Connection,tx:Transaction|VersionedTransaction){
+  const unsigned=tx instanceof VersionedTransaction?tx:VersionedTransaction.deserialize(tx.serialize({requireAllSignatures:false,verifySignatures:false}));
   const simulated=await connection.simulateTransaction(unsigned,{sigVerify:false,commitment:'confirmed'});
   ensure(simulated.value.err===null,'The reviewed transaction did not pass simulation. No transaction was sent.');
 }
 export async function preflight(connection:Connection, tx:Transaction, offered:Offer,configVersion?:bigint) {
-  const keys=tx.instructions[1].keys;
+  await preflightPair(connection,tx.instructions[1],offered,configVersion);
+  await simulate(connection,tx);
+}
+export async function preflightSale(connection:Connection, reviewed:ReviewedSale){
+  await Promise.all(reviewed.pairs.map((pair,i)=>preflightPair(connection,pair.sale,pair.offered,i===0?pair.configVersion:undefined)));
+  await simulate(connection,reviewed.tx);
+}
+async function preflightPair(connection:Connection,sale:TransactionInstruction,offered:Offer,configVersion?:bigint) {
+  const keys=sale.keys;
   const account=await connection.getAccountInfo(keys[4].pubkey,'confirmed');
   ensure(account!==null&&account.owner.equals(keys[7].pubkey)&&account.data.length>=165,'The selected token account changed.');
   const d=account.data;
@@ -98,12 +147,10 @@ export async function preflight(connection:Connection, tx:Transaction, offered:O
     d.readBigUInt64LE(64).toString()===offered.amount&&d[108]===1&&String(account.lamports)===offered.summary.rentRefundLamports,
     'The balance, account owner or rent no longer matches the review.');
   if(configVersion!==undefined){
-    const sale=tx.instructions[1];
     const cfg=await connection.getAccountInfo(sale.keys[0].pubkey,'confirmed');
     ensure(cfg!==null&&cfg.owner.equals(sale.programId)&&cfg.data.length===CONFIG_SIZE&&cfg.data[CONFIG_PAUSED_OFFSET]===0&&cfg.data.readBigUInt64LE(CONFIG_VERSION_OFFSET)===configVersion,
       'The program terms changed. Review the remaining sales again.');
   }
-  await simulate(connection,tx);
 }
 export async function inspectResale(offer:ResaleOffer,row:VaultRow,wallet:string,cluster:Cluster,pinned=pinnedProgram(cluster)){
   ensure(pinned,'Vault purchases are not configured for this network.');
@@ -155,4 +202,13 @@ export function signatureId(bytes:Uint8Array) {
 }
 export function checkSigned(original:Uint8Array,signed:Transaction,wallet:string) {
   ensure(eq(original,signed.serializeMessage())&&signed.signatures.length===1&&signed.signatures[0].publicKey.toBase58()===wallet&&signed.signatures[0].signature!==null,'The wallet returned a different transaction. Nothing sent.');
+}
+
+export async function checkSignedV0(original:Uint8Array,signed:VersionedTransaction,wallet:string){
+  const payer=new PublicKey(wallet);
+  const message=signed.message.serialize(),sig=signed.signatures[0];
+  ensure(signed.version===0&&signed.message.header.numRequiredSignatures===1&&signed.message.staticAccountKeys[0]?.equals(payer)&&
+    signed.signatures.length===1&&sig?.length===64&&sig.some(n=>n!==0)&&eq(message,original),'The wallet returned a different transaction. Nothing sent.');
+  const key=await crypto.subtle.importKey('raw',Uint8Array.from(payer.toBytes()),{name:'Ed25519'},false,['verify']);
+  ensure(await crypto.subtle.verify('Ed25519',key,Uint8Array.from(sig),Uint8Array.from(message)),'Wallet signature verification failed. Nothing sent.');
 }

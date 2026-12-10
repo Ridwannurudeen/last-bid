@@ -8,8 +8,10 @@ import type {Wallet} from '../ui/wallet';
 import type {WalletBrand} from '../ui/wallet-standard';
 type Mode='example'|'address'|'mainnet'|'devnet';
 type BrowserWallets=Window & {phantom?:{solana?:Wallet};solflare?:Wallet;backpack?:{solana?:Wallet}|Wallet};
-type Review={kind:'sale';rows:Row[];draft:Draft}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
-type Pending={kind:'sale';signature:string;wallet:string;cluster:Cluster;lastValidBlockHeight:number;row:Row;evidenceHash:string;summary:Offer['summary']}|{kind:'resale';signature:string;cluster:Cluster;lastValidBlockHeight:number};
+type Review={kind:'sale';rows:Row[];draft:Draft;offered:Offer[];included:Row[];remaining:Row[]}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
+type PendingSale={kind:'sale';signature:string;wallet:string;cluster:Cluster;lastValidBlockHeight:number;items:{row:Row;summary:Offer['summary'];evidenceHash:string}[];remaining:Row[]};
+type Pending=PendingSale|{kind:'resale';signature:string;cluster:Cluster;lastValidBlockHeight:number};
+
 const modeCluster=(mode:Mode):Cluster|null=>mode==='mainnet'?'mainnet-beta':mode==='devnet'?'devnet':null;
 
 const statusOrder:Status[]=['eligible','sellable','market_signal','no_purchase_record','blocked','unknown'];
@@ -60,6 +62,7 @@ export default function Page(){
   const [open,setOpen]=useState<string|null>(null),[filter,setFilter]=useState<'all'|Status>('all');
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[wallet,setWallet]=useState(''),[brand,setBrand]=useState('');
   const [review,setReview]=useState<Review|null>(null),[receipt,setReceipt]=useState<Receipt[]>([]),[pending,setPending]=useState<Pending|null>(null);
+  const [unreviewed,setUnreviewed]=useState<{wallet:string;cluster:Cluster;rows:Row[]}|null>(null);
   const [saleConfig,setSaleConfig]=useState<Config|null>(null),[configurationBusy,setConfigurationBusy]=useState(false),[picks,setPicks]=useState<string[]>([]),[resaleDone,setResaleDone]=useState<{signature:string;cluster:Cluster}|null>(null);
   const [reportCurrency,setReportCurrency]=useState<'usd'|'eur'|'gbp'>('usd');
   const [reportSignature,setReportSignature]=useState(''),[lookupCluster,setLookupCluster]=useState<Cluster>('mainnet-beta');
@@ -98,7 +101,7 @@ export default function Page(){
   useEffect(()=>{
     const provider=walletProvider.current;
     if(!provider||!wallet)return;
-    const drop=()=>{generation.current++;activeScan.current?.abort();setBusy(false);setWallet('');setBrand('');setReview(null);setScan(null);walletProvider.current=null;setError('Wallet session changed. Connect again.');};
+    const drop=()=>{generation.current++;activeScan.current?.abort();setBusy(false);setWallet('');setBrand('');setUnreviewed(null);setReview(null);setScan(null);walletProvider.current=null;setError('Wallet session changed. Connect again.');};
     provider.on?.('disconnect',drop);provider.on?.('accountChanged',drop);
     return ()=>{provider.off?.('disconnect',drop);provider.off?.('accountChanged',drop);};
   },[wallet]);
@@ -113,7 +116,7 @@ export default function Page(){
   function change(m:Mode,scroll=false){
     if(saleLock.current||m===mode){if(scroll)desk.current?.scrollIntoView();return;}
     generation.current++; activeScan.current?.abort();
-    if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');}
+    if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');setUnreviewed(null);}
     setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
     if(scroll)requestAnimationFrame(()=>{desk.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(m==='address')addressBox.current?.focus({preventScroll:true});});
   }
@@ -163,21 +166,21 @@ export default function Page(){
   async function endWallet(){
     if(saleLock.current)return;
     const p=walletProvider.current;generation.current++;activeScan.current?.abort();walletProvider.current=null;
-    setWallet('');setBrand('');setScan(null);setPicks([]);setReview(null);setBusy(false);setError('');
+    setWallet('');setBrand('');setUnreviewed(null);setScan(null);setPicks([]);setReview(null);setBusy(false);setError('');
     await p?.disconnect?.().catch(()=>{});
   }
   async function prepare(rows:Row[]){
     if(!cluster||!config?.enabled||!rows.length||rows.length>maxAssets||rows.some(r=>r.status!=='eligible')||!wallet||!walletProvider.current||busy||saleLock.current||pending)return;
-    if(rows.length>1&&!walletProvider.current.signAllTransactions){setError('This wallet does not support batch approval. Select one holding at a time.');return;}
+    const versioned=Boolean(walletProvider.current.supportsV0&&walletProvider.current.signVersionedTransaction);
     const t=++generation.current;
     setBusy(true);setError('');setReview(null);
     try{
-      const r=await fetch('/api/sell-tx',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({cluster,wallet,assets:rows.map(row=>({mint:row.mint,source:row.address}))})});
+      const r=await fetch('/api/sell-tx',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({cluster,wallet,versioned,assets:rows.map(row=>({mint:row.mint,source:row.address}))})});
       const data=await r.json().catch(()=>null);
       if(!r.ok)throw Error(apiMessage(data,'Unable to build a verifiable sale.'));
-      const {inspectBatch}=await import('../ui/wallet');
-      await inspectBatch(data,rows,wallet,cluster);
-      if(generation.current===t)setReview({kind:'sale',rows,draft:data});
+      const {inspectSaleDraft,connectChain}=await import('../ui/wallet');
+      const verified=await inspectSaleDraft(data,rows,wallet,cluster,connectChain(cluster),versioned);
+      if(generation.current===t)setReview({kind:'sale',rows,draft:data,offered:verified.pairs.map(p=>p.offered),included:verified.included,remaining:verified.remaining});
     }catch(e){if(generation.current===t)setError(fromErrors(e));}
     finally{if(generation.current===t)setBusy(false);}
   }
@@ -196,20 +199,31 @@ export default function Page(){
     }catch(e){if(generation.current===t)setError(fromErrors(e));}
     finally{if(generation.current===t)setBusy(false);}
   }
-  async function verifiedReceipt(p:Extract<Pending,{kind:'sale'}>){
-    const r=await fetch('/api/receipt?cluster='+p.cluster+'&signature='+encodeURIComponent(p.signature),{cache:'no-store'});
-    const data=await r.json().catch(()=>null);
-    if(r.status===202)throw Error('The sale event is not indexed as finalized yet. Recheck its signature before continuing.');
-    if(!r.ok)throw Error(apiMessage(data,'The sale event could not be verified.'));
-    if(data?.cluster!==p.cluster||data.signature!==p.signature||data.wallet!==p.wallet||data.mint!==p.row.mint||
-      data.source!==p.row.address||data.amount!==p.row.amount||data.evidenceHash!==p.evidenceHash||
-      typeof data.soldAt!=='string'||!Number.isFinite(Date.parse(data.soldAt)))throw Error('The finalized sale event does not match your review.');
-    const summary={priceLamports:data.priceLamports,feeLamports:data.feeLamports,rentRefundLamports:data.rentRefundLamports,networkFeeLamports:data.networkFeeLamports};
-    if(net(summary).toString()!==data.netLamports||summary.priceLamports!==p.summary.priceLamports||
-      BigInt(summary.feeLamports)>BigInt(p.summary.feeLamports)||summary.rentRefundLamports!==p.summary.rentRefundLamports||summary.networkFeeLamports!==p.summary.networkFeeLamports)throw Error('The finalized receipt does not match the reviewed terms.');
-    setReceipt(all=>all.some(x=>x.signature===p.signature)?all:[...all,{cluster:p.cluster,signature:p.signature,wallet:p.wallet,mint:p.row.mint,source:p.row.address,amount:p.row.amount,decimals:p.row.decimals,finalizedAt:data.soldAt,summary,evidenceHash:p.evidenceHash}]);
+  async function verifiedReceipt(p:PendingSale){
+    const query=new URLSearchParams({cluster:p.cluster,signature:p.signature});
+    if(p.items.length===1)query.set('source',p.items[0].row.address);
+    const r=await fetch('/api/receipt?'+query,{cache:'no-store'});
+    const response=await r.json().catch(()=>null);
+    if(r.status===202)throw Error('The sale events are not indexed as finalized yet. Recheck this signature before continuing.');
+    if(!r.ok)throw Error(apiMessage(response,'The sale event could not be verified.'));
+    const matches=p.items.length===1?[response]:(response?.signature===p.signature&&response.cluster===p.cluster?response.receipts:null);
+    if(!Array.isArray(matches)||matches.length!==p.items.length||new Set(matches.map(data=>data?.source)).size!==matches.length)
+      throw Error('The finalized receipt set does not match your review.');
+    const checked=p.items.map(item=>{
+      const data=matches.find(receipt=>receipt?.source===item.row.address);
+      if(data?.cluster!==p.cluster||data.signature!==p.signature||data.wallet!==p.wallet||data.mint!==item.row.mint||
+        data.source!==item.row.address||data.amount!==item.row.amount||data.evidenceHash!==item.evidenceHash||
+        typeof data.soldAt!=='string'||!Number.isFinite(Date.parse(data.soldAt)))throw Error('The finalized sale event does not match your review.');
+      const summary={priceLamports:data.priceLamports,feeLamports:data.feeLamports,rentRefundLamports:data.rentRefundLamports,networkFeeLamports:data.networkFeeLamports};
+      if(net(summary).toString()!==data.netLamports||summary.priceLamports!==item.summary.priceLamports||
+        BigInt(summary.feeLamports)>BigInt(item.summary.feeLamports)||summary.rentRefundLamports!==item.summary.rentRefundLamports||summary.networkFeeLamports!==item.summary.networkFeeLamports)throw Error('The finalized receipt does not match the reviewed terms.');
+      return {cluster:p.cluster,signature:p.signature,wallet:p.wallet,mint:item.row.mint,source:item.row.address,amount:item.row.amount,decimals:item.row.decimals,finalizedAt:data.soldAt,summary,evidenceHash:item.evidenceHash};
+    });
+    setReceipt(all=>[...all,...checked.filter(r=>!all.some(x=>x.signature===r.signature&&x.source===r.source))]);
+    setUnreviewed(p.remaining.length?{wallet:p.wallet,cluster:p.cluster,rows:p.remaining}:null);
     setPending(null);
   }
+
   async function recheck(){
     if(!pending||busy||saleLock.current)return;
     setBusy(true);setError('');
@@ -250,34 +264,42 @@ export default function Page(){
     setBusy(true);setError('');
     let unresolved=false, completed=0;
     try{
-      const {inspectBatch,inspectResale,verifyNetwork,preflight,preflightResale,checkSigned,signatureId,connectChain}=await import('../ui/wallet');
+      const {inspectSaleDraft,inspectResale,verifyNetwork,preflightSale,preflightResale,checkSigned,checkSignedV0,signatureId,connectChain}=await import('../ui/wallet');
       const rpc=connectChain(cluster);
       if(review.kind==='sale'){
         const {draft,rows}=review;
-        const packets=await inspectBatch(draft,rows,wallet,cluster);
-        const messages=packets.map(({tx})=>tx.serializeMessage());
-        for(const {tx,offered} of packets)await verifyNetwork(rpc,tx,offered,cluster);
-        await preflight(rpc,packets[0].tx,packets[0].offered,packets[0].configVersion);
+        const supportsV0=Boolean(provider.supportsV0&&provider.signVersionedTransaction);
+        const packet=await inspectSaleDraft(draft,rows,wallet,cluster,rpc,supportsV0);
+        const {tx,terms}=packet;
+        await verifyNetwork(rpc,tx,terms,cluster);
+        await preflightSale(rpc,packet);
         stillConnected();
-        const signed=packets.length===1?[await provider.signTransaction(packets[0].tx)]:await provider.signAllTransactions?.(packets.map(p=>p.tx));
-        stillConnected();
-        if(!signed||signed.length!==packets.length)throw Error('The wallet did not sign the complete review. Nothing was sent.');
-        const encodings=signed.map((tx,i)=>{checkSigned(messages[i],tx,wallet);return {encoded:tx.serialize(),signature:signatureId(tx.signatures[0].signature!)};});
-        for(let i=0;i<packets.length;i++){
-          const {tx,offered,evidenceHash,configVersion}=packets[i];
-          await verifyNetwork(rpc,tx,offered,cluster);
-          await preflight(rpc,tx,offered,configVersion);
-          stillConnected();
-          const {encoded,signature}=encodings[i];
-          const next={kind:'sale' as const,signature,wallet,cluster,lastValidBlockHeight:offered.lastValidBlockHeight,row:rows[i],evidenceHash,summary:offered.summary};
-          unresolved=true;setPending(next);
-          const sent=await rpc.sendRawTransaction(encoded,{skipPreflight:false,preflightCommitment:'confirmed',maxRetries:0});
-          if(sent!==signature)throw Error('RPC returned an unexpected signature.');
-          const outcome=await rpc.confirmTransaction({signature,blockhash:offered.blockhash,lastValidBlockHeight:offered.lastValidBlockHeight},'finalized');
-          if(outcome.value.err){unresolved=false;setPending(null);throw Error('This sale finalized with a chain error.');}
-          await verifiedReceipt(next);
-          unresolved=false;completed++;
+        let encoded:Uint8Array,signature:string;
+        if(packet.kind==='v0'){
+          if(!provider.supportsV0||!provider.signVersionedTransaction)throw Error('The wallet no longer advertises v0 signing.');
+          const message=packet.tx.message.serialize();
+          const signed=await provider.signVersionedTransaction(packet.tx);
+          await checkSignedV0(message,signed,wallet);
+          encoded=signed.serialize();signature=signatureId(signed.signatures[0]);
+        }else{
+          const message=packet.tx.serializeMessage(),signed=await provider.signTransaction(packet.tx);
+          checkSigned(message,signed,wallet);
+          encoded=signed.serialize();signature=signatureId(signed.signatures[0].signature!);
         }
+        // Re-decode the approved bytes again; do not rely on a wallet not mutating input.
+        const checked=await inspectSaleDraft(draft,rows,wallet,cluster,rpc,supportsV0);
+        await verifyNetwork(rpc,checked.tx,terms,cluster);
+        await preflightSale(rpc,checked);
+        stillConnected();
+        const next:PendingSale={kind:'sale',signature,wallet,cluster,lastValidBlockHeight:terms.lastValidBlockHeight,
+          items:checked.pairs.map((item,i)=>({row:checked.included[i],evidenceHash:item.evidenceHash,summary:item.offered.summary})),remaining:checked.remaining};
+        unresolved=true;setPending(next);
+        const sent=await rpc.sendRawTransaction(encoded,{skipPreflight:false,preflightCommitment:'confirmed',maxRetries:0});
+        if(sent!==signature)throw Error('RPC returned an unexpected signature.');
+        const outcome=await rpc.confirmTransaction({signature,blockhash:terms.blockhash,lastValidBlockHeight:terms.lastValidBlockHeight},'finalized');
+        if(outcome.value.err){unresolved=false;setPending(null);throw Error('This sale packet finalized with a chain error. No sale was completed.');}
+        await verifiedReceipt(next);
+        unresolved=false;completed=next.items.length;
         setReview(null);await fetchScan(wallet,cluster==='devnet');
       }else{
         const tx=await inspectResale(review.draft,review.row,wallet,cluster);
@@ -300,7 +322,7 @@ export default function Page(){
     }catch(e){
       setReview(null);
       const prefix=completed?completed+' sale'+(completed===1?'':'s')+' finalized. ':'';
-      setError(prefix+(unresolved?'A transaction may have reached '+clusterName(cluster)+'. Recheck its signature before continuing. No later transaction was sent.':fromErrors(e)+(completed?' Refresh the scan before reviewing the remaining holdings.':'')));
+      setError(prefix+(unresolved?'A transaction may have reached '+clusterName(cluster)+'. Recheck its signature before continuing. The remaining holdings were not signed or sent.':fromErrors(e)+(completed?' Refresh the scan before reviewing the remaining holdings.':'')));
     }finally{saleLock.current=false;setBusy(false);}
   }
   async function lookupReport(){
@@ -314,7 +336,8 @@ export default function Page(){
       const data=await r.json().catch(()=>null);
       if(r.status===202)throw Error('This signature does not have an indexed finalized sale yet.');
       if(!r.ok)throw Error(apiMessage(data,'No finalized Last Bid sale was found for this signature.'));
-      if(data?.signature!==signature||data?.cluster!==network||typeof data?.evidenceHash!=='string')throw Error('The finalized sale could not be verified.');
+      if(data?.signature!==signature||data?.cluster!==network||
+        !(typeof data.evidenceHash==='string'||(Array.isArray(data.receipts)&&data.receipts.length>1&&data.receipts.every((r:any)=>r?.signature===signature&&r.cluster===network&&typeof r.evidenceHash==='string'))))throw Error('The finalized sale could not be verified.');
       setFoundReport({signature,cluster:network});
     }catch(e){setReportError(fromErrors(e));}
     finally{setReportBusy(false);}
@@ -334,15 +357,15 @@ export default function Page(){
   function select(row:Row){
     setPicks(p=>p.includes(row.address)?p.filter(a=>a!==row.address):p.length<maxAssets?[...p,row.address]:p);
   }
-  const reportHref=(r:Pick<Receipt,'cluster'|'signature'>,format:'csv'|'pdf'|'json')=>'/api/report?'+new URLSearchParams({cluster:r.cluster,signature:r.signature,format,...(r.cluster==='mainnet-beta'?{currency:reportCurrency}:{})});
+  const reportHref=(r:Pick<Receipt,'cluster'|'signature'>&{source?:string},format:'csv'|'pdf'|'json')=>'/api/report?'+new URLSearchParams({cluster:r.cluster,signature:r.signature,format,...(r.source?{source:r.source}:{}),...(r.cluster==='mainnet-beta'?{currency:reportCurrency}:{})});
   const groups=new Map<string,Receipt[]>();
   for(const item of receipt){
     const key=item.cluster+'/'+item.wallet;
-    groups.set(key,[...groups.get(key)||[],item].slice(-4));
+    groups.set(key,[...(groups.get(key)||[]),item]);
   }
   function batchReportHref(group:Receipt[],format:'csv'|'pdf'){
     const q=new URLSearchParams({cluster:group[0].cluster,format,...(group[0].cluster==='mainnet-beta'?{currency:reportCurrency}:{})});
-    group.forEach(item=>q.append('signature',item.signature));
+    [...new Set(group.map(item=>item.signature))].slice(-4).forEach(signature=>q.append('signature',signature));
     return '/api/report?'+q;
   }
   const reviewCluster=review&&clusterName(review.draft.cluster);
@@ -381,7 +404,8 @@ export default function Page(){
         </div>}
         {cluster&&<p className="transaction-note">A burn does not create a Last Bid receipt. A finalized sale does. <a href="#report">Records are not tax advice.</a></p>}
         {error&&<div className="notice warning" role="alert"><Icon name="info" size={17}/><span>{error}</span></div>}
-        {pending&&<div className="notice" role="status"><Icon name="external" size={17}/><span><a href={explorer('tx',pending.signature,pending.cluster)} target="_blank" rel="noreferrer">Check {clusterName(pending.cluster)} transaction</a>. No later transaction was sent if the batch stopped. <button className="inline-btn" type="button" disabled={busy} onClick={()=>void recheck()}>Recheck finalization</button></span></div>}
+        {pending&&<div className="notice" role="status"><Icon name="external" size={17}/><span><a href={explorer('tx',pending.signature,pending.cluster)} target="_blank" rel="noreferrer">Check {clusterName(pending.cluster)} transaction</a>. The remaining holdings were not signed or sent. <button className="inline-btn" type="button" disabled={busy} onClick={()=>void recheck()}>Recheck finalization</button></span></div>}
+        {unreviewed&&unreviewed.wallet===wallet&&unreviewed.cluster===cluster&&<div className="notice" role="status"><Icon name="info" size={17}/><span>{unreviewed.rows.length} {unreviewed.rows.length===1?'holding was':'holdings were'} not signed or sent. <button className="inline-btn" type="button" disabled={busy||!!pending||!!review} onClick={()=>void prepare(unreviewed.rows)}>Review remaining holdings with fresh evidence</button></span></div>}
         {resaleDone&&<div className="notice" role="status"><Icon name="check" size={17}/><span>Vault purchase finalized on {clusterName(resaleDone.cluster)}. <a href={explorer('tx',resaleDone.signature,resaleDone.cluster)} target="_blank" rel="noreferrer">View transaction</a>.</span></div>}
         {busy&&!review&&!pending&&<p role="status" className="loading">Checking evidence…</p>}
         {hasRows&&<>
@@ -426,16 +450,16 @@ export default function Page(){
           </div>}
         </section>}
         {receipt.length>0&&<section className="receipt table-card" aria-labelledby="receipt-title"><div className="table-head"><div><h3 id="receipt-title">Finalized receipts</h3><p>Only matching on-chain sale events appear here. Devnet receipts are tests.</p></div><div className="receipt-actions"><button className="secondary" type="button" onClick={exportReceipts}><Icon name="file" size={17}/> Raw CSV</button><button className="secondary" type="button" onClick={()=>window.print()}>Print view</button></div></div>
-          {[...groups.values()].filter(group=>group.length>1).map(group=><article key={group[0].cluster+'/'+group[0].wallet}><strong>Latest {group.length} · {clusterName(group[0].cluster)} · {cut(group[0].wallet)}</strong><div className="report-actions"><a className="secondary" download href={batchReportHref(group,'csv')}>Combined disposal CSV</a><a className="secondary" download href={batchReportHref(group,'pdf')}>Combined PDF</a></div></article>)}
-          {receipt.map(r=><article key={r.signature}><p><span className="pill eligible"><i/> Sold</span> <strong>{cut(r.mint)}</strong> · {clusterName(r.cluster)} · {units(r.amount,r.decimals)} units · {r.finalizedAt}</p><p>Sale price {sols(r.summary.priceLamports)} · rent returned {sols(r.summary.rentRefundLamports)} · program charge {sols(r.summary.feeLamports)} · network fee {sols(r.summary.networkFeeLamports)}</p><p className="hash">Evidence hash: <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">{r.evidenceHash}</a></p><a href={explorer('tx',r.signature,r.cluster)} target="_blank" rel="noreferrer">View on Solana Explorer <Icon name="external" size={14}/></a>
-            <div className="report-actions"><a className="secondary" href={reportHref(r,'csv')} download>Disposal record CSV</a><a className="secondary" href={reportHref(r,'pdf')} download>Disposal PDF</a><a className="secondary" href={reportHref(r,'json')} target="_blank" rel="noreferrer">Evidence package</a></div><ReportPreview signature={r.signature} cluster={r.cluster} currency={reportCurrency}/>
+          {[...groups.values()].filter(group=>group.length>1).map(group=><article key={group[0].cluster+'/'+group[0].wallet}><strong>Latest {Math.min(4,new Set(group.map(item=>item.signature)).size)} finalized transaction(s) · {clusterName(group[0].cluster)} · {cut(group[0].wallet)}</strong><div className="report-actions"><a className="secondary" download href={batchReportHref(group,'csv')}>Combined disposal CSV</a><a className="secondary" download href={batchReportHref(group,'pdf')}>Combined PDF</a></div></article>)}
+          {receipt.map(r=><article key={r.signature+':'+r.source}><p><span className="pill eligible"><i/> Sold</span> <strong>{cut(r.mint)}</strong> · {clusterName(r.cluster)} · {units(r.amount,r.decimals)} units · {r.finalizedAt}</p><p>Sale price {sols(r.summary.priceLamports)} · rent returned {sols(r.summary.rentRefundLamports)} · program charge {sols(r.summary.feeLamports)} · {receipt.some(x=>x.signature===r.signature&&x.source!==r.source)?'allocated network fee':'network fee'} {sols(r.summary.networkFeeLamports)}</p><p className="hash">Evidence hash: <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">{r.evidenceHash}</a></p><a href={explorer('tx',r.signature,r.cluster)} target="_blank" rel="noreferrer">View on Solana Explorer <Icon name="external" size={14}/></a>
+            <div className="report-actions"><a className="secondary" href={reportHref(r,'csv')} download>Disposal record CSV</a><a className="secondary" href={reportHref(r,'pdf')} download>Disposal PDF</a><a className="secondary" href={reportHref(r,'json')} target="_blank" rel="noreferrer">Evidence package</a></div><ReportPreview signature={r.signature} source={r.source} cluster={r.cluster} currency={reportCurrency}/>
           </article>)}
         </section>}
         <section id="report" className="report table-card" aria-labelledby="report-title">
           <div className="table-head"><div><p className="micro section-index">RECEIPT LOOKUP</p><h3 id="report-title">Find a finalized sale</h3><p>Look up a Last Bid transaction and export its records. No wallet required.</p></div></div>
           <form className="report-form" onSubmit={e=>{e.preventDefault();void lookupReport();}}>
-            <label><span>Transaction signature</span><input autoComplete="off" spellCheck={false} required maxLength={100} value={reportSignature} onChange={e=>{setReportSignature(e.target.value);setFoundReport(null);}} placeholder="Paste a finalized sale signature"/></label>
-            <label><span>Network</span><select value={lookupCluster} onChange={e=>{setLookupCluster(e.target.value as Cluster);setFoundReport(null);}}><option value="mainnet-beta">Mainnet</option><option value="devnet">Devnet</option></select></label>
+            <label><span>Transaction signature</span><input autoComplete="off" spellCheck={false} required maxLength={100} disabled={reportBusy} value={reportSignature} onChange={e=>{setReportSignature(e.target.value);setFoundReport(null);}} placeholder="Paste a finalized sale signature"/></label>
+            <label><span>Network</span><select disabled={reportBusy} value={lookupCluster} onChange={e=>{setLookupCluster(e.target.value as Cluster);setFoundReport(null);}}><option value="mainnet-beta">Mainnet</option><option value="devnet">Devnet</option></select></label>
             {lookupCluster==='mainnet-beta'&&<label><span>Report currency</span><select value={reportCurrency} onChange={e=>setReportCurrency(e.target.value as typeof reportCurrency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>}
             <button className="primary" type="submit" disabled={reportBusy}><Icon name="search" size={17}/>{reportBusy?'Checking…':'Find sale'}</button>
           </form>
@@ -450,10 +474,11 @@ export default function Page(){
     <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!saleLock.current)setReview(null);}}>
       {review&&<div className="dialog-content"><div className="dialog-top"><p className="micro">{reviewCluster} / TRANSACTION REVIEW</p><button className="icon-btn" type="button" aria-label="Close review" disabled={busy} onClick={()=>setReview(null)}><Icon name="close"/></button></div>
         {review.draft.cluster==='mainnet-beta'&&<p className="mainnet-warning"><strong>Real funds.</strong> A finalized transaction cannot be undone. The network can charge its fee even if the transfer fails.</p>}
-        {review.kind==='sale'?<><h2>{review.rows.length===1?'Review this sale':'Review '+review.rows.length+' sales'}</h2><p>Each sale transfers the full balance of the selected token account to Last Bid and closes the emptied account. It does not burn your tokens.</p>
-          {review.draft.transactions.map((offer,i)=><div className="review-packet" key={offer.source}><p><strong>{i+1}. {units(offer.amount,review.rows[i].decimals)} units · {cut(offer.mint)}</strong><br/><code>Account {cut(offer.source)}</code> · <a href={'/api/evidence/'+offer.evidenceHash} target="_blank" rel="noreferrer">Review evidence</a></p>
-          <dl><div><dt>Sale price</dt><dd>{sols(offer.summary.priceLamports)}</dd></div><div><dt>Rent returned to you</dt><dd>{sols(offer.summary.rentRefundLamports)}</dd></div><div><dt>Maximum program charge</dt><dd>{sols(offer.summary.feeLamports)}</dd></div><div><dt>Network fee</dt><dd>{sols(offer.summary.networkFeeLamports)}</dd></div><div className="net"><dt>Estimated minimum net</dt><dd>{sols(net(offer.summary))}</dd></div></dl></div>)}
-          {review.rows.length>1&&<p><strong>Estimated minimum total: {sols(review.draft.transactions.reduce((sum,o)=>sum+net(o.summary),0n))}.</strong> The wallet receives one batch signing request. Transactions send in order and stop if any expire, fail, or cannot be verified. Completed sales are not rolled back.</p>}
+        {review.kind==='sale'?<><h2>{review.included.length===1?'Review this sale':'Review '+review.included.length+' sales'}</h2><p>Each sale transfers the full balance of the selected token account to Last Bid and closes the emptied account. It does not burn your tokens.</p>
+          {review.offered.map((offer,i)=><div className="review-packet" key={offer.source}><p><strong>{i+1}. {units(offer.amount,review.included[i].decimals)} units · {cut(offer.mint)}</strong><br/><code>Account {cut(offer.source)}</code> · <a href={'/api/evidence/'+offer.evidenceHash} target="_blank" rel="noreferrer">Review evidence</a></p>
+          <dl><div><dt>Sale price</dt><dd>{sols(offer.summary.priceLamports)}</dd></div><div><dt>Rent returned to you</dt><dd>{sols(offer.summary.rentRefundLamports)}</dd></div><div><dt>Maximum program charge</dt><dd>{sols(offer.summary.feeLamports)}</dd></div><div><dt>{review.draft.packet?'Allocated network fee':'Network fee'}</dt><dd>{sols(offer.summary.networkFeeLamports)}</dd></div><div className="net"><dt>Estimated minimum net</dt><dd>{sols(net(offer.summary))}</dd></div></dl></div>)}
+          {review.included.length>1&&<p><strong>Estimated minimum total: {sols(review.offered.reduce((sum,o)=>sum+net(o.summary),0n))}.</strong> One wallet approval, one atomic transaction. Either every included sale completes or none does.</p>}
+          {review.remaining.length>0&&<p><strong>{review.remaining.length} not included.</strong> Those holdings will not be signed or sent. After this sale finalizes, review them separately with fresh evidence.</p>}
         </>:<><h2>Review vault purchase</h2><p>You will receive {review.draft.amount} raw units of {cut(review.draft.mint)} from the public vault. The program rejects changes in listed balance or price.</p>
           <dl><div><dt>Purchase price</dt><dd>{sols(review.draft.summary.priceLamports)}</dd></div><div><dt>New token-account rent, if needed</dt><dd>{sols(review.draft.summary.buyerAtaRentLamports)}</dd></div><div><dt>Network fee</dt><dd>{sols(review.draft.summary.networkFeeLamports)}</dd></div><div className="net"><dt>Estimated maximum cost</dt><dd>{sols(BigInt(review.draft.summary.priceLamports)+BigInt(review.draft.summary.buyerAtaRentLamports)+BigInt(review.draft.summary.networkFeeLamports))}</dd></div></dl>
         </>}
