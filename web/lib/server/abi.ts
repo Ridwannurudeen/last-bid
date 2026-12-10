@@ -1,20 +1,21 @@
 import {createHash} from 'node:crypto';
+import {APPROVAL_DOMAIN,CONFIG_SIZE,CONFIG_VERSION_OFFSET} from '../../../src/chain-layout.ts';
 import {PublicKey,TransactionInstruction,Ed25519Program,SystemProgram,SYSVAR_INSTRUCTIONS_PUBKEY} from '@solana/web3.js';
 
 export const ATA=new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 export const pda=(program:PublicKey,name:string)=>PublicKey.findProgramAddressSync([Buffer.from(name)],program)[0];
 export const ata=(authority:PublicKey,mint:PublicKey,token:PublicKey)=>PublicKey.findProgramAddressSync([authority.toBuffer(),token.toBuffer(),mint.toBuffer()],ATA)[0];
 export const discriminator=(pre:string)=>createHash('sha256').update(pre).digest().subarray(0,8);
-export type Sale={program:PublicKey,seller:PublicKey,source:PublicKey,mint:PublicKey,token:PublicKey,amount:bigint,evidenceHash:string,expiry:bigint,price:bigint,feeBound:bigint,index:bigint};
+export type Sale={program:PublicKey,seller:PublicKey,source:PublicKey,mint:PublicKey,token:PublicKey,amount:bigint,evidenceHash:string,expiry:bigint,price:bigint,feeBound:bigint,configVersion:bigint};
 export function payload(s:Sale) {
   if(!/^[a-f0-9]{64}$/.test(s.evidenceHash))throw Error('Invalid evidence hash');
   const b=Buffer.alloc(72);
   b.writeBigUInt64LE(s.amount,0);Buffer.from(s.evidenceHash,'hex').copy(b,8);
-  b.writeBigInt64LE(s.expiry,40);b.writeBigUInt64LE(s.price,48);b.writeBigUInt64LE(s.feeBound,56);b.writeBigUInt64LE(s.index,64);
+  b.writeBigInt64LE(s.expiry,40);b.writeBigUInt64LE(s.price,48);b.writeBigUInt64LE(s.feeBound,56);b.writeBigUInt64LE(s.configVersion,64);
   return b;
 }
 export function attestation(s:Sale){
-  return Buffer.concat([Buffer.from('LAST_BID_SALE_V1'),s.program.toBuffer(),s.seller.toBuffer(),s.source.toBuffer(),s.mint.toBuffer(),payload(s)]);
+  return Buffer.concat([Buffer.from(APPROVAL_DOMAIN),s.program.toBuffer(),s.seller.toBuffer(),s.source.toBuffer(),s.mint.toBuffer(),payload(s)]);
 }
 function saleInstruction(s:Sale){
   const authority=pda(s.program,'vault');
@@ -30,9 +31,9 @@ export function feeInstructions(s:Sale,oracle:PublicKey){
 }
 
 export function parseConfig(buf:Buffer){
-  if(buf.length!==113||!buf.subarray(0,8).equals(discriminator('account:Config')))throw Error('Unexpected config data');
+  if(buf.length!==CONFIG_SIZE||!buf.subarray(0,8).equals(discriminator('account:Config')))throw Error('Unexpected config data');
   if(![0,1].includes(buf[96]))throw Error('Invalid paused flag');
-  return {admin:new PublicKey(buf.subarray(8,40)),signer:new PublicKey(buf.subarray(40,72)),price:buf.readBigUInt64LE(72),fee:buf.readBigUInt64LE(80),resale:buf.readBigUInt64LE(88),paused:buf[96]!==0,index:buf.readBigUInt64LE(97),finalizedSales:buf.readBigUInt64LE(105)};
+  return {admin:new PublicKey(buf.subarray(8,40)),signer:new PublicKey(buf.subarray(40,72)),price:buf.readBigUInt64LE(72),fee:buf.readBigUInt64LE(80),resale:buf.readBigUInt64LE(88),paused:buf[96]!==0,salesCount:buf.readBigUInt64LE(97),finalizedSales:buf.readBigUInt64LE(105),configVersion:buf.readBigUInt64LE(CONFIG_VERSION_OFFSET)};
 }
 
 export type Resale={program:PublicKey,buyer:PublicKey,mint:PublicKey,token:PublicKey,amount:bigint,price:bigint};

@@ -5,14 +5,15 @@ import {Ed25519Program,Keypair,PublicKey,SYSVAR_INSTRUCTIONS_PUBKEY,Transaction}
 import {ata,attestation,discriminator,instructions,parseConfig,payload,pda} from '../lib/server/abi.ts';
 import {eventFrom} from '../lib/server/devnet.ts';
 import {TOKEN} from '../../src/core.ts';
+import {CONFIG_SIZE} from '../../src/chain-layout.ts';
 
 const f=(i:number)=>Keypair.fromSeed(Buffer.alloc(32,i));
 const program=f(11).publicKey,seller=f(12).publicKey, mint=f(13).publicKey, source=f(14).publicKey, token=new PublicKey(TOKEN);
-const t={program,seller,mint,source,token,amount:42n,evidenceHash:'ab'.repeat(32),expiry:1234n,price:20000n,feeBound:1888n,index:9n};
+const t={program,seller,mint,source,token,amount:42n,evidenceHash:'ab'.repeat(32),expiry:1234n,price:20000n,feeBound:1888n,configVersion:9n};
 test('abi preserves byte-exact domain, accounts, amount, evidence and economics',()=>{
   const b=attestation(t);
   assert.equal(b.length,216);
-  assert.equal(b.subarray(0,16).toString(),'LAST_BID_SALE_V1');
+  assert.equal(b.subarray(0,16).toString(),'LAST_BID_SALE_V2');
   for(const [i,p] of [program,seller,source,mint].entries()) assert.equal(new PublicKey(b.subarray(16+i*32,48+i*32)).toBase58(),p.toBase58());
   assert.equal(b.readBigUInt64LE(144),42n);
   assert.equal(b.subarray(152,184).toString('hex'),t.evidenceHash);
@@ -42,10 +43,10 @@ test('unsigned packet fits and carries verify-before-sell, with no seller custod
   assert.ok(serialized.length<=1232);
   assert.equal(Transaction.from(serialized).signature,null);
 });
-test('config parser rejects malformed layout and exposes monotonic sequence',()=>{
-  const b=Buffer.alloc(113);discriminator('account:Config').copy(b,0);mint.toBuffer().copy(b,8);seller.toBuffer().copy(b,40);
-  b.writeBigUInt64LE(21n,72);b.writeBigUInt64LE(22n,80);b.writeBigUInt64LE(23n,88);b.writeBigUInt64LE(42n,97);b.writeBigUInt64LE(12n,105);
-  const out=parseConfig(b);assert.ok(out.signer.equals(seller));assert.equal(out.index,42n);assert.equal(out.finalizedSales,12n);assert.equal(out.fee,22n);
+test('config parser rejects malformed layout and exposes update version separately from completed sales',()=>{
+  const b=Buffer.alloc(CONFIG_SIZE);discriminator('account:Config').copy(b,0);mint.toBuffer().copy(b,8);seller.toBuffer().copy(b,40);
+  b.writeBigUInt64LE(21n,72);b.writeBigUInt64LE(22n,80);b.writeBigUInt64LE(23n,88);b.writeBigUInt64LE(42n,97);b.writeBigUInt64LE(42n,105);b.writeBigUInt64LE(12n,113);
+  const out=parseConfig(b);assert.ok(out.signer.equals(seller));assert.equal(out.salesCount,42n);assert.equal(out.finalizedSales,42n);assert.equal(out.configVersion,12n);assert.equal(out.fee,22n);
   assert.throws(()=>parseConfig(b.subarray(0,105)));b[96]=2;assert.throws(()=>parseConfig(b));
 });
 test('event reader verifies type, cardinality and exact amount breakdown',()=>{

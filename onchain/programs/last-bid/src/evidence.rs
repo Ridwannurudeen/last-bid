@@ -8,14 +8,14 @@ use anchor_lang::solana_program::{
 use crate::SaleError;
 
 pub const MAX_TTL_SECS: i64 = 600;
-const PREFIX: &[u8; 16] = b"LAST_BID_SALE_V1";
+const PREFIX: &[u8; 16] = b"LAST_BID_SALE_V2";
 const HEADER_SIZE: usize = 16;
 const KEY_OFFSET: usize = HEADER_SIZE;
 const SIG_OFFSET: usize = KEY_OFFSET + 32;
 const MSG_OFFSET: usize = SIG_OFFSET + 64;
 
 pub fn encode(program: &Pubkey, seller: &Pubkey, source: &Pubkey, mint: &Pubkey, amount: u64,
-    hash: [u8; 32], expiry: i64, price: u64, max_fee: u64, sale_index: u64) -> [u8; 216] {
+    hash: [u8; 32], expiry: i64, price: u64, max_fee: u64, config_version: u64) -> [u8; 216] {
     let mut result = [0; 216];
     result[..16].copy_from_slice(PREFIX);
     result[16..48].copy_from_slice(program.as_ref());
@@ -27,7 +27,7 @@ pub fn encode(program: &Pubkey, seller: &Pubkey, source: &Pubkey, mint: &Pubkey,
     result[184..192].copy_from_slice(&expiry.to_le_bytes());
     result[192..200].copy_from_slice(&price.to_le_bytes());
     result[200..208].copy_from_slice(&max_fee.to_le_bytes());
-    result[208..216].copy_from_slice(&sale_index.to_le_bytes());
+    result[208..216].copy_from_slice(&config_version.to_le_bytes());
     result
 }
 
@@ -87,7 +87,7 @@ mod tests {
     }
     #[test] fn exact_wire_format() {
         let (ix, signer, msg) = sample();
-        assert_eq!(&msg[..16], b"LAST_BID_SALE_V1");
+        assert_eq!(&msg[..16], b"LAST_BID_SALE_V2");
         assert_eq!(&msg[144..152], &0x0102u64.to_le_bytes());
         assert_eq!(&msg[152..184], &[9; 32]);
         assert_eq!(&msg[184..192], &0x0304i64.to_le_bytes());

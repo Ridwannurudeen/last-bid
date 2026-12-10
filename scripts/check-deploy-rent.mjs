@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {CONFIG_SIZE} from '../src/chain-layout.ts';
 import {readFile} from 'node:fs/promises';
 
 // Read-only: uses a verified cluster's public RPC, never a signer.
@@ -23,7 +24,7 @@ async function read(method,params=[]){
   return out.result;
 }
 if(await read('getGenesisHash')!==genesis)throw Error('Unexpected cluster genesis');
-const sizes={program:36,programData:45+bytes.length,temporaryBuffer:37+bytes.length,config:113,splTokenAccount:165,token2022Account:170};
+const sizes={program:36,programData:45+bytes.length,temporaryBuffer:37+bytes.length,config:CONFIG_SIZE,splTokenAccount:165,token2022Account:170};
 const rent={};
 for(const [name,n] of Object.entries(sizes)){
   const amount=await read('getMinimumBalanceForRentExemption',[n,{commitment:'finalized'}]);

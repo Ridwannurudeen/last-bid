@@ -6,6 +6,7 @@ import {availability,decodeConfirmedReceipt,projectedTerms,reviewInput,reviewSal
 import {ATA,ata,createBuyerAta,discriminator,feeInstructions,instructions,pda,resaleInstruction} from '../lib/server/abi.ts';
 import {hash,SOL,TOKEN,threshold} from '../../src/core.ts';
 
+const CONFIG_SIZE=121+64*24+8;
 const sys=SystemProgram.programId,loader=new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111'),token=new PublicKey(TOKEN);
 const keys=Array.from({length:12},(_,i)=>Keypair.fromSeed(Buffer.alloc(32,i+1)));
 const [progKey,walletKey,oracleKey,m1,m2,s1,s2]=keys;
@@ -18,11 +19,11 @@ const first=asset(mint1,source1),second=asset(mint1,source2);
 const request=(assets=[first,second],cluster='devnet')=>reviewInput({cluster,wallet:addr(wallet),assets});
 const fake=(owner:PublicKey,data=Buffer.alloc(0),lamports=rent,executable=false)=>({owner,data,lamports,executable,rentEpoch:0});
 function config(n=5n,p=price){
-  const data=Buffer.alloc(113);
+  const data=Buffer.alloc(CONFIG_SIZE);
   discriminator('account:Config').copy(data,0);
   wallet.toBuffer().copy(data,8);
   oracleKey.publicKey.toBuffer().copy(data,40);
-  data.writeBigUInt64LE(p,72);data.writeBigUInt64LE(flat,80);data.writeBigUInt64LE(price,88);data.writeBigUInt64LE(n,97);
+  data.writeBigUInt64LE(p,72);data.writeBigUInt64LE(flat,80);data.writeBigUInt64LE(price,88);data.writeBigUInt64LE(42n,97);data.writeBigUInt64LE(42n,105);data.writeBigUInt64LE(n,113);
   return fake(program,data);
 }
 function mint(){
@@ -87,21 +88,21 @@ test('sale request refuses duplicates, unsupported clusters and wallet PDAs',()=
   assert.throws(()=>reviewInput({cluster:'devnet',wallet:addr(pda(program,'vault')),assets:[first]}),/wallet-controlled/);
   assert.throws(()=>request([asset(new PublicKey(SOL),source1)]),/Wrapped SOL/);
 });
-test('devnet batch signs strictly ordered envelopes, uses first vault rent once, archives before returning and sends nothing',async()=>{
+test('devnet batch signs independently bound envelopes at the same reviewed terms, uses first vault rent once, archives before returning and sends nothing',async()=>{
   const {calls,deps}=mock();
   const r=await reviewSale(request(),deps);
   assert.equal(r.wallet,addr(wallet));assert.equal(r.cluster,'devnet');
   assert.equal(calls.market,0);assert.equal(calls.simulate,1);assert.equal(calls.archive.length,2);
   assert.equal(r.transactions[0].blockhash,r.transactions[1].blockhash);
-  assert.deepEqual(r.transactions.map(x=>[x.saleIndex,x.summary.feeLamports,x.simulation]),
-    [['5',String(rent),'passed'],['6',String(flat),'after-previous-finalized']]);
+  assert.deepEqual(r.transactions.map(x=>[x.configVersion,x.summary.feeLamports,x.simulation]),
+    [['5',String(rent),'passed'],['5',String(flat),'after-previous-finalized']]);
   for(const [i,x] of r.transactions.entries()){
     const tx=Transaction.from(Buffer.from(x.base64,'base64')),e=calls.archive[i].evidence;
     assert.equal(tx.instructions.length,2);assert(tx.instructions[0].programId.equals(Ed25519Program.programId));
     assert.equal(tx.signature,null);
     assert.equal(x.source,e.source);assert.equal(x.evidenceHash,hash(e));assert.equal(e.mode,'devnet-fixture');
     assert.equal(e.marketChecked,false);assert.equal(e.purchaseChecked,false);
-    assert.equal(tx.instructions[1].data.readBigUInt64LE(72),5n+BigInt(i));
+    assert.equal(tx.instructions[1].data.readBigUInt64LE(72),5n);
     assert.equal(tx.instructions[1].data.readBigUInt64LE(64),BigInt(x.summary.feeLamports));
   }
 });
@@ -169,14 +170,14 @@ function b58(b:Buffer){
   let s='',v=BigInt('0x'+b.toString('hex'));while(v>0n){s=abc[Number(v%58n)]+s;v/=58n;}
   let zeros=0;while(zeros<b.length&&b[zeros]===0)zeros++;return '1'.repeat(zeros)+s;
 }
-test('finalized readback authenticates signed bytes, event identity, fee, slot and sequence',()=>{
+test('finalized readback authenticates signed bytes, event identity, fee, slot and independent sale ID',()=>{
   const evidenceHash='34'.repeat(32),signature=b58(Buffer.alloc(64,42));
-  const s={program,seller:wallet,source:source1,mint:mint1,token,amount,evidenceHash,expiry:600n,price,feeBound:1000n,index:5n};
+  const s={program,seller:wallet,source:source1,mint:mint1,token,amount,evidenceHash,expiry:600n,price,feeBound:1000n,configVersion:5n};
   const outer=instructions(s,oracleKey.secretKey).map(i=>({data:b58(i.data),accounts:i.keys.map(x=>x.pubkey),programId:i.programId}));
   const event=Buffer.alloc(216);
   Buffer.from('e445a52e51cb9a1d','hex').copy(event,0);discriminator('event:SaleEvent').copy(event,8);
   for(const [offset,k] of [[16,wallet],[48,mint1],[80,source1]] as const)k.toBuffer().copy(event,offset);
-  for(const [offset,n] of [[112,amount],[120,price],[128,1000n],[136,1488n],[144,price+488n],[152,1000n],[192,100n],[208,5n]] as const)
+  for(const [offset,n] of [[112,amount],[120,price],[128,1000n],[136,1488n],[144,price+488n],[152,1000n],[192,100n],[208,16n]] as const)
     event.writeBigUInt64LE(n,offset);
   Buffer.from(evidenceHash,'hex').copy(event,160);event.writeBigInt64LE(1796842800n,200);
   const meta={err:null,fee,innerInstructions:[{index:1,instructions:[{programId:program,data:b58(event)}]}]};
@@ -184,14 +185,15 @@ test('finalized readback authenticates signed bytes, event identity, fee, slot a
   assert.equal(decodeConfirmedReceipt(tx,program,signature,'mainnet-beta').netLamports,String(price+488n-BigInt(fee)));
   assert.throws(()=>decodeConfirmedReceipt(tx,program,b58(Buffer.alloc(64,43)),'mainnet-beta'),/signature/);
   assert.throws(()=>decodeConfirmedReceipt({...tx,slot:101},program,signature,'mainnet-beta'),/does not match/);
-  event.writeBigUInt64LE(4n,208);
-  meta.innerInstructions[0].instructions[0].data=b58(event);
+  assert.equal(decodeConfirmedReceipt(tx,program,signature,'mainnet-beta').saleId,'16');
+  const signatureBytes=Buffer.from(instructions(s,oracleKey.secretKey)[0].data);
+  signatureBytes[113]^=1;outer[0].data=b58(signatureBytes);
   assert.throws(()=>decodeConfirmedReceipt(tx,program,signature,'mainnet-beta'),/does not match/);
 });
 
 test('RPC fee-calibration message has an invalid zero oracle signature',()=>{
   const [verifyIx,sellIx]=feeInstructions({program,seller:wallet,source:source1,mint:mint1,token,amount,evidenceHash:'01'.repeat(32),
-    expiry:600n,price,feeBound:1000n,index:5n},oracleKey.publicKey);
+    expiry:600n,price,feeBound:1000n,configVersion:5n},oracleKey.publicKey);
   assert(verifyIx.programId.equals(Ed25519Program.programId));
   assert.deepEqual(verifyIx.data.subarray(48,112),Buffer.alloc(64));
   assert.equal(sellIx.data.length,80);

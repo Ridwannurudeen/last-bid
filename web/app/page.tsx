@@ -257,16 +257,16 @@ export default function Page(){
         const packets=await inspectBatch(draft,rows,wallet,cluster);
         const messages=packets.map(({tx})=>tx.serializeMessage());
         for(const {tx,offered} of packets)await verifyNetwork(rpc,tx,offered,cluster);
-        await preflight(rpc,packets[0].tx,packets[0].offered,packets[0].saleIndex);
+        await preflight(rpc,packets[0].tx,packets[0].offered,packets[0].configVersion);
         stillConnected();
         const signed=packets.length===1?[await provider.signTransaction(packets[0].tx)]:await provider.signAllTransactions?.(packets.map(p=>p.tx));
         stillConnected();
         if(!signed||signed.length!==packets.length)throw Error('The wallet did not sign the complete review. Nothing was sent.');
         const encodings=signed.map((tx,i)=>{checkSigned(messages[i],tx,wallet);return {encoded:tx.serialize(),signature:signatureId(tx.signatures[0].signature!)};});
         for(let i=0;i<packets.length;i++){
-          const {tx,offered,evidenceHash,saleIndex}=packets[i];
+          const {tx,offered,evidenceHash,configVersion}=packets[i];
           await verifyNetwork(rpc,tx,offered,cluster);
-          await preflight(rpc,tx,offered,saleIndex);
+          await preflight(rpc,tx,offered,configVersion);
           stillConnected();
           const {encoded,signature}=encodings[i];
           const next={kind:'sale' as const,signature,wallet,cluster,lastValidBlockHeight:offered.lastValidBlockHeight,row:rows[i],evidenceHash,summary:offered.summary};

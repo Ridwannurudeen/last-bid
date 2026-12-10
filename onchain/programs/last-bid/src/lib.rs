@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::{
-    program_option::COption, sysvar::instructions::ID as INSTRUCTIONS_ID,
+    hash::hash, program_option::COption, sysvar::instructions::ID as INSTRUCTIONS_ID,
 };
 use anchor_lang::system_program::{self, Transfer};
 use anchor_spl::{associated_token::{self, AssociatedToken, Create}, token_2022::spl_token_2022,
@@ -8,6 +8,10 @@ use anchor_spl::{associated_token::{self, AssociatedToken, Create}, token_2022::
 use spl_token_2022::{extension::{BaseStateWithExtensions, ExtensionType, StateWithExtensions}, state};
 
 mod evidence;
+
+// Approvals are consumed for their entire signed lifetime. Full capacity refuses
+// new approvals rather than evicting an entry that still authorizes a sale.
+pub const REPLAY_SLOTS: usize = 64;
 
 declare_id!("Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt");
 
@@ -17,24 +21,32 @@ pub mod last_bid {
 
     pub fn initialize(ctx: Context<Initialize>, price: u64, fee: u64, resale_price: u64, evidence_signer: Pubkey) -> Result<()> {
         valid_terms(price, resale_price, evidence_signer)?;
-        ctx.accounts.config.set_inner(Config {
-            admin: ctx.accounts.admin.key(), evidence_signer,
-            price_lamports: price, fee_lamports: fee, resale_price_lamports: resale_price,
-            paused: false, sales_count: 0, finalized_sales: 0,
-        });
+        let cfg = &mut ctx.accounts.config;
+        cfg.admin = ctx.accounts.admin.key();
+        cfg.evidence_signer = evidence_signer;
+        cfg.price_lamports = price;
+        cfg.fee_lamports = fee;
+        cfg.resale_price_lamports = resale_price;
+        cfg.paused = false;
+        cfg.sales_count = 0;
+        cfg.finalized_sales = 0;
+        cfg.config_version = 0;
         Ok(())
     }
 
     pub fn sell(ctx: Context<Sell>, amount: u64, evidence_hash: [u8; 32], expiry: i64,
-                price: u64, max_fee: u64, sale_index: u64) -> Result<()> {
+                price: u64, max_fee: u64, config_version: u64) -> Result<()> {
         let cfg = &ctx.accounts.config;
         require!(!cfg.paused, SaleError::Paused);
-        require!(sale_index == cfg.sales_count, SaleError::SaleIndexChanged);
+        require!(config_version == cfg.config_version, SaleError::ConfigVersionChanged);
         require!(price == cfg.price_lamports, SaleError::TermsChanged);
         require!(evidence_hash != [0; 32], SaleError::EmptyEvidence);
 
         let clock = Clock::get()?;
-        evidence::validate_expiry(clock.unix_timestamp, expiry)?;
+        // Never make an evicted envelope valid again even if a future runtime
+        // supplies a regressing chain timestamp.
+        let replay_now = clock.unix_timestamp.max(cfg.replay_clock_floor);
+        evidence::validate_expiry(replay_now, expiry)?;
         let a = &ctx.accounts;
         require!(amount != 0 && a.source.amount == amount, SaleError::FullBalance);
         require!(!a.source.is_frozen(), SaleError::Frozen);
@@ -51,9 +63,12 @@ pub mod last_bid {
         let seller = a.seller.key();
         let source = a.source.key();
         let message = evidence::encode(ctx.program_id, &seller, &source, &mint, amount, evidence_hash,
-                                     expiry, price, max_fee, sale_index);
+                                     expiry, price, max_fee, config_version);
         evidence::verify_preceding(&a.instructions.to_account_info(), ctx.program_id,
                                    &cfg.evidence_signer, &message)?;
+        let mut consumed = [0; 16];
+        consumed.copy_from_slice(&hash(&message).to_bytes()[..16]);
+        let replay_slot = replay_slot(&cfg.replay_digests, &cfg.replay_expiries, &consumed, replay_now)?;
 
         let treasury_bump = [ctx.bumps.treasury];
         let treasury_seeds: &[&[u8]] = &[b"treasury", &treasury_bump];
@@ -76,7 +91,8 @@ pub mod last_bid {
         let fee = if already_created { cfg.fee_lamports } else { vault_rent };
         let refund = a.source.get_lamports();
         let net = sale_net(refund, price, fee, max_fee)?;
-        let next_sale_count = sale_index.checked_add(1).ok_or(SaleError::Arithmetic)?;
+        let sale_id = cfg.sales_count;
+        let next_sale_count = sale_id.checked_add(1).ok_or(SaleError::Arithmetic)?;
         let next_finalized_sales = cfg.finalized_sales.checked_add(1).ok_or(SaleError::Arithmetic)?;
 
         token_interface::transfer_checked(CpiContext::new(a.token_program.to_account_info(),
@@ -100,11 +116,14 @@ pub mod last_bid {
         }
         ctx.accounts.config.sales_count = next_sale_count;
         ctx.accounts.config.finalized_sales = next_finalized_sales;
+        ctx.accounts.config.replay_digests[replay_slot] = consumed;
+        ctx.accounts.config.replay_expiries[replay_slot] = expiry;
+        ctx.accounts.config.replay_clock_floor = replay_now;
         emit_cpi!(SaleEvent {
             seller, mint, source, amount, price_lamports: price, total_fee: fee,
             source_refund_lamports: refund, net_before_network_fee_lamports: net,
             vault_rent_lamports: vault_rent, evidence_hash, slot: clock.slot,
-            unix_ts: clock.unix_timestamp, sale_id: sale_index,
+            unix_ts: clock.unix_timestamp, sale_id,
         });
         Ok(())
     }
@@ -146,14 +165,14 @@ pub mod last_bid {
         cfg.resale_price_lamports = resale_price;
         cfg.evidence_signer = evidence_signer;
         // A reconfiguration (including same values) revokes all outstanding envelopes.
-        cfg.sales_count = cfg.sales_count.checked_add(1).ok_or(SaleError::Arithmetic)?;
+        cfg.config_version = cfg.config_version.checked_add(1).ok_or(SaleError::Arithmetic)?;
         Ok(())
     }
 
     pub fn set_paused(ctx: Context<Admin>, paused: bool) -> Result<()> {
         let cfg = &mut ctx.accounts.config;
         cfg.paused = paused;
-        cfg.sales_count = cfg.sales_count.checked_add(1).ok_or(SaleError::Arithmetic)?;
+        cfg.config_version = cfg.config_version.checked_add(1).ok_or(SaleError::Arithmetic)?;
         Ok(())
     }
 
@@ -163,6 +182,19 @@ pub mod last_bid {
         let seeds: &[&[u8]] = &[b"treasury", &bump];
         pay(&a.system_program, a.treasury.to_account_info(), a.admin.to_account_info(), &[seeds], lamports)
     }
+}
+
+fn replay_slot(digests: &[[u8; 16]; REPLAY_SLOTS], expiries: &[i64; REPLAY_SLOTS],
+               digest: &[u8; 16], now: i64) -> Result<usize> {
+    let mut free = None;
+    for i in 0..REPLAY_SLOTS {
+        if (expiries[i] == 0 && digests[i] == [0; 16]) || expiries[i] < now {
+            if free.is_none() { free = Some(i); }
+        } else {
+            require!(digests[i] != *digest, SaleError::EvidenceConsumed);
+        }
+    }
+    free.ok_or_else(|| error!(SaleError::ReplayWindowFull))
 }
 
 fn valid_terms(price: u64, resale_price: u64, signer: Pubkey) -> Result<()> {
@@ -209,7 +241,7 @@ fn check_token_account(info: &AccountInfo, program: &Pubkey) -> Result<()> {
 #[derive(Accounts)]
 pub struct Initialize<'info> {
     #[account(init, payer = admin, space = 8 + Config::INIT_SPACE, seeds = [b"config"], bump)]
-    pub config: Account<'info, Config>,
+    pub config: Box<Account<'info, Config>>,
     #[account(mut)]
     pub admin: Signer<'info>,
     #[account(constraint = deployed_program.programdata_address()? == Some(program_data.key()) @ SaleError::WrongProgramData)]
@@ -290,14 +322,14 @@ pub struct CloseVault<'info> {
 #[derive(Accounts)]
 pub struct Admin<'info> {
     #[account(mut, seeds = [b"config"], bump, has_one = admin)]
-    pub config: Account<'info, Config>,
+    pub config: Box<Account<'info, Config>>,
     pub admin: Signer<'info>,
 }
 
 #[derive(Accounts)]
 pub struct Withdraw<'info> {
     #[account(seeds = [b"config"], bump, has_one = admin)]
-    pub config: Account<'info, Config>,
+    pub config: Box<Account<'info, Config>>,
     #[account(mut)]
     pub admin: Signer<'info>,
     #[account(mut, seeds = [b"treasury"], bump)]
@@ -314,11 +346,16 @@ pub struct Config {
     pub fee_lamports: u64,
     pub resale_price_lamports: u64,
     pub paused: bool,
-    /// Monotonic nonce. Sales, config changes and pause toggles each consume one entry.
-    /// Do not treat this sequence as a count.
+    /// Monotonic event ID allocator and successful sale count.
     pub sales_count: u64,
     /// Increments only for successful sales. Read at finalized commitment for display.
     pub finalized_sales: u64,
+    /// Incremented only by administrative terms and pause changes.
+    pub config_version: u64,
+    /// Fixed-size, up-front-funded replay ledger. This adds no per-sale rent.
+    pub replay_digests: [[u8; 16]; REPLAY_SLOTS],
+    pub replay_expiries: [i64; REPLAY_SLOTS],
+    pub replay_clock_floor: i64,
 }
 
 #[event]
@@ -334,7 +371,7 @@ pub enum SaleError {
     #[msg("This program must be initialized by the upgrade authority")] WrongUpgradeAuthority,
     #[msg("ProgramData does not belong to this program")] WrongProgramData,
     #[msg("Program is paused")] Paused,
-    #[msg("Sale index changed. Refresh your signed evidence")] SaleIndexChanged,
+    #[msg("Sale terms version changed. Refresh your signed evidence")] ConfigVersionChanged,
     #[msg("The approved price no longer matches")] TermsChanged,
     #[msg("Evidence hash must not be empty")] EmptyEvidence,
     #[msg("Evidence expired")] EvidenceExpired,
@@ -355,11 +392,23 @@ pub enum SaleError {
     #[msg("The vault is not empty")] VaultHasTokens,
     #[msg("Zero price or invalid signer key")] InvalidTerms,
     #[msg("The approved vault balance changed. Review resale again")] ResaleAmountChanged,
+    #[msg("This signed settlement proof was already used")] EvidenceConsumed,
+    #[msg("The recent approval ledger is full. Retry after earlier approvals expire")] ReplayWindowFull,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn replay_slots_remain_reserved_through_the_expiry_second() {
+        let digests = [[3; 16]; REPLAY_SLOTS];
+        let mut expiries = [100; REPLAY_SLOTS];
+        assert!(replay_slot(&digests, &expiries, &[3; 16], 100).is_err());
+        assert!(replay_slot(&digests, &expiries, &[4; 16], 100).is_err());
+        assert_eq!(replay_slot(&digests, &expiries, &[3; 16], 101).unwrap(), 0);
+        expiries[1] = 99;
+        assert_eq!(replay_slot(&digests, &expiries, &[4; 16], 100).unwrap(), 1);
+        assert!(replay_slot(&digests, &expiries, &[3; 16], 100).is_err());
+    }
     #[test] fn economic_invariants() {
         assert_eq!(sale_net(1_500_000, 1_000, 1_500_000, 1_500_000).unwrap(), 1_000);
         assert_eq!(sale_net(1_500_000, 1_000, 100_000, 1_500_000).unwrap(), 1_401_000);

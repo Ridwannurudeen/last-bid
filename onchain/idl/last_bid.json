@@ -429,7 +429,7 @@
           "type": "u64"
         },
         {
-          "name": "sale_index",
+          "name": "config_version",
           "type": "u64"
         }
       ]
@@ -661,8 +661,8 @@
     },
     {
       "code": 6003,
-      "name": "SaleIndexChanged",
-      "msg": "Sale index changed. Refresh your signed evidence"
+      "name": "ConfigVersionChanged",
+      "msg": "Sale terms version changed. Refresh your signed evidence"
     },
     {
       "code": 6004,
@@ -763,6 +763,16 @@
       "code": 6023,
       "name": "ResaleAmountChanged",
       "msg": "The approved vault balance changed. Review resale again"
+    },
+    {
+      "code": 6024,
+      "name": "EvidenceConsumed",
+      "msg": "This signed settlement proof was already used"
+    },
+    {
+      "code": 6025,
+      "name": "ReplayWindowFull",
+      "msg": "The recent approval ledger is full. Retry after earlier approvals expire"
     }
   ],
   "types": [
@@ -797,18 +807,42 @@
           },
           {
             "name": "sales_count",
-            "docs": [
-              "Monotonic nonce. Sales, config changes and pause toggles each consume one entry.",
-              "Do not treat this sequence as a count."
-            ],
             "type": "u64"
           },
           {
             "name": "finalized_sales",
-            "docs": [
-              "Increments only for successful sales. Read at finalized commitment for display."
-            ],
             "type": "u64"
+          },
+          {
+            "name": "config_version",
+            "type": "u64"
+          },
+          {
+            "name": "replay_digests",
+            "type": {
+              "array": [
+                {
+                  "array": [
+                    "u8",
+                    16
+                  ]
+                },
+                64
+              ]
+            }
+          },
+          {
+            "name": "replay_expiries",
+            "type": {
+              "array": [
+                "i64",
+                64
+              ]
+            }
+          },
+          {
+            "name": "replay_clock_floor",
+            "type": "i64"
           }
         ]
       }

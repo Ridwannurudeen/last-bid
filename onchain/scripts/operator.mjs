@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {readFile,stat} from 'node:fs/promises';
+import {CONFIG_SIZE} from '../../src/chain-layout.ts';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {clusterApiUrl,Connection,Keypair,PublicKey,SystemProgram,Transaction,TransactionInstruction,sendAndConfirmTransaction} from '@solana/web3.js';
@@ -71,7 +72,7 @@ export async function run(argv,env=process.env){
   if(command==='preflight'){
     if(!file)throw Error('Build the exact production-address SBF before estimating rent');
     const rpc=await connection(cluster);
-    const sizes=[36,45+file.length,37+file.length,113,165,170];
+    const sizes=[36,45+file.length,37+file.length,CONFIG_SIZE,165,170];
     const values=await Promise.all(sizes.map(x=>rpc.getMinimumBalanceForRentExemption(x,'finalized')));
     const addresses=program?{config:pda(program,'config').toBase58(),treasury:pda(program,'treasury').toBase58(),vault:pda(program,'vault').toBase58()}:null;
     return {...identity,addresses,rentBalancesLamports:Object.fromEntries(sizes.map((x,i)=>[x,values[i]])), note:'Rent-exempt balances are not a final deployment cost.'};

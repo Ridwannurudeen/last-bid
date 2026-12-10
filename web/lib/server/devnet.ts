@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {APPROVAL_DOMAIN} from '../../../src/chain-layout.ts';
 import {Connection,Keypair,PublicKey,Transaction,VersionedTransaction,SystemProgram,clusterApiUrl} from '@solana/web3.js';
 import type {AccountInfo,ConnectionConfig,ParsedTransactionWithMeta,TransactionInstruction} from '@solana/web3.js';
 import {Net} from '../../../src/providers.ts';
@@ -15,7 +17,6 @@ export type Asset={mint:string,source:string};
 const LOADER=new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 const DEVNET=clusterApiUrl('devnet');
 const MIN_TREASURY=1_000_000n;
-const MAX_U64=(1n<<64n)-1n;
 export const MAX_ASSETS=4;
 export const GENESIS:Record<Cluster,string>={
   devnet:'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
@@ -228,7 +229,7 @@ export function projectedTerms(args:{exists:boolean,prefunded:bigint,rent:bigint
   return {rentDue,serviceFee,afterTreasury:treasury-rentDue-price+serviceFee,afterWallet:wallet+sellerProceeds,sellerProceeds};
 }
 function snapshotStillMatches(x:Snapshot,y:Snapshot) {
-  if(x.config.index!==y.config.index||x.config.price!==y.config.price||x.config.fee!==y.config.fee||
+  if(x.config.configVersion!==y.config.configVersion||x.config.price!==y.config.price||x.config.fee!==y.config.fee||
     !x.config.signer.equals(y.config.signer)||x.assets.length!==y.assets.length)return false;
   return x.assets.every((a,i)=>{
     const b=y.assets[i];
@@ -279,24 +280,23 @@ async function issue({cluster,wallet,assets}:ReviewInputs,t:ReviewTransport){
   const rents=new Map<number,bigint>();
   const sizes=[...new Set(snap.assets.filter(a=>!a.vaultExists).map(a=>p(a.token)===TOKEN22?170:165))];
   await Promise.all(sizes.map(async length=>rents.set(length,uintLamports(await c.conn.getMinimumBalanceForRentExemption(length,'confirmed'),'Vault rent quote is unavailable.'))));
-  const drafts=snap.assets.map((a,offset)=>{
-    const index=snap.config.index+BigInt(offset);
-    if(index>=MAX_U64)return reject('Sale sequence is exhausted.',503);
+  const configVersion=snap.config.configVersion;
+  const drafts=snap.assets.map(a=>{
     const vaultKey=p(a.vault),exists=a.vaultExists||seen.has(vaultKey),length=p(a.token)===TOKEN22?170:165;
     const rent=rents.get(length)??0n;
     const reimbursement=exists?0n:rent>a.vaultPrefunded?rent-a.vaultPrefunded:0n;
     const service=exists?snap.config.fee:reimbursement;
-    const base={program:c.program,seller,source:a.source,mint:a.mint,token:a.token,amount:a.amount,expiry,price:snap.config.price,feeBound:service,index};
+    const base={program:c.program,seller,source:a.source,mint:a.mint,token:a.token,amount:a.amount,expiry,price:snap.config.price,feeBound:service,configVersion};
     // The pricing RPC sees a deliberately invalid Ed25519 signature, never a signed
     // placeholder approval. It only needs the exact message layout and signature counts.
     const feeQuote=buildTx(latest,seller,feeInstructions({...base,evidenceHash:'01'.repeat(32)},signer.publicKey));
     seen.add(vaultKey);
-    return {a,index,exists,rent,base,feeQuote};
+    return {a,exists,rent,base,feeQuote};
   });
   const fetchedFees=await Promise.all(drafts.map(d=>c.conn.getFeeForMessage(d.feeQuote.compileMessage(),'confirmed')));
   notExpired();
   let treasury=snap.treasuryLamports,walletFunding=snap.walletLamports;
-  const proposed=drafts.map(({a,index,exists,rent,base},offset)=>{
+  const proposed=drafts.map(({a,exists,rent,base},offset)=>{
     const q=fetchedFees[offset];
     if(q.value===null)return reject('Solana network fee is not available.',503);
     const fee=uintLamports(q.value,'Solana network fee is not available.');
@@ -310,13 +310,13 @@ async function issue({cluster,wallet,assets}:ReviewInputs,t:ReviewTransport){
       return reject('Market evidence became stale or changed while preparing the batch. Review again.');
     const evidence={...(cluster==='mainnet-beta'?market[offset]:{}),schema:'last-bid-evidence/1',stage:'approved-unsigned',
       mode:cluster==='devnet'?'devnet-fixture':'mainnet-readonly',cluster,programId:p(c.program),...intent,decimals:a.decimals,tokenProgram:p(a.token),...summary,
-      saleIndex:String(index),slotSequence:String(index),expiresAt:String(expiry),reviewedAt:new Date().toISOString(),
+      configVersion:String(configVersion),approvalId:randomUUID(),expiresAt:String(expiry),reviewedAt:new Date().toISOString(),
       marketChecked:cluster==='mainnet-beta',purchaseChecked:cluster==='mainnet-beta'};
     const evidenceHash=hash(evidence);
     const tx=buildTx(latest,seller,instructions({...base,evidenceHash},signer.secretKey));
-    return {a,tx,evidence,evidenceHash,summary,index,intent};
+    return {a,tx,evidence,evidenceHash,summary,intent};
   });
-  // Future ordinals cannot simulate against pre-batch state. Only simulate the first and
+  // A later packet may depend on the first opening its vault. Only simulate the first and
   // disclose that later packets require sequential confirmation and a fresh preflight.
   const firstWire=encode(proposed[0].tx);
   const confirmed=await c.conn.getBlockHeight('confirmed');
@@ -337,7 +337,7 @@ async function issue({cluster,wallet,assets}:ReviewInputs,t:ReviewTransport){
   if(latest.lastValidBlockHeight-height<20||expiry-clockSeconds()<25n)return reject('Review expired before delivery. Try again.');
   return {cluster,wallet,programId:p(c.program),transactions:proposed.map((q,i)=>({
     base64:(i===0?firstWire:encode(q.tx)).toString('base64'),blockhash:latest.blockhash,lastValidBlockHeight:latest.lastValidBlockHeight,
-    mint:p(q.a.mint),source:p(q.a.source),amount:String(q.a.amount),evidenceHash:q.evidenceHash,summary:q.summary,saleIndex:String(q.index),
+    mint:p(q.a.mint),source:p(q.a.source),amount:String(q.a.amount),evidenceHash:q.evidenceHash,summary:q.summary,configVersion:String(configVersion),
     simulation:i===0?'passed':'after-previous-finalized',
   }))};
 }
@@ -372,7 +372,7 @@ export async function vaultState(cluster:Cluster='devnet'){
     const i=r.account.data.parsed?.info,tokenProgram=p(r.account.owner);
     return {mint:i?.mint,amount:i?.tokenAmount?.amount,address:p(r.pubkey),tokenProgram};
   }).filter(r=>pubkey(r.mint)&&raw(r.amount)&&r.amount!=='0'&&tokenProgram(new PublicKey(r.tokenProgram))&&r.address===p(ata(auth,new PublicKey(r.mint),new PublicKey(r.tokenProgram))));
-  return {mode:cluster,cluster,programId:p(c.program),vaultAuthority:p(auth),sequence:String(conf.index),totalSales:String(conf.finalizedSales),resalePriceLamports:String(conf.resale),paused:conf.paused,mints:c.mints.length,vault};
+  return {mode:cluster,cluster,programId:p(c.program),vaultAuthority:p(auth),sequence:String(conf.salesCount),totalSales:String(conf.finalizedSales),resalePriceLamports:String(conf.resale),paused:conf.paused,mints:c.mints.length,vault};
 }
 export async function reviewResale(cluster:Cluster,wallet:string,mintAddress:string){
   if(!pubkey(wallet)||!validSigner(wallet)||!pubkey(mintAddress))return reject('Enter a wallet and mint.',400);
@@ -442,6 +442,11 @@ export function decodeConfirmedReceipt(tx:ParsedTransactionWithMeta,program:Publ
   if(outer.length!==2||!('data' in ix)||!ix.programId.equals(program)||!outer[0].programId.equals(new PublicKey('Ed25519SigVerify111111111111111111111111111'))||ix.accounts.length!==13)return reject('Not a finalized Last Bid sale.');
   const data=decode58(ix.data);
   if(data.length!==80||!data.subarray(0,8).equals(discriminator('global:sell')))return reject('Not a finalized Last Bid sale.');
+  const signatureIx=outer[0];
+  const expected=Buffer.concat([Buffer.from(APPROVAL_DOMAIN),program.toBuffer(),ix.accounts[3].toBuffer(),
+    ix.accounts[4].toBuffer(),ix.accounts[5].toBuffer(),data.subarray(8)]);
+  if(!('data' in signatureIx)||!decode58(signatureIx.data).subarray(112).equals(expected))
+    return reject('Finalized evidence does not match the reviewed sale.');
   const group=tx.meta.innerInstructions?.find(i=>i.index===1);
   const hits=group?.instructions.flatMap(i=>{
     if(!('data' in i)||!i.programId.equals(program))return [];
@@ -451,7 +456,7 @@ export function decodeConfirmedReceipt(tx:ParsedTransactionWithMeta,program:Publ
   const r=hits[0];
   if(r.wallet!==p(ix.accounts[3])||r.source!==p(ix.accounts[4])||r.mint!==p(ix.accounts[5])||
     r.amount!==String(data.readBigUInt64LE(8))||r.evidenceHash!==data.subarray(16,48).toString('hex')||
-    r.priceLamports!==String(data.readBigUInt64LE(56))||BigInt(r.feeLamports)>data.readBigUInt64LE(64)||r.saleId!==String(data.readBigUInt64LE(72))||
+    r.priceLamports!==String(data.readBigUInt64LE(56))||BigInt(r.feeLamports)>data.readBigUInt64LE(64)||
     r.slot!==String(tx.slot)||p(tx.transaction.message.accountKeys[0].pubkey)!==r.wallet||
     BigInt(r.rentRefundLamports)+BigInt(r.priceLamports)-BigInt(r.feeLamports)!==BigInt(r.netBeforeNetworkFeeLamports))return reject('Finalized event does not match the reviewed sale.');
   const fee=uintLamports(tx.meta.fee,'Finalized network fee is unavailable.');

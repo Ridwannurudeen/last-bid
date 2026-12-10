@@ -1,5 +1,6 @@
 import {Connection, PublicKey, Transaction, VersionedTransaction, Ed25519Program, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, clusterApiUrl} from '@solana/web3.js';
 import {Buffer} from 'buffer';
+import {APPROVAL_DOMAIN,CONFIG_PAUSED_OFFSET,CONFIG_SIZE,CONFIG_VERSION_OFFSET} from '../../src/chain-layout.ts';
 import {isUInt,net} from './model.ts';
 import type {Cluster,Draft,Offer,ResaleOffer,Row,VaultRow} from './model.ts';
 
@@ -7,7 +8,7 @@ export type Wallet={publicKey?:{toString():string}|null;connect(opts?:unknown):P
 const TOKEN='TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const TOKEN22='TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 const ASSOCIATED=new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
-const DOMAIN=Buffer.from('LAST_BID_SALE_V1');
+const DOMAIN=Buffer.from(APPROVAL_DOMAIN);
 const NETWORK:Record<Cluster,string>={devnet:'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG','mainnet-beta':'5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'};
 const bytes=(s:string)=>Buffer.from(s);
 const eq=(a:Uint8Array,b:Uint8Array)=>Buffer.from(a).equals(Buffer.from(b));
@@ -61,9 +62,9 @@ async function inspectOffer(offered:Offer,row:Row,wallet:string,expectedProgram:
   const offsets=[48,65535,16,65535,112,attestation.length,65535];
   ensure(offsets.every((expected,i)=>d.readUInt16LE(2+2*i)===expected));
   ensure(eq(d.subarray(112),attestation));
-  const saleIndex=sale.data.readBigUInt64LE(72);
-  if(offered.saleIndex!==undefined)ensure(offered.saleIndex===saleIndex.toString());
-  return {tx,evidenceHash,offered,saleIndex};
+  const configVersion=sale.data.readBigUInt64LE(72);
+  ensure(offered.configVersion===configVersion.toString());
+  return {tx,evidenceHash,offered,configVersion};
 }
 export async function inspectBatch(draft:Draft,rows:Row[],wallet:string,cluster:Cluster,expectedProgram=pinnedProgram(cluster)){
   ensure(expectedProgram,'Sales for this network are not configured in this build.');
@@ -71,9 +72,9 @@ export async function inspectBatch(draft:Draft,rows:Row[],wallet:string,cluster:
   ensure(Array.isArray(draft.transactions)&&rows.length>=1&&rows.length<=4&&draft.transactions.length===rows.length);
   ensure(rows.every(r=>r.status==='eligible')&&new Set(rows.map(r=>r.address)).size===rows.length);
   const packets=await Promise.all(rows.map((row,i)=>inspectOffer(draft.transactions[i],row,wallet,expectedProgram)));
-  const first=packets[0].saleIndex;
-  ensure(packets.every((p,i)=>p.saleIndex===first+BigInt(i)&&p.offered.saleIndex===p.saleIndex.toString()&&p.tx.recentBlockhash===packets[0].tx.recentBlockhash),
-    'The ordered transaction sequence could not be verified.');
+  const first=packets[0].configVersion;
+  ensure(packets.every(p=>p.configVersion===first&&p.offered.configVersion===p.configVersion.toString()&&p.tx.recentBlockhash===packets[0].tx.recentBlockhash),
+    'The reviewed terms version or blockhash could not be verified.');
   return packets;
 }
 type NetworkOffer={blockhash:string;lastValidBlockHeight:number;summary:{networkFeeLamports:string}};
@@ -88,7 +89,7 @@ export async function simulate(connection:Connection,tx:Transaction){
   const simulated=await connection.simulateTransaction(unsigned,{sigVerify:false,commitment:'confirmed'});
   ensure(simulated.value.err===null,'The reviewed transaction did not pass simulation. No transaction was sent.');
 }
-export async function preflight(connection:Connection, tx:Transaction, offered:Offer,saleIndex?:bigint) {
+export async function preflight(connection:Connection, tx:Transaction, offered:Offer,configVersion?:bigint) {
   const keys=tx.instructions[1].keys;
   const account=await connection.getAccountInfo(keys[4].pubkey,'confirmed');
   ensure(account!==null&&account.owner.equals(keys[7].pubkey)&&account.data.length>=165,'The selected token account changed.');
@@ -96,11 +97,11 @@ export async function preflight(connection:Connection, tx:Transaction, offered:O
   ensure(d.subarray(0,32).equals(keys[5].pubkey.toBuffer())&&d.subarray(32,64).equals(keys[3].pubkey.toBuffer())&&
     d.readBigUInt64LE(64).toString()===offered.amount&&d[108]===1&&String(account.lamports)===offered.summary.rentRefundLamports,
     'The balance, account owner or rent no longer matches the review.');
-  if(saleIndex!==undefined){
+  if(configVersion!==undefined){
     const sale=tx.instructions[1];
     const cfg=await connection.getAccountInfo(sale.keys[0].pubkey,'confirmed');
-    ensure(cfg!==null&&cfg.owner.equals(sale.programId)&&cfg.data.length>=105&&cfg.data[96]===0&&cfg.data.readBigUInt64LE(97)===saleIndex,
-      'The program sequence changed. Review the remaining sales again.');
+    ensure(cfg!==null&&cfg.owner.equals(sale.programId)&&cfg.data.length===CONFIG_SIZE&&cfg.data[CONFIG_PAUSED_OFFSET]===0&&cfg.data.readBigUInt64LE(CONFIG_VERSION_OFFSET)===configVersion,
+      'The program terms changed. Review the remaining sales again.');
   }
   await simulate(connection,tx);
 }

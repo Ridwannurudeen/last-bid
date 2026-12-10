@@ -24,7 +24,7 @@ function build(mutate?:(tx:Transaction)=>void,index=1n,testRow:Row=row){
   payload.writeBigUInt64LE(BigInt(summary.priceLamports),56);
   payload.writeBigUInt64LE(BigInt(summary.feeLamports),64);
   payload.writeBigUInt64LE(index,72);
-  const domain=Buffer.concat([Buffer.from('LAST_BID_SALE_V1'),program.toBuffer(),seller.toBuffer(),source.toBuffer(),mint.toBuffer(),payload.subarray(8)]);
+  const domain=Buffer.concat([Buffer.from('LAST_BID_SALE_V2'),program.toBuffer(),seller.toBuffer(),source.toBuffer(),mint.toBuffer(),payload.subarray(8)]);
   const signature=Ed25519Program.createInstructionWithPublicKey({publicKey:pk('authority').toBytes(),message:domain,signature:new Uint8Array(64)});
   const vault=pda('vault');
   const vaultATA=PublicKey.findProgramAddressSync([vault.toBuffer(),TOKEN.toBuffer(),mint.toBuffer()],ASSOCIATED)[0];
@@ -32,7 +32,7 @@ function build(mutate?:(tx:Transaction)=>void,index=1n,testRow:Row=row){
   const sale=new TransactionInstruction({programId:program,data:payload,keys:keys.map((pubkey,i)=>({pubkey,isSigner:i===3,isWritable:[0,1,3,4,6].includes(i)}))});
   const tx=new Transaction({feePayer:seller,blockhash,lastValidBlockHeight:555}).add(signature,sale);
   mutate?.(tx);
-  return {cluster:'devnet',wallet:seller.toBase58(),programId:program.toBase58(),transactions:[{base64:tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'),blockhash,lastValidBlockHeight:555,source:testRow.address,mint:testRow.mint,amount:testRow.amount,summary:{...summary},evidenceHash,saleIndex:String(index)}]} satisfies Draft;
+  return {cluster:'devnet',wallet:seller.toBase58(),programId:program.toBase58(),transactions:[{base64:tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'),blockhash,lastValidBlockHeight:555,source:testRow.address,mint:testRow.mint,amount:testRow.amount,summary:{...summary},evidenceHash,configVersion:String(index)}]} satisfies Draft;
 }
 const verify=(d:Draft,r=row)=>inspect(d,r,seller.toBase58(),program.toBase58());
 test('formatting distinguishes unknown, zero and dust; retains raw precision',()=>{
@@ -62,9 +62,9 @@ test('review does not proceed against mainnet, stale blockhash or changed networ
   await assert.rejects(verifyNetwork({...rpc,isBlockhashValid:async()=>({value:false})} as any,tx,offered));
   await assert.rejects(verifyNetwork({...rpc,getFeeForMessage:async()=>({value:10000})} as any,tx,offered));
 });
-test('mainnet batch pins program, orders sequences and prevents duplicated source accounts',async()=>{
+test('mainnet batch pins program, binds one shared terms version and prevents duplicated source accounts',async()=>{
   const row2={...row,address:pk('second source').toBase58(),mint:pk('second mint').toBase58()};
-  const first=build(),second=build(undefined,2n,row2);
+  const first=build(),second=build(undefined,1n,row2);
   const valid={...first,cluster:'mainnet-beta' as const,transactions:[first.transactions[0],second.transactions[0]]};
   assert.equal((await inspectBatch(valid,[row,row2],seller.toBase58(),'mainnet-beta',program.toBase58())).length,2);
   await assert.rejects(inspectBatch(valid,[row,row2],seller.toBase58(),'devnet',program.toBase58()));

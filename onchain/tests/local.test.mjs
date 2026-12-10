@@ -41,6 +41,7 @@ const HASH = Buffer.alloc(32, 99);
 const tokenBalance = (v, k) => Buffer.from(v.chain.getAccount(as(k)).data).readBigUInt64LE(64);
 const balance = (v, k) => v.chain.getBalance(as(k)) ?? 0n;
 const state = v => Buffer.from(v.chain.getAccount(as(cfg)).data).readBigUInt64LE(97);
+const terms = v => Buffer.from(v.chain.getAccount(as(cfg)).data).readBigUInt64LE(113);
 const total = v => Buffer.from(v.chain.getAccount(as(cfg)).data).readBigUInt64LE(105);
 const vaultAddress = (mint,tokenProgram) => getAssociatedTokenAddressSync(mint, va, true, tokenProgram);
 function fight(v, payer, ixs, extra=[], expected) {
@@ -117,16 +118,16 @@ function ownerToken(v, m, {seller=Keypair.generate(), amount=AMOUNT, customAccou
 }
 function sale(v, t, overrides={}, signedOverrides={}, oracle=v.oracle) {
   const values={amount:AMOUNT, hash:HASH, expiry:v.chain.getClock().unixTimestamp+540n,
-    price:PRICE, maxFee:5_000_000n, index:state(v), ...t, ...overrides};
-  const {amount,hash,expiry,price,maxFee,index,mint,source,tokenProgram,seller}=values;
+    price:PRICE, maxFee:5_000_000n, version:terms(v), ...t, ...overrides};
+  const {amount,hash,expiry,price,maxFee,version,mint,source,tokenProgram,seller}=values;
   const s={...values,...signedOverrides};
-  const msg=Buffer.concat([Buffer.from('LAST_BID_SALE_V1'),ID.toBuffer(),s.seller.publicKey.toBuffer(),
-    s.source.toBuffer(),s.mint.toBuffer(),num(s.amount),s.hash,num(s.expiry,true),num(s.price),num(s.maxFee),num(s.index)]);
+  const msg=Buffer.concat([Buffer.from('LAST_BID_SALE_V2'),ID.toBuffer(),s.seller.publicKey.toBuffer(),
+    s.source.toBuffer(),s.mint.toBuffer(),num(s.amount),s.hash,num(s.expiry,true),num(s.price),num(s.maxFee),num(s.version)]);
   const ed=Ed25519Program.createInstructionWithPrivateKey({privateKey:oracle.secretKey,message:msg});
   const sell=ix('sell',[acct(cfg,true),acct(treasury,true),acct(va),acct(seller.publicKey,true,true),
     acct(source,true),acct(mint),acct(vaultAddress(mint,tokenProgram),true),acct(tokenProgram),
     acct(ASSOCIATED_TOKEN_PROGRAM_ID),acct(sys),acct(SYSVAR_INSTRUCTIONS_PUBKEY),acct(ea),acct(ID)],
-    num(amount),hash,num(expiry,true),num(price),num(maxFee),num(index));
+    num(amount),hash,num(expiry,true),num(price),num(maxFee),num(version));
   return [ed,sell];
 }
 function event(meta) {
@@ -224,6 +225,19 @@ test('SPL transfer, exact fresh vault rent, second seller fee, CPI receipts, res
   for(const [path,x] of [['new',r],['existing',later]])
     console.log(`SPL ${path} vault (lamports): refund=${x.event.refund}, charge=${x.event.fee}, seller-before-network=${x.event.net}, treasury-delta=${x.treasuryDelta}, measured-network-fee=${x.networkFee}`);
 });
+test('different sellers reviewed against one config settle in either order',()=>{
+  for(const order of [[0,1],[1,0]]){
+    const v=env(), m=newMint(v), wallets=[ownerToken(v,m),ownerToken(v,m)];
+    const offers=wallets.map(w=>sale(v,w));
+    for(const [id,index] of order.entries()){
+      const {r}=fight(v,wallets[index].seller,offers[index]);
+      assert.equal(event(r).saleIndex,BigInt(id));
+      assert.equal(balance(v,wallets[index].source),0n);
+    }
+    assert.equal(total(v),2n);
+    assert.equal(tokenBalance(v,vaultAddress(m.mint,m.tokenProgram)),2n*AMOUNT);
+  }
+});
 test('Token-2022 with no mint extensions and immutable-owner ATA sells',()=>{
   const v=env(), m=newMint(v,{tokenProgram:TOKEN_2022_PROGRAM_ID}), t=ownerToken(v,m);
   const r=go(v,t,'rent');
@@ -280,7 +294,7 @@ test('every context binding rejects forged, absent, malformed, non-adjacent or e
     [sale(v,t,{}, {amount:AMOUNT+1n}),/EvidenceMessage/],
     [sale(v,t,{}, {maxFee:1n}),/EvidenceMessage/],
     [sale(v,t,{}, {price:PRICE+1n}),/EvidenceMessage/],
-    [sale(v,t,{}, {index:1n}),/EvidenceMessage/],
+    [sale(v,t,{}, {version:1n}),/EvidenceMessage/],
     [sale(v,t,{}, {hash:Buffer.alloc(32,1)}),/EvidenceMessage/],
     [sale(v,t,{expiry:v.chain.getClock().unixTimestamp-1n}),/EvidenceExpired/],
     [sale(v,t,{expiry:v.chain.getClock().unixTimestamp+601n}),/EvidenceTtl/],
@@ -309,9 +323,11 @@ test('recreation and refill cannot replay a consumed signed envelope',()=>{
   go(v,t,'rent');
   const refilled=ownerToken(v,m,{seller:t.seller});
   assert.equal(as(refilled.source),as(t.source));
-  fight(v,t.seller,original,[],/SaleIndexChanged/);
+  fight(v,t.seller,original,[],/EvidenceConsumed/);
   assert.equal(tokenBalance(v,t.source),AMOUNT);
-  go(v,refilled,FLAT);
+  const next=sale(v,refilled,{expiry:v.chain.getClock().unixTimestamp+541n});
+  fight(v,t.seller,next);
+  assert.equal(total(v),2n);
 });
 test('frozen, paused, transfer-hook, transfer-fee and insufficient refund paths reject',()=>{
   const v=env(), m=newMint(v), t=ownerToken(v,m);
@@ -323,9 +339,10 @@ test('frozen, paused, transfer-hook, transfer-fee and insufficient refund paths 
   fight(v,v.admin,[pause(true)]);
   fight(v,unpaused.seller,sale(v,unpaused),[],/Paused/);
   fight(v,v.admin,[pause(false)]);
-  assert.equal(state(v),2n);
+  assert.equal(state(v),0n);
+  assert.equal(terms(v),2n);
   assert.equal(total(v),0n);
-  fight(v,unpaused.seller,stale,[],/SaleIndexChanged/);
+  fight(v,unpaused.seller,stale,[],/ConfigVersionChanged/);
   for(const extension of [ExtensionType.TransferHook, ExtensionType.TransferFeeConfig]){
     const x=ownerToken(v,newMint(v,{tokenProgram:TOKEN_2022_PROGRAM_ID,extension}));
     fight(v,x.seller,sale(v,x),[],/UnsupportedToken/);
@@ -336,7 +353,8 @@ test('frozen, paused, transfer-hook, transfer-fee and insufficient refund paths 
     num(PRICE),num(4_000_000n),num(RESALE),v.oracle.publicKey.toBuffer())]);
   const later=ownerToken(v,m);
   fight(v,later.seller,sale(v,later),[],/RefundTooSmall/);
-  assert.equal(state(v),4n);
+  assert.equal(state(v),1n);
+  assert.equal(terms(v),3n);
   assert.equal(total(v),1n);
   assert.equal(tokenBalance(v,funded.vault),AMOUNT);
 });
@@ -400,16 +418,20 @@ test('failed low-treasury sale rolls back CPI state and non-admin cannot reconfi
   fight(v,t.seller,[withdraw(t.seller,tresBefore)],[],/ConstraintHasOne/);
   const payAfterWithdraw=v.chain.minimumBalanceForRentExemption(0n);
   fight(v,v.admin,[withdraw(v.admin,tresBefore-payAfterWithdraw)]);
-  fight(v,t.seller,sale(v,t),[],true);
+  const reviewed=sale(v,t);
+  fight(v,t.seller,reviewed,[],true);
   assert.equal(state(v),0n);
   assert.equal(total(v),0n);
   assert.equal(tokenBalance(v,t.source),AMOUNT);
   assert.equal(balance(v,treasury),payAfterWithdraw);
+  v.chain.airdrop(as(treasury),tresBefore);
+  fight(v,t.seller,reviewed);
+  assert.equal(total(v),1n);
 });
 
 test('two distinct mint approvals exceed the v0 packet without an address table',()=>{
   const v=env(), first=ownerToken(v,newMint(v)), second=ownerToken(v,newMint(v),{seller:first.seller});
-  const instructions=[...sale(v,first),...sale(v,second,{index:1n})];
+  const instructions=[...sale(v,first),...sale(v,second)];
   const msg=new TransactionMessage({payerKey:first.seller.publicKey,recentBlockhash:v.chain.latestBlockhash(),instructions})
     .compileToV0Message();
   assert.throws(()=>new VersionedTransaction(msg).sign([first.seller]),/overruns Uint8Array/);
@@ -422,7 +444,7 @@ test('the web server builds the exact SBF sale and reads its actual CPI receipt 
   const configFound=webConfig(Buffer.from(v.chain.getAccount(as(cfg)).data));
   assert.equal(configFound.admin.toBase58(),as(v.admin.publicKey));
   assert.equal(configFound.signer.toBase58(),as(v.oracle.publicKey));
-  assert.equal(configFound.index,0n);
+  assert.equal(configFound.salesCount,0n);
   assert.equal(configFound.finalizedSales,0n);
   assert.equal(configFound.price,PRICE);
   const ataRent=v.chain.minimumBalanceForRentExemption(170n);
@@ -433,7 +455,7 @@ test('the web server builds the exact SBF sale and reads its actual CPI receipt 
   const walletBefore=balance(v,t.seller.publicKey);
   const wire={program:ID,seller:t.seller.publicKey,source:t.source,mint:t.mint,token:t.tokenProgram,
     amount:AMOUNT,evidenceHash,expiry:v.chain.getClock().unixTimestamp+180n,
-    price:configFound.price,feeBound:ataRent,index:configFound.index};
+    price:configFound.price,feeBound:ataRent,configVersion:configFound.configVersion};
   const pair=webInstructions(wire,v.oracle.secretKey);
   const control=sale(v,t,{hash:Buffer.from(evidenceHash,'hex'),expiry:wire.expiry,maxFee:wire.feeBound});
   assert.equal(pair.length,2);
