@@ -9,8 +9,8 @@ const rpc={
 const [binary,expected,cluster]=process.argv.slice(2);
 if(!binary||!(/^[a-f0-9]{64}$/).test(expected??'')||!Object.hasOwn(rpc,cluster??''))throw Error('Usage: node scripts/check-deploy-rent.mjs EXACT_ELF EXPECTED_SHA256 devnet|mainnet-beta');
 const bytes=await readFile(binary);
-if(bytes.length<64||bytes.subarray(0,4).toString('hex')!=='7f454c46'||bytes[4]!==2||bytes[5]!==1||bytes.readUInt16LE(18)!==247)
-  throw Error('Expected a 64-bit little-endian eBPF ELF');
+if(bytes.length<64||bytes.subarray(0,4).toString('hex')!=='7f454c46'||bytes[4]!==2||bytes[5]!==1||bytes.readUInt16LE(18)!==247||bytes.readUInt32LE(48)!==3)
+  throw Error('Expected a 64-bit little-endian SBPFv3 deployment ELF; do not quote the legacy emulator binary');
 const actual=createHash('sha256').update(bytes).digest('hex');
 if(actual!==expected)throw Error('ELF SHA-256 does not match');
 const [url,genesis]=rpc[cluster];

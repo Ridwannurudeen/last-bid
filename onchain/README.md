@@ -4,21 +4,34 @@ An experimental Anchor program for voluntary, whole-token-account purchases on S
 
 ## Reproduce locally
 
-Tested toolchain target: Anchor Rust crates 0.31.1, Agave 3.1.10 cargo-build-sbf, platform-tools 1.52, Node 24, LiteSVM 1.6.3. Toolchain installation is separate. Use the published lockfiles. Run from this directory:
+The corrected runtime verification used SBPFv3, Anchor Rust crates 0.31.3, Agave 4.4.2 (packaged cargo-build-sbf 4.5.0), platform-tools 1.57, Node 24, and LiteSVM 1.6.3. Use a disposable export of the committed source for the framework compatibility pins. The commands below are for Linux, from this directory, with those tools installed:
 
 ```sh
-cargo test --locked --lib
-cargo build-sbf --arch v0 --tools-version v1.52 --sbf-out-dir target/deploy --manifest-path programs/last-bid/Cargo.toml -- --locked
+isolated=$(mktemp -d)
+git -C .. archive HEAD onchain | tar -xf - -C "$isolated"
+(
+  cd "$isolated/onchain"
+  sed -i 's/0\.31\.1/0.31.3/g' Anchor.toml programs/last-bid/Cargo.toml
+  cargo update -p anchor-lang -p anchor-spl
+  cargo fetch --locked
+  cargo test --locked --lib
+  cargo build-sbf --arch v3 --tools-version v1.57 --sbf-out-dir "$isolated/artifacts" \
+    --manifest-path programs/last-bid/Cargo.toml --offline -- --locked
+  rm -f -- "$isolated/artifacts/last_bid-keypair.json"
+)
+readelf -h "$isolated/artifacts/last_bid.so" | grep 'Flags:.*0x3'
 npm ci --ignore-scripts
 (cd ../web && npm ci --ignore-scripts)
-npm test
+LAST_BID_TEST_ELF="$isolated/artifacts/last_bid.so" npm test
 ```
+
+The historical SBPFv0 artifact is not a deployment candidate. Devnet requires SBPFv3 for new deployments and upgrades under [SIMD-0500](https://solana.com/es/upgrades/sbpfv3-programs); the local test address still must not be used to deploy.
 
 This does not use a real wallet, API key, RPC, faucet, or funds. The test binary uses the fixed local address from `Anchor.toml`, which is not a deployable keypair. LiteSVM loads the actual SBF bytecode and standard Solana token/ATA/System programs. Tests populate the fixture loader’s ProgramData authority field to mimic a deployed upgradeable program, then send the real initialize instruction. Tests then create actual test mints, submit real signed instruction pairs through the emulator, and inspect token accounts, SOL balances and inner receipt data. The bridge test takes the actual web ABI instructions and sends them into LiteSVM, then verifies the web decoder reads the actual CPI receipt. See [the local verification record](PROOF.md). A local test is not a devnet, Phantom, Solflare, or mainnet run.
 
 ## Interface
 
-The config, treasury, and vault-authority PDAs use `config`, `treasury`, and `vault` byte seeds. Treasury is system-owned, zero-data. Anyone may fund it with an ordinary system transfer. The inventory ATA is derived from vault authority, mint, and that mint’s own token program. Token-2022 is deliberately restricted to extension-free mints with standard accounts or accounts with only `ImmutableOwner`. Wrapped SOL, frozen and delegated accounts, partial balances, and independently controlled close authorities are refused.
+The config, treasury, and vault-authority PDAs use `config`, `treasury`, and `vault` byte seeds. Treasury is system-owned, zero-data. Anyone may fund it with an ordinary system transfer. The inventory ATA is derived from vault authority, mint, and that mint’s own token program. Token-2022 deliberately accepts only extension-free mints or mints with the descriptive [MetadataPointer and TokenMetadata extensions](https://solana.com/developers/docs/tokens/extensions/metadata). It accepts standard token accounts or accounts with only `ImmutableOwner`. The program does not follow metadata pointers or interpret metadata for authorization; every other mint extension (including transfer fees and transfer hooks) and every other token account extension fails closed. Wrapped SOL, frozen and delegated accounts, partial balances, and independently controlled close authorities are refused.
 
 - `initialize(price, fee, resale_price, evidence_signer)` may only be called by the upgrade authority of this exact program’s ProgramData. Test deployment fixture authority is not a live key.
 - `sell(amount, evidence_hash, expiry, price, max_fee, sale_index)` requires the seller’s signature, a matching signed approval, and sufficient treasury balance. The source must be in the seller’s control. Membership in or exhaustion of the program vault is not a proof of market absence. It cannot transfer other wallet assets.

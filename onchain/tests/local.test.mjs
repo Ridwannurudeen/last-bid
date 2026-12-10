@@ -11,10 +11,12 @@ import { hash } from '../../src/core.ts';
 import { Keypair, PublicKey, Transaction, TransactionInstruction, Ed25519Program,
   SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID,
-  MINT_SIZE, ACCOUNT_SIZE, ExtensionType, getMintLen, getAssociatedTokenAddressSync,
+  MINT_SIZE, ACCOUNT_SIZE, TYPE_SIZE, LENGTH_SIZE, ExtensionType, getMintLen, getExtensionTypes, getAssociatedTokenAddressSync,
   createAssociatedTokenAccountInstruction, createInitializeMint2Instruction, createMintToInstruction,
   createFreezeAccountInstruction, createInitializeTransferFeeConfigInstruction, createInitializeTransferHookInstruction,
+  createInitializeMetadataPointerInstruction, createInitializeMintCloseAuthorityInstruction,
   createInitializeAccount3Instruction } from '@solana/spl-token';
+import { createInitializeInstruction as initializeTokenMetadata, pack as packTokenMetadata } from '@solana/spl-token-metadata';
 
 const ID = new PublicKey('Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt');
 const LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
@@ -77,16 +79,27 @@ function initProgram(v, signer, expected) {
 }
 function newMint(v,{tokenProgram=TOKEN_PROGRAM_ID, extension}={}) {
   const mint = Keypair.generate();
-  const ext = extension===undefined ? [] : [extension];
+  const ext = extension===undefined ? [] : Array.isArray(extension)?extension:[extension];
   const space = ext.length ? getMintLen(ext) : MINT_SIZE;
-  const prep = extension===ExtensionType.TransferFeeConfig
+  const isMetadata=ext.includes(ExtensionType.MetadataPointer);
+  const fields={name:'Local metadata-only fixture',symbol:'LBF',uri:'https://example.invalid/local-metadata.json'};
+  const rentSpace=isMetadata?space+TYPE_SIZE+LENGTH_SIZE+packTokenMetadata({
+    ...fields,updateAuthority:v.admin.publicKey,mint:mint.publicKey,additionalMetadata:[],
+  }).length:space;
+  const prep = ext.flatMap(kind=>kind===ExtensionType.TransferFeeConfig
     ? [createInitializeTransferFeeConfigInstruction(mint.publicKey,v.admin.publicKey,v.admin.publicKey,100,10000n,tokenProgram)]
-    : extension===ExtensionType.TransferHook
+    : kind===ExtensionType.TransferHook
     ? [createInitializeTransferHookInstruction(mint.publicKey,v.admin.publicKey,sys,tokenProgram)]
-    : [];
+    : kind===ExtensionType.MetadataPointer
+    ? [createInitializeMetadataPointerInstruction(mint.publicKey,v.admin.publicKey,mint.publicKey,tokenProgram)]
+    : kind===ExtensionType.MintCloseAuthority
+    ? [createInitializeMintCloseAuthorityInstruction(mint.publicKey,v.admin.publicKey,tokenProgram)]
+    : []);
+  const writeMetadata=isMetadata?[initializeTokenMetadata({programId:tokenProgram,metadata:mint.publicKey,updateAuthority:v.admin.publicKey,
+    mint:mint.publicKey,mintAuthority:v.admin.publicKey,...fields})]:[];
   fight(v,v.admin,[SystemProgram.createAccount({fromPubkey:v.admin.publicKey,newAccountPubkey:mint.publicKey,
-    space,lamports:Number(v.chain.minimumBalanceForRentExemption(BigInt(space))),programId:tokenProgram}),
-    ...prep,createInitializeMint2Instruction(mint.publicKey,0,v.admin.publicKey,v.admin.publicKey,tokenProgram)], [mint]);
+    space,lamports:Number(v.chain.minimumBalanceForRentExemption(BigInt(rentSpace))),programId:tokenProgram}),
+    ...prep,createInitializeMint2Instruction(mint.publicKey,0,v.admin.publicKey,v.admin.publicKey,tokenProgram),...writeMetadata], [mint]);
   return {mint:mint.publicKey,tokenProgram};
 }
 function ownerToken(v, m, {seller=Keypair.generate(), amount=AMOUNT, customAccount=false, mintTo=true}={}) {
@@ -130,7 +143,17 @@ function event(meta) {
     hash:b.subarray(144,176), slot:b.readBigUInt64LE(176), unixTs:b.readBigInt64LE(184), saleIndex:b.readBigUInt64LE(192),
   };
 }
+// Control packet has the two fee-bearing signatures of a sale: one payer, one
+// Ed25519 precompile. It has no settlement instruction or balance-moving CPI.
+function measureSaleNetworkFee(v,t) {
+  const payer=t.seller.publicKey, before=balance(v,payer);
+  fight(v,t.seller,[sale(v,t)[0]]);
+  const actual=before-balance(v,payer);
+  assert(actual>0n,'the local runtime must charge an independently observed fee');
+  return actual;
+}
 function go(v,t,vaultFee) {
+  const networkFee=measureSaleNetworkFee(v,t);
   const tb=balance(v,treasury), sb=balance(v,t.seller.publicKey), sourceRent=balance(v,t.source), saleIndex=state(v), count=total(v);
   const {r,size}=fight(v,t.seller,sale(v,t));
   const result=event(r);
@@ -141,9 +164,12 @@ function go(v,t,vaultFee) {
   assert.equal(result.refund,sourceRent);
   assert.equal(result.net,sourceRent+PRICE-expectedFee);
   assert.equal(result.vaultRent,vaultFee==='rent'?expectedFee:0n);
-  assert.equal(balance(v,t.seller.publicKey)-sb,result.net-10_000n,
-    'net account movement includes one seller signature plus one precompile signature fee');
-  assert.equal(balance(v,treasury),tb-PRICE+(vaultFee==='rent'?0n:expectedFee));
+  const sellerBeforeNetwork=balance(v,t.seller.publicKey)-sb+networkFee;
+  assert.equal(sellerBeforeNetwork,result.net,'event agrees with seller balance change after adding back measured network cost');
+  assert(sellerBeforeNetwork>=PRICE,'settlement alone cannot leave the seller with less than the posted price');
+  const treasuryDelta=balance(v,treasury)-tb;
+  assert.equal(treasuryDelta,-PRICE+(vaultFee==='rent'?0n:expectedFee));
+  assert(treasuryDelta>=-PRICE,'a sale cannot reduce the treasury by more than the posted price');
   assert.equal(result.saleIndex,saleIndex);
   assert.equal(result.amount,AMOUNT);
   assert.equal(result.price,PRICE);
@@ -156,7 +182,7 @@ function go(v,t,vaultFee) {
   assert.equal(state(v),saleIndex+1n);
   assert.equal(total(v),count+1n);
   assert(size<=1232);
-  return {vault,size,cu:r.computeUnitsConsumed(),event:result};
+  return {vault,size,cu:r.computeUnitsConsumed(),event:result,networkFee,treasuryDelta};
 }
 test('real upgrade-authority check gates initialization',()=>{
   const v=env({init:false}), impostor=Keypair.generate();
@@ -169,8 +195,13 @@ test('real upgrade-authority check gates initialization',()=>{
 test('SPL transfer, exact fresh vault rent, second seller fee, CPI receipts, resale, reclaim',()=>{
   const v=env(), m=newMint(v), first=ownerToken(v,m), second=ownerToken(v,m);
   const r=go(v,first,'rent');
+  assert.equal(r.event.fee,v.chain.minimumBalanceForRentExemption(BigInt(ACCOUNT_SIZE)));
+  assert.notEqual(r.event.fee,FLAT,'fresh vault did not charge the flat fee');
   assert.equal(tokenBalance(v,r.vault),AMOUNT);
-  go(v,second,FLAT);
+  const later=go(v,second,FLAT);
+  assert.equal(later.event.vaultRent,0n);
+  assert.equal(later.event.fee,FLAT);
+  assert.equal(later.treasuryDelta,FLAT-PRICE);
   assert.equal(tokenBalance(v,r.vault),2n*AMOUNT);
   const buyer=ownerToken(v,m,{amount:0n});
   const t0=balance(v,treasury), vaultBefore=balance(v,r.vault);
@@ -190,12 +221,50 @@ test('SPL transfer, exact fresh vault rent, second seller fee, CPI receipts, res
   assert.equal(balance(v,treasury),t0+RESALE+vaultBefore);
   assert.equal(total(v),2n);
   console.log('SPL fresh vault single-sale wire bytes:',r.size,'compute units:',String(r.cu));
+  for(const [path,x] of [['new',r],['existing',later]])
+    console.log(`SPL ${path} vault (lamports): refund=${x.event.refund}, charge=${x.event.fee}, seller-before-network=${x.event.net}, treasury-delta=${x.treasuryDelta}, measured-network-fee=${x.networkFee}`);
 });
 test('Token-2022 with no mint extensions and immutable-owner ATA sells',()=>{
   const v=env(), m=newMint(v,{tokenProgram:TOKEN_2022_PROGRAM_ID}), t=ownerToken(v,m);
   const r=go(v,t,'rent');
   assert.equal(tokenBalance(v,r.vault),AMOUNT);
   assert.equal(v.chain.getAccount(as(r.vault)).data.length,170);
+});
+test('Token-2022 mint with official MetadataPointer and TokenMetadata initialization sells into a standard ATA',()=>{
+  const v=env(), m=newMint(v,{tokenProgram:TOKEN_2022_PROGRAM_ID,extension:ExtensionType.MetadataPointer}), t=ownerToken(v,m);
+  const mintBytes=Buffer.from(v.chain.getAccount(as(m.mint)).data);
+  assert.deepEqual(getExtensionTypes(mintBytes.subarray(166)),[ExtensionType.MetadataPointer,ExtensionType.TokenMetadata]);
+  const r=go(v,t,'rent');
+  assert.equal(tokenBalance(v,r.vault),AMOUNT);
+  assert.equal(v.chain.getAccount(as(r.vault)).data.length,170);
+  assert.equal(r.event.vaultRent,v.chain.minimumBalanceForRentExemption(170n));
+});
+test('Token-2022 refuses a valid but unlisted mint extension and an unrecognized TLV tag',()=>{
+  const v=env();
+  const m=newMint(v,{tokenProgram:TOKEN_2022_PROGRAM_ID,extension:ExtensionType.MintCloseAuthority});
+  const t=ownerToken(v,m), mintAccount=v.chain.getAccount(as(m.mint)), mintBytes=Buffer.from(mintAccount.data);
+  assert.deepEqual(getExtensionTypes(mintBytes.subarray(166)),[ExtensionType.MintCloseAuthority]);
+  const before=balance(v,treasury);
+  fight(v,t.seller,sale(v,t),[],/UnsupportedToken/);
+  mintBytes.writeUInt16LE(0xfffe,166); // deliberately malformed, emulator-only fixture
+  v.chain.setAccount({...mintAccount,data:mintBytes});
+  fight(v,t.seller,sale(v,t),[],/UnsupportedToken/);
+  assert.equal(tokenBalance(v,t.source),AMOUNT);
+  assert.equal(balance(v,vaultAddress(t.mint,t.tokenProgram)),0n);
+  assert.equal(balance(v,treasury),before);
+  assert.equal(state(v),0n);
+  assert.equal(total(v),0n);
+});
+test('Token-2022 metadata cannot make a transfer-fee mint eligible',()=>{
+  const v=env(), m=newMint(v,{tokenProgram:TOKEN_2022_PROGRAM_ID,
+    extension:[ExtensionType.MetadataPointer,ExtensionType.TransferFeeConfig]}), t=ownerToken(v,m);
+  const bytes=Buffer.from(v.chain.getAccount(as(m.mint)).data);
+  assert.deepEqual(new Set(getExtensionTypes(bytes.subarray(166))),
+    new Set([ExtensionType.MetadataPointer,ExtensionType.TokenMetadata,ExtensionType.TransferFeeConfig]));
+  fight(v,t.seller,sale(v,t),[],/UnsupportedToken/);
+  assert.equal(tokenBalance(v,t.source),AMOUNT);
+  assert.equal(balance(v,vaultAddress(t.mint,t.tokenProgram)),0n);
+  assert.equal(total(v),0n);
 });
 test('every context binding rejects forged, absent, malformed, non-adjacent or expired evidence without moving assets',()=>{
   const v=env(), m=newMint(v), t=ownerToken(v,m), t2=ownerToken(v,m);
@@ -282,6 +351,46 @@ test('a prefunded but uninitialized vault reimburses only its measured top-up',(
   assert.equal(result.vaultRent,result.fee);
   assert.equal(result.net,sourceRent+PRICE-result.fee);
   assert.equal(balance(v,treasury),t0-PRICE);
+});
+test('new vault rejects a source refund one lamport below its exact rent and rolls back ATA creation',()=>{
+  const v=env(), m=newMint(v), t=ownerToken(v,m), vault=vaultAddress(m.mint,m.tokenProgram);
+  const rent=v.chain.minimumBalanceForRentExemption(BigInt(ACCOUNT_SIZE));
+  const networkFee=measureSaleNetworkFee(v,t);
+  const source=v.chain.getAccount(as(t.source));
+  // Deliberately construct a shortfall directly in the emulator. No fixture
+  // assumes an ordinary account creation can fund below the active rent floor.
+  v.chain.setAccount({...source,lamports:rent-1n});
+  const sb=balance(v,t.seller.publicKey), tb=balance(v,treasury);
+  assert.equal(balance(v,vault),0n);
+  assert.equal(balance(v,t.source),rent-1n);
+  const {r}=fight(v,t.seller,sale(v,t,{maxFee:rent}),[],/RefundTooSmall/);
+  assert(r.meta().logs().includes(`Program ${as(ASSOCIATED_TOKEN_PROGRAM_ID)} success`),
+    'the temporary ATA actually existed before the check and had to roll back');
+  assert.equal(balance(v,vault),0n);
+  assert.equal(balance(v,t.source),rent-1n);
+  assert.equal(tokenBalance(v,t.source),AMOUNT);
+  assert.equal(balance(v,treasury),tb);
+  assert.equal(balance(v,t.seller.publicKey),sb-networkFee);
+  assert.equal(state(v),0n);
+  assert.equal(total(v),0n);
+});
+test('existing vault rejects a source refund one lamport below flat fee without moving either token balance',()=>{
+  const v=env(), m=newMint(v), first=ownerToken(v,m), t=ownerToken(v,m);
+  const {vault}=go(v,first,'rent');
+  const refund=balance(v,t.source), flat=refund+1n, networkFee=measureSaleNetworkFee(v,t);
+  fight(v,v.admin,[ix('set_config',[acct(cfg,true),acct(v.admin.publicKey,false,true)],
+    num(PRICE),num(flat),num(RESALE),v.oracle.publicKey.toBuffer())]);
+  const sb=balance(v,t.seller.publicKey), tb=balance(v,treasury), vb=balance(v,vault);
+  const sequence=state(v), count=total(v);
+  fight(v,t.seller,sale(v,t,{maxFee:flat}),[],/RefundTooSmall/);
+  assert.equal(balance(v,t.source),refund);
+  assert.equal(tokenBalance(v,t.source),AMOUNT);
+  assert.equal(balance(v,vault),vb);
+  assert.equal(tokenBalance(v,vault),AMOUNT);
+  assert.equal(balance(v,treasury),tb);
+  assert.equal(balance(v,t.seller.publicKey),sb-networkFee);
+  assert.equal(state(v),sequence);
+  assert.equal(total(v),count);
 });
 test('failed low-treasury sale rolls back CPI state and non-admin cannot reconfigure',()=>{
   const v=env(), m=newMint(v), t=ownerToken(v,m);

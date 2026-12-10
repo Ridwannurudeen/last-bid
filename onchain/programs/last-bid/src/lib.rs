@@ -187,7 +187,13 @@ fn check_mint(info: &AccountInfo, program: &Pubkey) -> Result<()> {
     if *program != spl_token_2022::ID { return Ok(()); }
     let bytes = info.try_borrow_data()?;
     let mint = StateWithExtensions::<state::Mint>::unpack(&bytes)?;
-    require!(mint.get_extension_types()?.is_empty(), SaleError::UnsupportedToken);
+    // These are descriptive mint fields only. Never invoke a pointer target or
+    // use metadata to authorize a transfer; the actual mint key remains bound
+    // to the sale. Unknown extensions and every other valid variant fail closed.
+    let extensions = mint.get_extension_types().map_err(|_| error!(SaleError::UnsupportedToken))?;
+    require!(extensions.iter().all(|ext| matches!(
+        ext, ExtensionType::MetadataPointer | ExtensionType::TokenMetadata
+    )), SaleError::UnsupportedToken);
     Ok(())
 }
 
