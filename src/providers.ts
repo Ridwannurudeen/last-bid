@@ -155,14 +155,17 @@ export class Net {
     if(poolIds.length>8||poolIds.some(p=>!pubkey(p))||new Set(poolIds).size!==poolIds.length)return {kind:'unknown',reason:'Pool activity verification exceeds the safe scan budget'};
     const tokenPath='/networks/solana/tokens/'+mint+'/trades';
     const paths=[tokenPath,...poolIds.map(p=>'/networks/solana/pools/'+p+'/trades')];
-    const results=await Promise.all(paths.map(path=>this.cg(path,{trading_period:'7d',per_page:'1'})));
+    const results=await Promise.all(paths.map(path=>this.cg(path,{trading_period:'7d',per_page:'1',include_anomalous:'true'})));
     const sources=results.map(r=>r.url);
     if(results.some(r=>r.status!==200||!Array.isArray(r.payload?.data)))return {kind:'unknown',reason:'At least one trade index request was unavailable',sources};
     const ts=results.flatMap(r=>r.payload.data.map((x:any)=>Date.parse(x?.attributes?.block_timestamp)));
     if(ts.some((t:number)=>!Number.isFinite(t)||t>clock+120000))return {kind:'unknown',reason:'Malformed trade timestamps',sources};
     const latest=ts.length?Math.max(...ts):null;
     const at=results.map(r=>r.at).sort()[0];
-    return {kind:latest!==null&&latest>=clock-threshold.staleSecs*1000?'recent':'stale',latest:latest===null?null:new Date(latest).toISOString(),at,sources};
+    const recent=latest!==null&&latest>=clock-threshold.staleSecs*1000;
+    if(!recent&&results.some(r=>r.payload?.meta?.next_cursor!==null))
+      return {kind:'unknown',reason:'Trade index did not confirm complete coverage for the requested period',sources};
+    return {kind:recent?'recent':'stale',latest:latest===null?null:new Date(latest).toISOString(),at,sources};
   }
 }
 

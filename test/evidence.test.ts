@@ -48,11 +48,44 @@ test('pool identity, amount completeness and truncation defended',async()=>{
   page=0;assert.equal((await n.pools(USDC)).kind,'unknown');
 });
 test('seven-day trade check classifies from actual dates, not old mark',async()=>{
-  const expire=new Date(Date.now()-36*60*60*1000).toISOString();
-  const n=new Net({COINGECKO_API_KEY:'synthetic'},async(url:any)=>{assert.match(url,/trading_period=7d/);return Response.json({data:[{attributes:{block_timestamp:expire}}]});});
+  const expire=new Date(Date.now()-4*24*60*60*1000).toISOString();
+  const n=new Net({COINGECKO_API_KEY:'synthetic'},async(url:any)=>{assert.match(url,/trading_period=7d/);assert.match(url,/include_anomalous=true/);return Response.json({data:[{attributes:{block_timestamp:expire}}]});});
   assert.equal((await n.trades(SOL)).kind,'recent');
   const malformed=new Net({COINGECKO_API_KEY:'synthetic'},async()=>Response.json({data:[{attributes:{}}]}));
   assert.equal((await malformed.trades(SOL)).kind,'unknown');
+});
+test('one known trade in a pool vetoes clearance even when the token route is empty',async()=>{
+  const now=Date.now(), fourDaysAgo=new Date(now-4*86400000).toISOString();
+  const n=new Net({COINGECKO_API_KEY:'synthetic'},async(url)=>{
+    const u=new URL(String(url));
+    assert.equal(u.searchParams.get('trading_period'),'7d');
+    return Response.json(u.pathname.includes('/pools/')
+      ?{data:[{attributes:{block_timestamp:fourDaysAgo,is_anomalous:true}}],meta:{next_cursor:'more'}}
+      :{data:[],meta:{next_cursor:null}});
+  });
+  assert.equal((await n.trades(SOL,now,[TOKEN])).kind,'recent');
+});
+test('an empty trade page is not evidence unless every queried index ends its cursor',async()=>{
+  for(const meta of [undefined,{}, {next_cursor:'unread-page'}, {next_cursor:12}, {next_cursor:null}]){
+    const n=new Net({COINGECKO_API_KEY:'synthetic'},async url=>Response.json({
+      data:[],meta:String(url).includes('/pools/')?meta:{next_cursor:null}
+    }));
+    assert.equal((await n.trades(SOL,Date.now(),[TOKEN])).kind,meta?.next_cursor===null?'stale':'unknown');
+  }
+});
+test('page-one pools cannot clear material reserves on page two or a failed second page',async()=>{
+  const pool=(address:string,reserve:string)=>({attributes:{address,reserve_in_usd:reserve},relationships:{quote_token:{data:{id:'solana_'+SOL}}}});
+  for(const status of [200,429]){
+    const n=new Net({},async url=>{
+      const {searchParams}=new URL(String(url));
+      return searchParams.get('page')==='1'
+        ?Response.json({data:[pool(USDC,'0.5')]})
+        :Response.json({data:[pool(TOKEN,'101')]},{status});
+    });
+    const result=await n.pools(SOL);
+    assert.equal(result.kind,status===200?'live':'unknown');
+    assert.equal(result.sources.length,2);
+  }
 });
 test('FIFO handles partial exit and preserves unknown basis',()=>{
   const t=(signature:string,ts:number,delta:bigint,usd:bigint|null)=>({signature,ts,delta,usd,source:'fake'});
