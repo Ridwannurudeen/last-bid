@@ -2,22 +2,28 @@
 
 **A buyer for Solana tokens left behind.** Last Bid checks the exact account balance against Jupiter and CoinGecko before offering a nominal on-chain sale. A successful sale transfers the tokens into a public vault, closes the seller's empty token account and records a receipt. The app shows purchase price, account deposit returned, service fee and Solana network fee separately.
 
-**Status:** local MVP source and testable flows. The example and emulator use test data. The five-wallet gate, real approval screens, hosted integrations and public submission are not implied by any local test. No deduction or tax treatment is promised.
+**Status:** verified local build. Mainnet is disabled; the owner is reviewing the market gate separately. Fixture, local-validator, Devnet and Mainnet evidence must be labeled independently. No tax treatment is promised.
 
 ## Run without a wallet
 
 Use Node 24.10+ and npm. From the repository root:
 
 ```sh
-npm --prefix web ci
-npm --prefix web run dev
+npm run setup
+npm run dev:web
 ```
 
-Open [localhost:3000](http://localhost:3000). Expand **Rust Club** under **Example** to inspect the evidence, filter holdings, then switch to **Live scan** and enter any public address. Live scan is read-only and paginated. Without an Analyst credential, unverified fields stay unknown. A prospective sale is not labeled sold until a finalized Last Bid receipt matches its exact transaction and source account.
+Use `npm.cmd run setup` and `npm.cmd run dev:web` in Windows PowerShell if execution policy blocks the npm script shim. The preview binds to loopback and does not load a signer. Open [localhost:3000](http://localhost:3000). Expand **Rust Club** under **Example** to inspect the evidence, filter holdings, then switch to **Live scan** and enter any public address. Live scan is read-only and paginated. Without an Analyst credential, unverified fields stay unknown. A prospective sale is not labeled sold until a finalized Last Bid receipt matches its exact transaction and source account.
 
 - [Desktop exit desk](web/docs/screenshots/01-exit-desk.png)
 - [Mobile exit desk](web/docs/screenshots/02-exit-desk-mobile.png)
 - [Expanded evidence](web/docs/screenshots/03-market-evidence.png)
+
+## Developer paths
+
+- [Windows and WSL setup](docs/windows-local.md) for running checks on the same PC.
+- [Architecture and API boundaries](docs/architecture.md) for program, evidence, client, exports, vault and Action responsibilities.
+- [On-chain build and tests](onchain/README.md) for compiling the local-only program and exercising settlement. Node-only smoke tests do not represent a validator rehearsal.
 
 ## Judge paths
 
@@ -52,12 +58,12 @@ Jupiter requests quote the full balance to SOL, without a taker. A validated rou
 
 ```sh
 git config --local core.hooksPath .githooks
-python3 scripts/check-secrets.py
-npm run check && npm test
-npm --prefix web ci
-npm --prefix web test
-npm --prefix web run build
+python scripts/check-secrets.py
+npm run setup
+npm run test:ci
 ```
+
+For the program suite in Ubuntu WSL2, build the local-only ELF per the on-chain guide, then run `npm run setup`, `npm run setup:program` and `npm run test:program`. The CI matrix runs the same web/data/HTTP command on Windows and Ubuntu, with no external signer.
 
 Before making a repo public, run `gitleaks git --log-opts='--all' --redact=100 --no-banner .` against the exact repository and all refs to be shared. Configure the local hook after every fresh clone; the hook blocks known key patterns in staged files, but is not a substitute for checking Git history.
 

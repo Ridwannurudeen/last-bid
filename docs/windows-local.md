@@ -7,20 +7,16 @@ The Windows working copy is the source of truth. No Git remote is needed for dev
 ```powershell
 git config --local core.hooksPath .githooks
 python scripts/check-secrets.py
-npm.cmd run check
-npm.cmd test
-npm.cmd --prefix web ci --no-audit --no-fund
-npm.cmd --prefix web test
-npm.cmd --prefix web run build
-npm.cmd --prefix web run typecheck
-npm.cmd --prefix web run dev
+npm.cmd run setup
+npm.cmd run test:ci
+npm.cmd run dev:web
 ```
 
-Open `http://localhost:3000`. Use the labeled example without connecting a wallet. In a separate shell, `node scripts/verify-evidence-http.mjs` runs an isolated HTTP fixture and `node scripts/verify-actions-http.mjs` checks an unconfigured server.
+Open `http://localhost:3000`. Use the labeled example without connecting a wallet. `npm.cmd run test:http` starts its own production/fixture servers; run `npm.cmd run build:web` first if you have not run CI. It does not need your development server.
 
 ## Solana suite on the same PC (Ubuntu WSL2)
 
-Use the ordinary local Ubuntu distro for the Anchor/Solana toolchain. Work from the exact committed source in an isolated Linux test directory so Linux native modules do not replace Windows modules. Run `cargo test --manifest-path onchain/Cargo.toml --locked --lib`, then install both locked npm trees in that test directory and run `npm --prefix onchain test`. Use the verified local-only ELF for the emulator or compile one with a local-only fixture program ID. Do not copy a deployment key into the checkout.
+Use the ordinary local Ubuntu distro for the Anchor/Solana toolchain. Work from the exact committed source in an isolated Linux test directory so Linux native modules do not replace Windows modules. Run `cargo test --manifest-path onchain/Cargo.toml --locked --lib`, then run `npm run setup`, `npm run setup:program` and `npm run test:program` in that test directory. Use the verified local-only ELF for the emulator or compile one with a local-only fixture program ID. Do not copy a deployment key into the checkout.
 
 LiteSVM 1.6.3 does not ship the required Windows x64 binding. The npm registry returned 404 for the matching native package. The native Windows Rust invocation also stopped before tests because the Microsoft linker was unavailable. Ubuntu WSL2 on the same machine is the supported path for these checks.
 

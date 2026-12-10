@@ -1,1 +1,23 @@
-{"name":"last-bid","version":"0.1.0","private":true,"type":"module","engines":{"node":">=24.10.0"},"scripts":{"test":"node --test test/*.test.ts","probe":"node --env-file-if-exists=.env scripts/probe.ts","check":"node --check src/core.ts && node --check src/providers.ts && node --check src/history.ts && node --check src/approval.ts && node --check src/probe.ts && node --check src/gate-receipt.ts && node --check scripts/probe.ts && node --check scripts/verify-gate.ts","verify-gate":"node scripts/verify-gate.ts"}}
+{
+  "name": "last-bid",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.10.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "probe": "node --env-file-if-exists=.env scripts/probe.ts",
+    "check": "node --check src/core.ts && node --check src/providers.ts && node --check src/history.ts && node --check src/approval.ts && node --check src/probe.ts && node --check src/gate-receipt.ts && node --check scripts/probe.ts && node --check scripts/verify-gate.ts",
+    "verify-gate": "node scripts/verify-gate.ts",
+    "setup": "node scripts/project.mjs setup",
+    "setup:program": "node scripts/project.mjs setup-program",
+    "test:web": "node scripts/project.mjs test-web",
+    "test:program": "node scripts/project.mjs test-program",
+    "build:web": "node scripts/project.mjs build",
+    "test:http": "node scripts/project.mjs smoke",
+    "test:ci": "node scripts/project.mjs ci",
+    "dev:web": "node scripts/project.mjs serve"
+  }
+}
