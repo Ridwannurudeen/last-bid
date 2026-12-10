@@ -105,3 +105,46 @@ test('receipt CSV quotes formulas and never invents receipt rows',()=>{
   assert.equal(csvCell('=2+2'),"\"'=2+2\"");
   assert.equal(receiptCsv([]).split('\r\n').length,2);
 });
+
+test('Wallet Standard selection stays on the requested network and clears on account change',async()=>{
+  const {adaptRegistered,chainFor}=await import('../ui/wallet-standard.ts');
+  assert.equal(chainFor('mainnet-beta'),'solana:mainnet');
+  let active:any[]=[];
+  const selected={address:seller.toBase58(),publicKey:seller.toBytes(),chains:['solana:devnet'],features:['solana:signTransaction']};
+  let listener=(_change:unknown)=>{},released=0,sign=0;
+  const mocked={
+    name:'Phantom',chains:['solana:devnet'],
+    get accounts(){return active;},
+    features:{
+      'standard:connect':{connect:async()=>({accounts:active=[selected]})},
+      'standard:events':{on:(_event:unknown,f:typeof listener)=>{listener=f;return ()=>released++;}},
+      'solana:signTransaction':{supportedTransactionVersions:['legacy'],signTransaction:async(...items:any[])=>{
+        sign++;
+        assert.ok(items.every(i=>i.chain==='solana:devnet'&&i.account.address===selected.address&&i.transaction instanceof Uint8Array));
+        return items.map(i=>({signedTransaction:i.transaction}));
+      }},
+    }
+  };
+  assert.equal(adaptRegistered(mocked as any,'mainnet-beta'),undefined);
+  const adapter=adaptRegistered(mocked as any,'devnet')!;
+  assert.equal(adapter.publicKey,null);
+  await adapter.connect();
+  assert.equal(adapter.publicKey?.toString(),selected.address);
+  const {tx}=await verify(build());
+  const outputs=await adapter.signAllTransactions!([tx,tx]);
+  assert.equal(sign,1);
+  assert.equal(outputs[0].signatures[0].signature,null); // fake adapter did not sign
+  let cleared=0;const change=()=>cleared++;
+  adapter.on!('disconnect',change);adapter.on!('accountChanged',change);
+  active=[];listener({accounts:[]});
+  assert.equal(cleared,1);assert.equal(adapter.publicKey,null);
+  await assert.rejects(adapter.signTransaction(tx));assert.equal(sign,1);
+  adapter.off!('disconnect',change);adapter.off!('accountChanged',change);assert.equal(released,1);
+});
+
+test('31 December countdown uses UTC calendar days',async()=>{
+  const {daysUntilYearEnd}=await import('../ui/model.ts');
+  assert.equal(daysUntilYearEnd(new Date('2026-12-10T23:59:59Z')),21);
+  assert.equal(daysUntilYearEnd(new Date('2026-12-30T00:00:00Z')),1);
+  assert.equal(daysUntilYearEnd(new Date('2026-12-31T23:59:59Z')),0);
+});

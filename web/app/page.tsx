@@ -1,9 +1,11 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {Icon,MarketGraphic} from '../ui/icons';
-import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt} from '../ui/model';
+import {ReportPreview} from '../ui/report-preview';
+import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,daysUntilYearEnd} from '../ui/model';
 import type {Check,Cluster,Config,Draft,Offer,Receipt,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from '../ui/model';
 import type {Wallet} from '../ui/wallet';
+import type {WalletBrand} from '../ui/wallet-standard';
 type Mode='example'|'address'|'mainnet'|'devnet';
 type BrowserWallets=Window & {phantom?:{solana?:Wallet};solflare?:Wallet;backpack?:{solana?:Wallet}|Wallet};
 type Review={kind:'sale';rows:Row[];draft:Draft}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
@@ -11,6 +13,7 @@ type Pending={kind:'sale';signature:string;wallet:string;cluster:Cluster;lastVal
 const modeCluster=(mode:Mode):Cluster|null=>mode==='mainnet'?'mainnet-beta':mode==='devnet'?'devnet':null;
 
 const statusOrder:Status[]=['eligible','sellable','market_signal','no_purchase_record','blocked','unknown'];
+const groupFor=(s:Status)=>s==='eligible'?0:s==='sellable'?1:2;
 const colors=['peach','yellow','sage','gray','blue'];
 const fromErrors=(x:unknown)=>x instanceof Error?x.message:'The request could not be completed.';
 function apiMessage(result:unknown,fallback:string) {
@@ -18,7 +21,12 @@ function apiMessage(result:unknown,fallback:string) {
   return fallback;
 }
 function note(check:Check|undefined,fallback:string){return check?.reason||fallback;}
-function isAllowedLink(s:string){try{return ['pro-api.coingecko.com','api.geckoterminal.com','api.jup.ag'].includes(new URL(s).hostname)&&new URL(s).protocol==='https:';}catch{return false;}}
+function isAllowedLink(s:string){
+  try{const u=new URL(s);return ['https://pro-api.coingecko.com','https://api.geckoterminal.com','https://api.jup.ag'].includes(u.origin)&&!u.username&&!u.password&&!u.hash&&
+    [...u.searchParams.keys()].every(k=>!/key|secret|auth|token(?!_address)/i.test(k));}catch{return false;}
+}
+const providerName=(s:string)=>{const u=new URL(s);return u.hostname==='api.jup.ag'?'Jupiter':u.hostname==='api.geckoterminal.com'?'GeckoTerminal':'CoinGecko';};
+const sig=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 function checkedRows(scan:Scan,mode:string,wallet:string){
   if(!scan||scan.mode!==mode||scan.wallet!==wallet||!Array.isArray(scan.rows)||!Array.isArray(scan.notes)||
     scan.rows.some(row=>!row||typeof row.mint!=='string'||typeof row.address!=='string'||typeof row.amount!=='string'||!statusOrder.includes(row.status)||
@@ -26,17 +34,23 @@ function checkedRows(scan:Scan,mode:string,wallet:string){
   return scan.rows;
 }
 function sourceLinks(check:Check){return [...new Set([...(check.sources||[]), ...(check.url?[check.url]:[]),...(check.price?.url?[check.price.url]:[])])].filter(isAllowedLink);}
-function Evidence({row,mode}:{row:Row;mode:Mode}) {
+function Evidence({row,mode,history}:{row:Row;mode:Mode;history?:string[]}) {
   const values=[
     {name:'Jupiter quote',caption:row.quote.kind==='no_route'?'No route returned':row.quote.kind==='sellable'||row.quote.kind==='dust'?isUInt(row.quote.outLamports)?sols(row.quote.outLamports)+' quoted · '+money(row.quote.outMicros)+' estimated':money(row.quote.outMicros)+' estimated value':note(row.quote,'Quote not verified'),check:row.quote},
     {name:'Indexed pools',caption:row.pools.kind==='low'?'No indexed pool above the reserve threshold':row.pools.kind==='live'?'Pool above the reserve threshold':note(row.pools,'Pool coverage not verified'),check:row.pools},
     {name:'Recent trades',caption:row.trades.latest?'Latest observed: '+row.trades.latest.slice(0,16).replace('T',' ')+' UTC':row.trades.kind==='stale'?'No indexed trades in reviewed window':note(row.trades,'Trade coverage not verified'),check:row.trades},
     {name:'Purchase record',caption:row.purchase.kind==='purchased'?'Recorded purchase found':row.purchase.kind==='no_purchase'?'No matching record found':note(row.purchase,'Purchase not verified'),check:row.purchase},
   ];
+  const txProof=(row.purchase.signatures||[]).filter(s=>sig.test(s)).slice(0,3);
+  const indexedHistory=(history||[]).filter(isAllowedLink).filter(s=>new URL(s).pathname.endsWith('/trades')).slice(0,3);
+  const transfer=row.transfer.kind==='ok'?'Transfer check passed':note(row.transfer,'Transfer not verified');
   return <div className="evidence-grid">{values.map(({name,caption,check},idx)=><div className="evidence-cell" key={name}><span className="micro">0{idx+1} / {name}</span><strong>{caption}</strong>
     {idx===1&&check.observed?.slice(0,3).map((pool,i)=><span className="reserve-detail" key={pool.address}>Pool {i+1}: {money(pool.reserveMicros)} indexed reserves</span>)}
-    {sourceLinks(check).map((u,i)=><a href={u} key={u} target="_blank" rel="noreferrer">Source {i+1} <Icon name="external" size={12}/></a>)}</div>)}
-    <p className="evidence-note">Recorded acquisition cost: {money(row.costMicros)}.{row.costSource==='coingecko_trades'?' Source: CoinGecko wallet trades.':row.costSource==='rpc_derived'?' Source: verified Solana swap and historical pricing.':''} {mode==='example'?'Synthetic example. No live sources or transactions.':mode==='devnet'?'Allowlisted test fixture. Market and purchase checks are deliberately skipped on devnet.':row.status==='eligible'?'These checks cover the observed providers, not every possible market. A fresh check is required before any sale.':'An unverified or incomplete check cannot authorize a sale.'}</p>
+    {sourceLinks(check).map((u,i)=><a href={u} key={u} target="_blank" rel="noreferrer">{providerName(u)} source {i+1} <Icon name="external" size={12}/></a>)}
+    {idx===3&&txProof.map((t,i)=><a key={t} href={explorer('tx',t,'mainnet-beta')} target="_blank" rel="noreferrer">Purchase transaction {i+1} <Icon name="external" size={12}/></a>)}</div>)}
+    <p className="evidence-note"><strong>Transfer:</strong> {transfer}</p>
+    <p className="evidence-note">Recorded acquisition cost: {money(row.costMicros)}.{row.costSource?.includes('coingecko_trades')?' Source: CoinGecko wallet trades.':''}{row.costSource?.includes('rpc_derived')?' Source: verified Solana swap and historical pricing.':''}
+    {row.costSource?.includes('coingecko_trades')&&indexedHistory.map((u,i)=><span key={u}> <a href={u} target="_blank" rel="noreferrer">Wallet trade source {i+1}</a>.</span>)} {mode==='example'?'Synthetic example. No live sources or transactions.':mode==='devnet'?'Allowlisted test fixture. Market and purchase checks are deliberately skipped on devnet.':row.status==='eligible'?'These checks cover the observed providers, not every possible market. A fresh check is required before any sale.':'An unverified or incomplete check cannot authorize a sale.'}</p>
     {(mode==='address'||mode==='mainnet')&&row.evidenceHash&&/^[a-f0-9]{64}$/.test(row.evidenceHash)&&<p className="evidence-note"><a href={'/api/evidence/'+row.evidenceHash} target="_blank" rel="noreferrer">Read the captured evidence JSON <Icon name="external" size={13}/></a></p>}
   </div>;
 }
@@ -57,15 +71,16 @@ export default function Page(){
   const addressBox=useRef<HTMLInputElement|null>(null), desk=useRef<HTMLElement|null>(null), dialog=useRef<HTMLDialogElement|null>(null);
 
   useEffect(()=>{
-    const t=new Date();
-    const cutoff=Date.UTC(t.getUTCFullYear(),11,31), today=Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate());
-    setYearEnd(Math.max(0,(cutoff-today)/86400000));
+    const tick=()=>setYearEnd(daysUntilYearEnd(new Date()));
+    tick();
+    const timer=setInterval(tick,60_000);
     const params=new URLSearchParams(window.location.search);
     if(params.get('view')==='vault'){
       setMode(params.get('cluster')==='devnet'?'devnet':'mainnet');
       setConfigurationBusy(true);
       requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('vault')?.scrollIntoView()));
     }
+    return ()=>clearInterval(timer);
   },[]);
   function actionPath(row:Row,c:Cluster){
     return '/api/actions/sell?'+new URLSearchParams({cluster:c,mint:row.mint});
@@ -98,6 +113,7 @@ export default function Page(){
   function change(m:Mode,scroll=false){
     if(saleLock.current||m===mode){if(scroll)desk.current?.scrollIntoView();return;}
     generation.current++; activeScan.current?.abort();
+    if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');}
     setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
     if(scroll)requestAnimationFrame(()=>{desk.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(m==='address')addressBox.current?.focus({preventScroll:true});});
   }
@@ -122,15 +138,18 @@ export default function Page(){
     }catch(e){if(generation.current===t)setError(fromErrors(e));}
     finally{if(generation.current===t)setBusy(false);}
   }
-  async function connect(which:'Phantom'|'Solflare'|'Backpack'){
-    if(busy||saleLock.current)return;
+  async function connect(which:WalletBrand){
+    if(!cluster||!config?.enabled||busy||saleLock.current)return;
     setError('');
     const w=window as BrowserWallets;
     const bp=w.backpack;
-    const p=which==='Phantom'?w.phantom?.solana:which==='Solflare'?w.solflare:bp&&('connect' in bp?bp:bp.solana);
-    if(!p){setError(which+' was not detected. Use a wallet-enabled browser or preview an address without connecting.');return;}
+    const injected=which==='Phantom'?w.phantom?.solana:which==='Solflare'?w.solflare:bp&&('connect' in bp?bp:bp.solana);
     const t=++generation.current;setBusy(true);
     try{
+      const {standardWallet}=await import('../ui/wallet-standard');
+      const p=standardWallet(which,cluster)??injected;
+      if(generation.current!==t)return;
+      if(!p)throw Error(which+' was not detected. Use a wallet-enabled browser or preview an address without connecting.');
       const result=await p.connect();
       const next=result?.publicKey?.toString()||p.publicKey?.toString()||'';
       if(generation.current!==t)return;
@@ -306,7 +325,8 @@ export default function Page(){
   }
 
   const rows=mode==='example'?examples:(scan?.rows||[]);
-  const shown=rows.map((row,i)=>({row,i})).filter(({row})=>filter==='all'||row.status===filter);
+  const shown=rows.map((row,i)=>({row,i})).filter(({row})=>filter==='all'||row.status===filter).sort((a,b)=>groupFor(a.row.status)-groupFor(b.row.status));
+  const groupLabels=[mode==='devnet'?'Allowlisted test fixtures':'Matches the purchase and market checks','Still sellable','Not eligible or unverified'];
   const matches=rows.filter(x=>x.status==='eligible').length, sellable=rows.filter(x=>x.status==='sellable').length;
   const unresolved=rows.length-matches-sellable;
   const hasRows=mode==='example'||scan!==null;
@@ -338,7 +358,7 @@ export default function Page(){
           <h1>A last bid for<br className="hero-break"/> tokens left behind<span>.</span></h1>
           <p>Check whether your Solana tokens still have a market. When the evidence supports an exit, Last Bid can offer a nominal price and a verifiable receipt.</p>
           <div className="hero-actions"><button type="button" className="primary" onClick={()=>change('address',true)} disabled={busy||!!review}>Scan an address <Icon name="arrow" size={17}/></button><button type="button" className="text-button" onClick={()=>change('example',true)} disabled={busy||!!review}>Try example <Icon name="chevron" size={15}/></button></div>
-          {yearEnd!==null&&<p className="hero-calendar"><strong>{yearEnd} calendar days to year-end</strong> · not a filing deadline</p>}
+          {yearEnd!==null&&<p className="hero-calendar"><strong>{yearEnd} calendar {yearEnd===1?'day':'days'} to 31 December (UTC)</strong> · not a filing deadline</p>}
         </div><div className="graphic-wrap"><MarketGraphic/><p className="micro">ILLUSTRATION ONLY <span>01 — EXIT DESK</span></p></div>
       </div></section>
 
@@ -373,15 +393,17 @@ export default function Page(){
           <div className="table-card"><div className="table-head"><div><h3>Wallet holdings <span>{rows.length}</span></h3><p>{mode==='example'?'Example portfolio':scan?.wallet&&cut(scan.wallet)}</p></div><label className="filter-label">Filter <select value={filter} onChange={e=>setFilter(e.target.value as 'all'|Status)}><option value="all">All statuses</option>{statusOrder.map(s=><option key={s} value={s}>{statusLabel[s]}</option>)}</select></label></div>
             <div className="table-columns micro" aria-hidden="true"><span>Token</span><span>Holding</span><span>Recorded cost</span><span>Market status</span><span/></div>
             {shown.length===0&&<div className="empty"><Icon name="box"/><p>{rows.length?'No holdings match this filter.':'No positive-balance holdings were returned.'}</p></div>}
-            {shown.map(({row,i})=>{
+            {shown.map(({row,i},index)=>{
               const key=row.address||row.mint,expanded=open===key;
+              const group=groupFor(row.status), previous=shown[index-1], first=!previous||groupFor(previous.row.status)!==group;
               return <div className="holding" key={key}>
+                {first&&<h4 className="holding-group">{groupLabels[group]}</h4>}
                 <button className="holding-row" aria-expanded={expanded} type="button" onClick={()=>setOpen(expanded?null:key)}>
                   <span className="token-name"><i className={'token-icon '+colors[i%colors.length]}>{row.symbol?.slice(0,1)||row.mint.slice(0,2)}</i><span><strong>{row.label||cut(row.mint)}</strong><small>{row.symbol||cut(row.address)}</small></span></span>
                   <span className="quantity">{units(row.amount,row.decimals)}</span><span className="quantity cost">{money(row.costMicros)}</span>
                   <span className={'pill '+row.status}><i/> {mode==='devnet'&&row.status==='eligible'?'Test fixture':statusLabel[row.status]}</span><span className={expanded?'rotate toggle':'toggle'}><Icon name="chevron" size={15}/></span>
                 </button>
-                {expanded&&<div><Evidence row={row} mode={mode}/>{mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}{cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">
+                {expanded&&<div><Evidence row={row} mode={mode} history={scan?.history?.sources}/>{mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}{cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">
                   <button type="button" disabled={busy||!wallet||!!review||!!pending} className="primary" onClick={()=>void prepare([row])}>Review this sale <Icon name="arrow" size={17}/></button>
                   <label className="select-row"><input aria-label={'Select holding '+cut(row.mint)} type="checkbox" checked={picks.includes(row.address)} disabled={busy||!wallet||!!review||!!pending||(!picks.includes(row.address)&&picks.length>=maxAssets)} onChange={()=>select(row)}/> Select for batch</label>
                   <button type="button" className="text-button on-light" onClick={()=>void copyAction(row,cluster)}>Copy Action link</button>
@@ -390,6 +412,7 @@ export default function Page(){
               </div>;
             })}
             {copiedAction&&<p role="status" className="transaction-note">{copiedAction}</p>}
+            {cluster&&config?.enabled&&selected.length>0&&<div className="transaction-note"><strong>Burning destroys the token. Selling it creates a sale record.</strong> <a href="#tax-note">Not tax advice</a></div>}
             {cluster&&config?.enabled&&selected.length>0&&<div className="batch-strip"><span><strong>{selected.length} selected</strong> of {maxAssets} allowed per review</span><div><button className="secondary" type="button" disabled={busy||!!review} onClick={()=>setPicks([])}>Clear</button><button type="button" className="primary" disabled={busy||!!review||!!pending} onClick={()=>void prepare(selected)}>Review {selected.length} {selected.length===1?'sale':'sales'} <Icon name="arrow" size={17}/></button></div></div>}
             {scan?.nextCursor&&<div className="pagination-strip"><span>{rows.length}{Number.isSafeInteger(scan.tokenAccounts)?' of '+scan.tokenAccounts:''} accounts loaded</span><button type="button" className="secondary" disabled={busy||!!review} onClick={()=>void fetchScan(scan.wallet,scan.mode==='devnet',scan.nextCursor!)}>{busy?'Loading…':'Load more holdings'}</button></div>}
             {scan?.notes?.length?<div className="scan-notes">{scan.notes.map((n,i)=><p key={i}>{n}</p>)}</div>:null}
@@ -404,8 +427,8 @@ export default function Page(){
         </section>}
         {receipt.length>0&&<section className="receipt table-card" aria-labelledby="receipt-title"><div className="table-head"><div><h3 id="receipt-title">Finalized receipts</h3><p>Only matching on-chain sale events appear here. Devnet receipts are tests.</p></div><div className="receipt-actions"><button className="secondary" type="button" onClick={exportReceipts}><Icon name="file" size={17}/> Raw CSV</button><button className="secondary" type="button" onClick={()=>window.print()}>Print view</button></div></div>
           {[...groups.values()].filter(group=>group.length>1).map(group=><article key={group[0].cluster+'/'+group[0].wallet}><strong>Latest {group.length} · {clusterName(group[0].cluster)} · {cut(group[0].wallet)}</strong><div className="report-actions"><a className="secondary" download href={batchReportHref(group,'csv')}>Combined disposal CSV</a><a className="secondary" download href={batchReportHref(group,'pdf')}>Combined PDF</a></div></article>)}
-          {receipt.map(r=><article key={r.signature}><p><strong>{cut(r.mint)}</strong> · {clusterName(r.cluster)} · {units(r.amount,r.decimals)} units · {r.finalizedAt}</p><p>Sale price {sols(r.summary.priceLamports)} · rent returned {sols(r.summary.rentRefundLamports)} · program charge {sols(r.summary.feeLamports)} · network fee {sols(r.summary.networkFeeLamports)}</p><p className="hash">Evidence hash: <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">{r.evidenceHash}</a></p><a href={explorer('tx',r.signature,r.cluster)} target="_blank" rel="noreferrer">View on Solana Explorer <Icon name="external" size={14}/></a>
-            <div className="report-actions"><a className="secondary" href={reportHref(r,'csv')} download>Disposal record CSV</a><a className="secondary" href={reportHref(r,'pdf')} download>Disposal PDF</a><a className="secondary" href={reportHref(r,'json')} target="_blank" rel="noreferrer">Evidence package</a></div>
+          {receipt.map(r=><article key={r.signature}><p><span className="pill eligible"><i/> Sold</span> <strong>{cut(r.mint)}</strong> · {clusterName(r.cluster)} · {units(r.amount,r.decimals)} units · {r.finalizedAt}</p><p>Sale price {sols(r.summary.priceLamports)} · rent returned {sols(r.summary.rentRefundLamports)} · program charge {sols(r.summary.feeLamports)} · network fee {sols(r.summary.networkFeeLamports)}</p><p className="hash">Evidence hash: <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">{r.evidenceHash}</a></p><a href={explorer('tx',r.signature,r.cluster)} target="_blank" rel="noreferrer">View on Solana Explorer <Icon name="external" size={14}/></a>
+            <div className="report-actions"><a className="secondary" href={reportHref(r,'csv')} download>Disposal record CSV</a><a className="secondary" href={reportHref(r,'pdf')} download>Disposal PDF</a><a className="secondary" href={reportHref(r,'json')} target="_blank" rel="noreferrer">Evidence package</a></div><ReportPreview signature={r.signature} cluster={r.cluster} currency={reportCurrency}/>
           </article>)}
         </section>}
         <section id="report" className="report table-card" aria-labelledby="report-title">
@@ -417,16 +440,16 @@ export default function Page(){
             <button className="primary" type="submit" disabled={reportBusy}><Icon name="search" size={17}/>{reportBusy?'Checking…':'Find sale'}</button>
           </form>
           {reportError&&<p className="lookup-alert" role="alert">{reportError}</p>}
-          {foundReport&&<div className="report-found" role="status"><span>Finalized on {clusterName(foundReport.cluster)}.</span><div className="report-actions"><a className="secondary" href={reportHref(foundReport,'csv')} download>Disposal record CSV</a><a className="secondary" href={reportHref(foundReport,'pdf')} download>Disposal PDF</a><a className="secondary" href={reportHref(foundReport,'json')} target="_blank" rel="noreferrer">Evidence package</a></div></div>}
+          {foundReport&&<><div className="report-found" role="status"><span>Finalized on {clusterName(foundReport.cluster)}.</span><div className="report-actions"><a className="secondary" href={reportHref(foundReport,'csv')} download>Disposal record CSV</a><a className="secondary" href={reportHref(foundReport,'pdf')} download>Disposal PDF</a><a className="secondary" href={reportHref(foundReport,'json')} target="_blank" rel="noreferrer">Evidence package</a></div></div><div className="lookup-preview"><ReportPreview signature={foundReport.signature} cluster={foundReport.cluster} currency={reportCurrency}/></div></>}
         </section>
       </section>
 
       <section id="method" className="method"><div className="shell method-inner"><div><p className="micro section-index">02 / METHOD</p><h2>Show your work.</h2><p>Three independent records, one clear decision.</p></div><div className="steps"><div><span className="micro">01 / ROUTE</span><h3>Can you already sell?</h3><p>Jupiter checks the exact token and amount. A usable route stays out of Last Bid.</p></div><div><span className="micro">02 / MARKET</span><h3>Is there recent activity?</h3><p>CoinGecko provides indexed pool reserves and trades. Missing evidence is shown as unknown.</p></div><div><span className="micro">03 / RECEIPT</span><h3>What changed hands?</h3><p>A finalized Solana transaction documents the transfer and payout. Token-account rent and fees stay separate.</p></div></div></div></section>
     </main>
-    <footer className="shell footer"><a className="brand" href="#"><img src="/brand.svg" alt="" width="27" height="27"/> Last Bid</a><p>Documentation only. Tax treatment depends on your jurisdiction and circumstances.</p><span className="micro">BUILT FOR LONG TAIL</span></footer>
+    <footer className="shell footer"><a className="brand" href="#"><img src="/brand.svg" alt="" width="27" height="27"/> Last Bid</a><p id="tax-note">Documentation only, not tax advice. Tax treatment depends on your jurisdiction and circumstances.</p><span className="micro">BUILT FOR LONG TAIL</span></footer>
     <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!saleLock.current)setReview(null);}}>
       {review&&<div className="dialog-content"><div className="dialog-top"><p className="micro">{reviewCluster} / TRANSACTION REVIEW</p><button className="icon-btn" type="button" aria-label="Close review" disabled={busy} onClick={()=>setReview(null)}><Icon name="close"/></button></div>
-        {review.draft.cluster==='mainnet-beta'&&<p className="mainnet-warning"><strong>Real funds.</strong> A finalized transaction cannot be undone.</p>}
+        {review.draft.cluster==='mainnet-beta'&&<p className="mainnet-warning"><strong>Real funds.</strong> A finalized transaction cannot be undone. The network can charge its fee even if the transfer fails.</p>}
         {review.kind==='sale'?<><h2>{review.rows.length===1?'Review this sale':'Review '+review.rows.length+' sales'}</h2><p>Each sale transfers the full balance of the selected token account to Last Bid and closes the emptied account. It does not burn your tokens.</p>
           {review.draft.transactions.map((offer,i)=><div className="review-packet" key={offer.source}><p><strong>{i+1}. {units(offer.amount,review.rows[i].decimals)} units · {cut(offer.mint)}</strong><br/><code>Account {cut(offer.source)}</code> · <a href={'/api/evidence/'+offer.evidenceHash} target="_blank" rel="noreferrer">Review evidence</a></p>
           <dl><div><dt>Sale price</dt><dd>{sols(offer.summary.priceLamports)}</dd></div><div><dt>Rent returned to you</dt><dd>{sols(offer.summary.rentRefundLamports)}</dd></div><div><dt>Maximum program charge</dt><dd>{sols(offer.summary.feeLamports)}</dd></div><div><dt>Network fee</dt><dd>{sols(offer.summary.networkFeeLamports)}</dd></div><div className="net"><dt>Estimated minimum net</dt><dd>{sols(net(offer.summary))}</dd></div></dl></div>)}

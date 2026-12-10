@@ -13,7 +13,10 @@ const assert=require('node:assert/strict');
     desktop.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))apis.push(r.url())});
     desktop.on('pageerror',e=>errors.push(String(e)));
     const base=process.env.LAST_BID_TEST_URL||'http://127.0.0.1:3000';
-    await desktop.goto(base,{waitUntil:'networkidle'});if(output)await desktop.screenshot({path:join(output,'desktop.png'),fullPage:true});
+    await desktop.goto(base,{waitUntil:'networkidle'});
+    await desktop.getByText(/calendar days? to 31 December/).waitFor();
+    assert.equal(await desktop.getByRole('heading',{name:'Matches the purchase and market checks'}).count(),1);
+    if(output)await desktop.screenshot({path:join(output,'desktop.png'),fullPage:true});
     await desktop.getByRole('button',{name:/Rust Club/}).click();
     assert.equal(await desktop.getByText('No route returned',{exact:true}).isVisible(),true);
     if(output)await desktop.locator('.table-card').first().screenshot({path:join(output,'evidence.png')});
@@ -54,6 +57,16 @@ const assert=require('node:assert/strict');
     const download=desktop.getByRole('link',{name:'Disposal PDF'});
     await download.waitFor();
     assert.equal(new URL(await download.getAttribute('href'),base).searchParams.get('format'),'pdf');
+    await desktop.route('**/api/report?*',async route=>{
+      const q=new URL(route.request().url()).searchParams;
+      assert.equal(q.get('cluster'),'mainnet-beta');assert.equal(q.get('format'),'json');assert.equal(q.get('signature'),signature);
+      const cluster='mainnet-beta',currency='usd',evidenceHash='a'.repeat(64);
+      await route.fulfill({json:{schema:'last-bid-export/1',cluster,currency,records:[{signature,cluster,receipt:{signature,cluster,mint:wallet,evidenceHash},evidenceStatus:'hash and scope verified',
+        rows:[{amount:'50',acquisitionDate:'2025-01-01',saleDate:'2026-12-10',holdingPeriod:'long estimate',costMicros:'9000000',grossProceedsMicros:'5000000',gainLossBeforeFeesMicros:'-4000000'}]}]}});
+    });
+    await desktop.getByRole('button',{name:'Show lot details'}).click();
+    await desktop.getByRole('cell',{name:'−$4.00'}).waitFor();
+    await desktop.getByRole('button',{name:'Hide lot details'}).click();
     assert.deepEqual(errors,[]);
     const configured=await browser.newPage({viewport:{width:1440,height:950}});
     const holdings=['So11111111111111111111111111111111111111112','EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'];
@@ -90,12 +103,34 @@ const assert=require('node:assert/strict');
     await configured.getByRole('alert').getByText(/Test: stale batch/).waitFor();
     assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
     await configured.close();
+    const standard=await browser.newPage({viewport:{width:1440,height:950}});
+    await standard.addInitScript(wallet=>{
+      const chain='solana:devnet';
+      const account={address:wallet,publicKey:new Uint8Array(32),chains:[chain],features:['solana:signTransaction']};
+      let active=[];
+      window.standardRequests=0;window.signRequests=0;
+      const provider={name:'Backpack',version:'1.0.0',icon:'data:image/svg+xml;base64,',chains:[chain],get accounts(){return active;},
+        features:{
+          'standard:connect':{connect:async()=>{window.standardRequests++;return {accounts:active=[account]};}},
+          'standard:events':{on:()=>()=>{}},
+          'solana:signTransaction':{supportedTransactionVersions:['legacy'],signTransaction:async()=>{window.signRequests++;throw Error('test must not sign');}}
+        }};
+      window.addEventListener('wallet-standard:app-ready',event=>event.detail.register(provider));
+    },wallet);
+    await standard.route('**/api/sell-tx',route=>route.fulfill({json:{clusters:{devnet:{enabled:true},'mainnet-beta':{enabled:false}},maxAssets:4}}));
+    await standard.route('**/api/devnet?*',route=>route.fulfill({json:{wallet,mode:'devnet',rows:[],notes:['Mocked devnet wallet fixture.']}}));
+    await standard.goto(base,{waitUntil:'networkidle'});
+    await standard.getByRole('button',{name:'Devnet',exact:true}).click();
+    await standard.getByRole('button',{name:'Backpack',exact:true}).click();
+    await standard.getByText('Mocked devnet wallet fixture.').waitFor();
+    assert.deepEqual(await standard.evaluate(()=>[window.standardRequests,window.signRequests]),[1,0]);
+    await standard.close();
     const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
     await mobile.goto(base,{waitUntil:'networkidle'});
     if(output)await mobile.screenshot({path:join(output,'mobile.png'),fullPage:true});
     assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),true);
     await mobile.getByRole('button',{name:/Rust Club/}).click();
     assert.equal(await mobile.getByText('No route returned',{exact:true}).isVisible(),true);
-    console.log(JSON.stringify({desktop:'Passed',mobile:'Passed at 390px (including horizontal overflow check)',api:'Read-only address, paginated mainnet selection and rejected batch (mocked); real unconfigured vault; receipt link wiring; no signing or broadcast',consoleErrors:errors}));
+    console.log(JSON.stringify({desktop:'Passed',mobile:'Passed at 390px (including horizontal overflow check)',api:'Read-only address, paginated mainnet selection and rejected batch (mocked); real unconfigured vault; receipt/lot preview, Wallet Standard discovery; no signing or broadcast',consoleErrors:errors}));
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

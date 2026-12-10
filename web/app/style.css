@@ -177,3 +177,14 @@ dialog{max-height:calc(100dvh - 32px)}
 .hero-copy .hero-calendar{font-size:.78rem; margin-top:1rem; opacity:.8; letter-spacing:.01em}
 #vault{scroll-margin-top:5rem}
 .transaction-note{padding:.45rem 1rem;font-size:.8rem}
+.report-preview{border-top:1px solid var(--rim);margin-top:11px;padding-top:10px;font-size:.75rem}
+.report-preview .secondary{min-height:33px;padding-inline:9px}
+.lookup-preview{padding:0 15px 14px}
+.report-overflow{overflow:auto;max-width:100%;border:1px solid var(--rim);border-radius:5px}
+.lot-table{border-collapse:collapse;min-width:100%;font:500 .69rem/1.35 ui-monospace,Menlo,Consolas,monospace;text-align:left}
+.lot-table th,.lot-table td{white-space:nowrap;padding:7px 10px}
+.lot-table th{background:#f2f2e9;border-bottom:1px solid var(--rim)}
+.lot-table tr+tr td{border-top:1px solid var(--rim)}
+@media print{.report-preview button{display:none!important}.report-overflow{overflow:visible}}
+.holding-group{margin:0;padding:7px 15px 3px;color:#686e62;font:650 .65rem/1.35 ui-monospace,Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:.065em}
+@media(max-width:470px){.holding-group{padding-inline:8px;font-size:.57rem}}
