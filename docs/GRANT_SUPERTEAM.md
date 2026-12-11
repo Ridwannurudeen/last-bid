@@ -1,4 +1,4 @@
-# Superteam grant draft · Open no-market evidence for Solana
+# Superteam grant draft · Check the last bid before you burn it
 
 We are requesting **up to $10,000** to ship three reusable public goods for Solana wallets, token cleaners and reporting tools. An executable quote, the last indexed trade, a pool reserve and an account's transfer restrictions answer different questions. Today an integrator has to assemble these checks and explain their failure states. We want teams to start with a reproducible method, a verifier and a small read-only API.
 

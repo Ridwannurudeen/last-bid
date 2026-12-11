@@ -1,0 +1,3755 @@
+{
+  "schema": "last-bid-execution-check/1",
+  "source": "census/historical-gate-2026-12-10.json",
+  "method": "Jupiter swap/v2/order with the holder as taker, then mainnet simulateTransaction (sigVerify:false, replaced blockhash). Read-only: nothing signed or sent.",
+  "rpcOrigin": "https://api.mainnet-beta.solana.com",
+  "checkedAt": "2026-12-11T19:25:19.346Z",
+  "summary": {
+    "sub_cent_route": {
+      "checked": 31,
+      "executes": 30,
+      "simulation_failed": 0,
+      "payer_unfunded": 0,
+      "no_route_now": 0,
+      "balance_changed": 0,
+      "unknown": 1,
+      "netNegative": 14
+    },
+    "sellable": {
+      "checked": 203,
+      "executes": 192,
+      "simulation_failed": 1,
+      "payer_unfunded": 0,
+      "no_route_now": 0,
+      "balance_changed": 9,
+      "unknown": 1,
+      "netNegative": 0
+    }
+  },
+  "rows": [
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "125REEVYSS5PJUXUPuVoHMPsyHSXpf5Ybi1PKom95maZ",
+      "mint": "EcSgxsBGoqZNxHgKhon3jSmqjYW57fSgLFrrF8SgTVGR",
+      "amount": "1000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "7",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3",
+        "netLamports": "-5091"
+      },
+      "rowHash": "212744987ae34233e1dc42c6af0129e8f5cc398d2734680d09d0923abb5de556",
+      "checkedAt": "2026-12-11T19:17:15.464Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "13dFFJmGeMnxoeRmuQA5T8prFXfKDAypybVEGVCuB6cM",
+      "mint": "Fo2zTpwJxQaZcoggM4yVqcgnqDZtQ1x31aPivDjMftH8",
+      "amount": "43136536652872",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1334738149",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1334738149",
+        "netLamports": "1334732859"
+      },
+      "rowHash": "cf62ac50ba12288a6610b80254aa823f2e46e77947d1df6591a7fa4a7a8ca4c8",
+      "checkedAt": "2026-12-11T19:17:17.550Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "13pPaK1rvqYh4mwSn8VULeU5zxYFYz5FURG6pztqYYP4",
+      "mint": "CicoFLHq5c3n6w61e68WfnooFWUzTLisp3a2HdiWpump",
+      "amount": "9237266217470",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "520007015",
+      "result": {
+        "kind": "executes",
+        "outLamports": "518144391",
+        "netLamports": "518139106"
+      },
+      "rowHash": "854b45d09f428a1ab722f4fc51bde168ef61656e21084bc3e24171b133640f0d",
+      "checkedAt": "2026-12-11T19:17:19.388Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "26GZi7zyRfBZYFkeCWWVdJVCpTriWmXzxpgkqE91tfa7",
+      "mint": "9uKkHPLFovRg9ecrxwjheK38KejKsLbtKTytwvd9pump",
+      "amount": "22421098776670",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "511255869",
+      "result": {
+        "kind": "executes",
+        "outLamports": "511255869",
+        "netLamports": "511249197"
+      },
+      "rowHash": "9a36e5528083b3158a767ee94b91b5b4ee41073ca6c2d96041e1fa0bdd993d63",
+      "checkedAt": "2026-12-11T19:17:21.431Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "2UNGFV4XPskWp9ZavczJge22V3X3BQoEyUNZcacKV2NW",
+      "mint": "HkRQ6Qcadi5yuoNpZdA1Q7yVF3r7LdEmAw1aKkSxpump",
+      "amount": "11839933785079",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "58496767826",
+      "result": {
+        "kind": "executes",
+        "outLamports": "58088351392",
+        "netLamports": "58088244753"
+      },
+      "rowHash": "686dece5372a23b10f1fcfb9b8b07e64c054ceaa5e277a25fba80aaf8b242402",
+      "checkedAt": "2026-12-11T19:17:23.516Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "2kbpSQ4KBFonrFfmB56Ca6EjAR6bPhpYbDwJ3T565A2U",
+      "mint": "4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump",
+      "amount": "69000000",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3990210",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3902517",
+        "netLamports": "3894748"
+      },
+      "rowHash": "56927d3719e829ee6b6cd8c592512b887e3a5c66b680761c9d774c378c336f56",
+      "checkedAt": "2026-12-11T19:17:25.238Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "35YTberJJcVp96AnXXzHvx3ZbUSmVPNsJXHRNe9FaBVz",
+      "mint": "37GYSCTiStefgW4sRu4E9ykkqHoSXwbf4e4Qno9Dbonk",
+      "amount": "12522379834418",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "326276712",
+      "result": {
+        "kind": "executes",
+        "outLamports": "326276712",
+        "netLamports": "326271649"
+      },
+      "rowHash": "0f36aa7e52bbf40af48bafb1dff85691ea58f32ec24e72578b8213c14dcfcfda",
+      "checkedAt": "2026-12-11T19:17:27.241Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "3AfY1iDQbgrGdNDXQBxQUTdpLJf5oLZt7ExmHia127kQ",
+      "mint": "bykrhkExmjWco2mFxKGX3XPmPVaZB9JJp9MkRe8pump",
+      "amount": "7274432295940",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "3748624103",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3621260006",
+        "netLamports": "3621253921"
+      },
+      "rowHash": "c4ed10d2e5095e7c456ecf090cd9e9b134c05043d290295070f84810b1f33217",
+      "checkedAt": "2026-12-11T19:17:29.061Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "3PKLgx61f5Nt1amfKJQkZG6GphHHd3MvRJGWBQJ3EW6a",
+      "mint": "5pSEZw1iytqYznD7crsGyKNek7q5JkjBqj2KmfqxUVZd",
+      "amount": "18252630959030",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "472270918",
+      "result": {
+        "kind": "executes",
+        "outLamports": "458321084",
+        "netLamports": "458315799"
+      },
+      "rowHash": "049f2940f3995f6f090543e4a70ad76a257b3f8be3d4d1cee39509e0f74d21bb",
+      "checkedAt": "2026-12-11T19:17:31.741Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "3cptEZkw7NVkszUaaBSrwJ7XUm5ZDAdT2Xvvt7zeUyXY",
+      "mint": "EpwpXo11oTn47eJXtiAs8viNod9Duh7fvvYJSN95pump",
+      "amount": "32443333987279",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2949228640",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2879713316",
+        "netLamports": "2879707834"
+      },
+      "rowHash": "1aebeec889547400b324ee2b4521e62195bf3b7398ede747d8aad605c3e71ac8",
+      "checkedAt": "2026-12-11T19:17:33.986Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "4AmwD7ZED5iJxNeHrKeUDdWu8gSrwV8FMQ9qBPZQ82mo",
+      "mint": "GFSeaid3PrKr3agHd9dQt3qFEG4Rxosr7U8aLSsEpump",
+      "amount": "20653326628968",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "874995968",
+      "result": {
+        "kind": "executes",
+        "outLamports": "852594306",
+        "netLamports": "852589090"
+      },
+      "rowHash": "c8ae6c94bce6b8f236263026610b90c385480aa6bdcd3972f6859f2f53327099",
+      "checkedAt": "2026-12-11T19:17:36.372Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "4SzWm2j5aK9MFJwmdQgYSaui1hJSpAtiZnxWFJ6FQcJF",
+      "mint": "3Crz6dCUQYH1dbpxnKeHEpfXP4bpAyQUL1dbtozbpump",
+      "amount": "1033477431281",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "44656321",
+      "result": {
+        "kind": "executes",
+        "outLamports": "44656321",
+        "netLamports": "44649743"
+      },
+      "rowHash": "d218dc89ddbb70a8fa8035dbfd3e3ddf5c9cdacacb7837848702282a9fae6932",
+      "checkedAt": "2026-12-11T19:17:38.693Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "4VekTRVHnVC8NgNxcWsSDc3AxqeCUzxxGgVcRxmxws53",
+      "mint": "EHpANsnd8YnSLdz8Yuy6Mc1jGpBwiCn3P8YBsWeZpump",
+      "amount": "13323246307976",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "343112093",
+      "result": {
+        "kind": "executes",
+        "outLamports": "342072883",
+        "netLamports": "342061763"
+      },
+      "rowHash": "af9f9a6912035a69bd7c896c2c86f43988051d8eacfe76f974176d92bccbe2e9",
+      "checkedAt": "2026-12-11T19:17:41.998Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "5FsfzE6qMa7tYkTr2VYYYiVhX9TyhXvGQDsDZ7j4om6U",
+      "mint": "2iqanyr6VqKtg1R5KxvzcECjKmFUm9wPQswNjZoRpump",
+      "amount": "8783029680962",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "189856798",
+      "result": {
+        "kind": "executes",
+        "outLamports": "189856798",
+        "netLamports": "189850683"
+      },
+      "rowHash": "8a93ca5b1e05e66880f7e53b0c09d294c0813f4864c369afc4028bfffc30ce9a",
+      "checkedAt": "2026-12-11T19:17:44.017Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "5PPhFmtDfPWBi37NtQzS2rgMWNRLnrAnWLrLvKLX41aA",
+      "mint": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh",
+      "amount": "1583256",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "12663193714",
+      "result": {
+        "kind": "executes",
+        "outLamports": "13127621069",
+        "netLamports": "13127610942"
+      },
+      "rowHash": "8f1a0c9589d2836bbf13295df0c4293ceb3e3e9f98eba3ca8a04586d06c28db7",
+      "checkedAt": "2026-12-11T19:17:46.358Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "5hKgc3mEEPsGKS5jChoE4h2xGDhxm8bGqc63m92B5Uj4",
+      "mint": "EHEfc2wJbAiL3ALSxWtgKfoGaboDDAjyrMNL4RrzkXuw",
+      "amount": "17563139896740",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1478551944",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1645320135",
+        "netLamports": "1645017117"
+      },
+      "rowHash": "61ffd8672600aad6e61e7cae47199a77749937571c31f17a572d671cc42e2e5c",
+      "checkedAt": "2026-12-11T19:17:48.400Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "62s6sa9P9YsB5FRr2ydXK617XnBNjKbboLW6XbMv22vj",
+      "mint": "3vSD9xyKCfRBpP3uDEUJaPyWGNWZDFkv4C4qHbjLpump",
+      "amount": "46678264734477",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "4045362641",
+      "result": {
+        "kind": "executes",
+        "outLamports": "4553072136",
+        "netLamports": "4553065189"
+      },
+      "rowHash": "cdbfff42f97753316d88d81bf7099e62dfa53ab1d22a0233a328701ec76b37c8",
+      "checkedAt": "2026-12-11T19:17:50.459Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "6P655tjjwwoZfEUF5nm3ZCzqiEAD6nYiYq8XxPW6ykfT",
+      "mint": "JB1diNdtXQgY6qPVUdim22nJrXe7LBAYPFKDYVKwpump",
+      "amount": "5967326127105",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "399177843",
+      "result": {
+        "kind": "executes",
+        "outLamports": "399157553",
+        "netLamports": "399150402"
+      },
+      "rowHash": "971f9e1798edf6897befe78f6adab579861d6dc6769421617daa3e8b3ef2629a",
+      "checkedAt": "2026-12-11T19:17:52.269Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "6e5bUYFxikVxVW3Mj5qqNmXHPwHwRTXc27UWQ2YmFG1R",
+      "mint": "Gyk9Z93Ri2JUjqES9HTpc7pxCJTLD7vhBhEjBhyApump",
+      "amount": "4490977177856",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "887388730",
+      "result": {
+        "kind": "executes",
+        "outLamports": "954826544",
+        "netLamports": "954818662"
+      },
+      "rowHash": "d1e89464a6d3d92f789e52bb932e11632005f3284685797cca70ad659eb1590f",
+      "checkedAt": "2026-12-11T19:17:54.087Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "6uh9AaLVjoXTS1sCpnnct5x4jusM7KeYwBHxomvzV6fP",
+      "mint": "2AX8GEVb2P6hVBVPVjjb1eSsRdgWVsnopArAt94tpump",
+      "amount": "13422638051296",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "654040118",
+      "result": {
+        "kind": "executes",
+        "outLamports": "692285328",
+        "netLamports": "691582363"
+      },
+      "rowHash": "cbfc52e42835413dea03caadcecd6b7bff402afa75aa2d477d70aef1ed655bb3",
+      "checkedAt": "2026-12-11T19:17:56.239Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "74Uap9diyVpKEMEBC3AFNxsFrB9cnTCzyKSTe4WBpE4e",
+      "mint": "6FWKoFmHtsds8TC9dQtNK4TJaD2fpPcay44tqiuR8Rz",
+      "amount": "6549088366703",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "299509499",
+      "result": {
+        "kind": "executes",
+        "outLamports": "299451653",
+        "netLamports": "299446391"
+      },
+      "rowHash": "164ec05ee28afaa6839898d252c1e6eea8ebe4640bfb09ea7e5fdb2c57b4ab3d",
+      "checkedAt": "2026-12-11T19:17:58.220Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "7BANv95nN9vaW1JkSFa94XyJ8EoYPnK1hjYnRqpwoaSq",
+      "mint": "4nCmpwne7hCoWTSpAd54uENmCgHJrHTyn4DMPCEMpump",
+      "amount": "5235887526041",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1523335524",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1555654112",
+        "netLamports": "1555643447"
+      },
+      "rowHash": "fab83f092565a18c1862577285fcad4b232053e60bcc6fe3490c8eaa30c655cc",
+      "checkedAt": "2026-12-11T19:18:00.014Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "7J1QpgoH3zUCyqrgKjNzKNUHg1Rs1faxicM1UwCxwsyg",
+      "mint": "ErXqkcfwo2VedoaEh6fb1EBVnxvFFqyPuSTsfQ2Zpump",
+      "amount": "28174832540501",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "845588147",
+      "result": {
+        "kind": "executes",
+        "outLamports": "845588147",
+        "netLamports": "845563261"
+      },
+      "rowHash": "8c37b4734b1056aa7d9c17b628060716a7ced6d509f47077d9846302c8d37799",
+      "checkedAt": "2026-12-11T19:18:02.335Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "7zufx5LcgbQDxfRTk4PkrJWKDTK4HMdwjQTy7FesQXRu",
+      "mint": "GLorPhfYWUQ6h8V63LEuhgaiRpyv4qKnDmhEnprLPwV4",
+      "amount": "7261271847000",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "186929012",
+      "result": {
+        "kind": "executes",
+        "outLamports": "186928441",
+        "netLamports": "186922909"
+      },
+      "rowHash": "bcbf667d4dcf0c490fd5a5aa23b6b341f563e839299b2ab639a9894235ee7970",
+      "checkedAt": "2026-12-11T19:18:04.189Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "86Dy2dT2MB7KiU4YNK2AYnxxUxpf1p37pZqiJV6KGEnK",
+      "mint": "4sWNB8zGWHkh6UnmwiEtzNxL4XrN7uK9tosbESbJFfVs",
+      "amount": "749688990",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "117686216",
+      "result": {
+        "kind": "executes",
+        "outLamports": "106460675",
+        "netLamports": "106455627"
+      },
+      "rowHash": "f92fa8c5bd96ad4c55207c55b2704d6b77c0a8ab6ec7e7d13fa90936034b2427",
+      "checkedAt": "2026-12-11T19:18:06.957Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "8GVPzywbhWVmuxyEt7p6rbnRJoHdAuqyH6wFn9rBAKW3",
+      "mint": "2bCCHQadi4QeHWPKG3w13siCyWWQPgkFtniouTqVpump",
+      "amount": "427546835655",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "730942706",
+      "result": {
+        "kind": "executes",
+        "outLamports": "766332900",
+        "netLamports": "766322918"
+      },
+      "rowHash": "383c213becab6306158c9e3d725787c36785148a55126d8de1687b3aa82f6fa1",
+      "checkedAt": "2026-12-11T19:18:08.768Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "8u2jV8598ucPJ29dEsQz49XzxN7JN8mN3QyBKBQZQ6SK",
+      "mint": "Ge87EtsjwRQbHaqQmKRno69RFTwh9bfSsm99XNxTpump",
+      "amount": "5496446587",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "91018810",
+      "result": {
+        "kind": "executes",
+        "outLamports": "126596405",
+        "netLamports": "126590527"
+      },
+      "rowHash": "900324ba84deb9e1d7d1d9e3e7115ef4fd5c08f9c7c4918843991dcd54d951ae",
+      "checkedAt": "2026-12-11T19:18:10.578Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "96GJzYadQx43VPeoSoGcErwpjwTX9yEsT3ojeyHDtjsA",
+      "mint": "DTBEFcgiuvMQkUQHLAe1tCjSQaE3f9D4or3GVNVDpump",
+      "amount": "16212131996962",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "127081716",
+      "result": {
+        "kind": "executes",
+        "outLamports": "111971858",
+        "netLamports": "111962386"
+      },
+      "rowHash": "45f3882e4d3aa8d268bdbfe10f0f3ceeacf80929a82c47128bea3a0ef5e177c8",
+      "checkedAt": "2026-12-11T19:18:12.988Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "9FKWMutpTMxcr9E67x58gLKq6QcYZuyjqZMY3x5PRqXP",
+      "mint": "2ZQp9UoyMrgnCbidjYW4b4XGhEbVGQHNK1zuaBhbpump",
+      "amount": "1000000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "85962",
+      "result": {
+        "kind": "executes",
+        "outLamports": "90916",
+        "netLamports": "55898"
+      },
+      "rowHash": "3999a413d6a83d1bd259128316bf785a6dee844b67578693950b11142ce9b778",
+      "checkedAt": "2026-12-11T19:18:16.120Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "9xEcTKrXZwHhHCi3UMDMVpee4Qk5JXLW5YzfBXjb2qpK",
+      "mint": "C1MHyoTJpRTeS9AQCyspNVu2EWAYCZwmJ1jNkEArFP1f",
+      "amount": "3857278791600",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3092806331",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3543952774",
+        "netLamports": "3543941519"
+      },
+      "rowHash": "6a58e850f3ad591394e390ccfeb6daabc5f6ac2566b90ac44957a67ed3628e2c",
+      "checkedAt": "2026-12-11T19:18:17.939Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "9zcyJCMFnCFQAABXC4c11ELzGTvXStDrtjwC6qSLgYaF",
+      "mint": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
+      "amount": "7392590661451",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "59533206131",
+      "result": {
+        "kind": "executes",
+        "outLamports": "61772060701",
+        "netLamports": "61772050566"
+      },
+      "rowHash": "c9388df6eba1546a288b09279e69d43be1292b9caf33954fb94b1657affe4146",
+      "checkedAt": "2026-12-11T19:18:19.699Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "AZWLAqhQGURtVdttb7WYH2GyHYMQDGMyjcX8BTBPgayf",
+      "mint": "7uNUAogctSAby1pZUAt2QmBpe2bradWeep78adZmpump",
+      "amount": "50000000000",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1809646",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1816452",
+        "netLamports": "1810318"
+      },
+      "rowHash": "a6743a817875f6e81b9ecfa67dbd389728608cfbc199f98904c74808aa8e93ca",
+      "checkedAt": "2026-12-11T19:18:21.551Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "Aejat8mnWaZPZYYdnQhkz2mW2DqVoVxneBqU1BcugWs9",
+      "mint": "CMYDnSTDSBbc2DMpkoH3naxGmJZbAajG5HmAKZAZvzdG",
+      "amount": "7688362771540",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "287230897",
+      "result": {
+        "kind": "executes",
+        "outLamports": "280735047",
+        "netLamports": "280696825"
+      },
+      "rowHash": "3adad19e3c4f55a8d9ecc218ccc1bd611b70b84292894e77855aa115e000d9c5",
+      "checkedAt": "2026-12-11T19:18:23.648Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "AgVXdeKkoEhfDb7mWchKEnGsoBLVcgT3cRaeSrs9MWwG",
+      "mint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+      "amount": "2454205",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "31101460",
+      "result": {
+        "kind": "executes",
+        "outLamports": "32792453",
+        "netLamports": "32786954"
+      },
+      "rowHash": "8993f3557d708706383efe9cd0293281298c4a5cb9e718f4a6eed1ba1e02fb5d",
+      "checkedAt": "2026-12-11T19:18:25.538Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "An4pfRYH6upSnLVwefXCgV2LCt2f1LWD65mTKcAG3Efy",
+      "mint": "Hkt6UaviPopEqnjBKJW5AZiqBwYCn1V1dLjidRjQ8uCi",
+      "amount": "2843377388656113",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "321923167",
+      "result": {
+        "kind": "executes",
+        "outLamports": "333474667",
+        "netLamports": "333469258"
+      },
+      "rowHash": "03c4075d8dd92e028be4ac065b7be016ceba15ed95c4f5b35658528228169cb3",
+      "checkedAt": "2026-12-11T19:18:27.457Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "BJVuumZRLoTqCAGTpgBEP4MPBvU98eYqPb3m4yBzcGPA",
+      "mint": "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
+      "amount": "112241041",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "14674868104",
+      "result": {
+        "kind": "executes",
+        "outLamports": "13883142960",
+        "netLamports": "13883137775"
+      },
+      "rowHash": "a020c71222b84ab9a46d0ed8d8aa76d614414b76a359b62e3e7d4ffe026666bd",
+      "checkedAt": "2026-12-11T19:18:29.295Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "CRjkwsxh2QtX7WxxhHZ7XGYDGK1NuQC87rXnjyt15i1L",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "amount": "23557720",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "395089061",
+      "result": {
+        "kind": "executes",
+        "outLamports": "417705316",
+        "netLamports": "417700158"
+      },
+      "rowHash": "6c15c124bd8c949aa35691b1da2a8ce949a6d839835631ada16f6e2fb05f371c",
+      "checkedAt": "2026-12-11T19:18:31.059Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "CV3UL98ddJm3ry7De6M1Apo49uQ9gSeuNi4ARCWsLFpZ",
+      "mint": "2R9VkKSwXpHTjmCcutzdCmY4Mw2h5yZ8GatRjTQppump",
+      "amount": "13410761605109",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "773611233",
+      "result": {
+        "kind": "executes",
+        "outLamports": "773611060",
+        "netLamports": "773600552"
+      },
+      "rowHash": "04d3617209358e38dc202031a3f467db19a091469ce007b99f4b7efee301c380",
+      "checkedAt": "2026-12-11T19:18:32.923Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "D13JA5qyWMowFw5XQCQwNvDAXNwaBbp1M5gevDQD8WnU",
+      "mint": "3znS89gifim2Hhhu8wjb2PfSgaCDdma187D5NMkDpump",
+      "amount": "8587986682100",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "312428813",
+      "result": {
+        "kind": "executes",
+        "outLamports": "312035578",
+        "netLamports": "312029200"
+      },
+      "rowHash": "acf3be2d3556e0fc9893869f137337438630483fe59f11ed6490f90871625e11",
+      "checkedAt": "2026-12-11T19:18:34.770Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "DH7D8amBXiBKnzKLSYN9JBV15Po2oGgKsc1RjKvbyRoT",
+      "mint": "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL",
+      "amount": "1226158012",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3455165298",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3606224082",
+        "netLamports": "3606219026"
+      },
+      "rowHash": "6d5e8638dbf3363763423f6ab5c65abd7a00c747915bc7cbf49e82f9c3821669",
+      "checkedAt": "2026-12-11T19:18:36.634Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "DQnyEq5ugEVNS14A3sfmdqdpuRtjkqLeZfoUBJLh14aA",
+      "mint": "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL",
+      "amount": "493450368256",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1277371493",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1350585349",
+        "netLamports": "1350580203"
+      },
+      "rowHash": "083ed734448dd48635a0223e99e4106f585e8f060504b9d77c93fe8f6ac4b592",
+      "checkedAt": "2026-12-11T19:18:38.602Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "DRYQb2f8JUjtcDqYYFxcfNh2NTR9G2tRSDG2JnLykyc4",
+      "mint": "PEPEqnuuCDbBC89p1u9vpnP1KQ2oj1xTcQBsjt9X55m",
+      "amount": "3025429123327",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "18144498714",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "4bde15b43667895b40ae334c4516499780a2ba78a5a1e79b8fdd6653f2e62f5a",
+      "checkedAt": "2026-12-11T19:18:39.866Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "DWifMvEAqchU8GS3UuEDj1GvBY9R7kqDsrAGbrrQPZYX",
+      "mint": "7aGAb9jrgm36ZLRMLnH9jSaNV6RrjtM3No9SWCHNpump",
+      "amount": "7453951903809",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "524897178",
+      "result": {
+        "kind": "executes",
+        "outLamports": "313254436",
+        "netLamports": "313248350"
+      },
+      "rowHash": "0cf50ba45632c5c319a11069e2b7567ee4ac93dbf398cde5a1cc259774ec984b",
+      "checkedAt": "2026-12-11T19:18:41.966Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "Dhx975vu38tJP47oUBLn8h3JNhnGnTJuyAeN91RE5b9V",
+      "mint": "6evH57oyXMcdYsuH41eF6J4zVhiaSGoJnGidyTx9pump",
+      "amount": "6295917790421",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "133332983",
+      "result": {
+        "kind": "executes",
+        "outLamports": "132929147",
+        "netLamports": "132923432"
+      },
+      "rowHash": "ced67c6ca46a4a60f11eff72fb352ced809c611810580d7c6aa2195bfac2b600",
+      "checkedAt": "2026-12-11T19:18:43.977Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "DxaaujMxzGkckcysGwUauRvWZi33K6ZGEZ3mPTtuUjmK",
+      "mint": "DeatoN4UYU2B658Lh4ZV1VXy1u2ros32UEwnAtCRv4nB",
+      "amount": "691173802927",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2169399306",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2215883930",
+        "netLamports": "2215691033"
+      },
+      "rowHash": "9d8a40253873f8dbbc6ee8e6351cdc179755ce40df2df437603f908721b1306d",
+      "checkedAt": "2026-12-11T19:18:45.946Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "ENdvTjjKbb53XVzBRCpEHT5u7B7xh23c6M6ztjJE1far",
+      "mint": "7SNuFkbD7aVs5LMM6DWsSFTq4zsXNxYuD8Hdsp1Kpump",
+      "amount": "48943345598",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "2287204",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2287203",
+        "netLamports": "2279625"
+      },
+      "rowHash": "1afebdb27fb99bf31dc2b113f38e839ce6d594caf98713f41bf372a840c128e3",
+      "checkedAt": "2026-12-11T19:18:47.689Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "ERR1afCE6xiH8aFCGBrwCfERVdcpNB4v33Aq4H56aGYy",
+      "mint": "HG4XsNtdwxoZKW2JsSWTyek8KcQQ9hok23XcGiv4pump",
+      "amount": "18434703637281",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "911907180",
+      "result": {
+        "kind": "executes",
+        "outLamports": "966532500",
+        "netLamports": "966526006"
+      },
+      "rowHash": "dd42d51e83f5f0bbf022589c68bf76b8fed0007835d5ca62606ae357eea17f16",
+      "checkedAt": "2026-12-11T19:18:49.572Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "FEX5ZS9dX7RAeixYUj8EkuN7Mx3RiwJrBEPh4hSoJdna",
+      "mint": "6QzDWAmH63qDW6Lrap5BYMpjZuwgC7KkYMxCb3Japump",
+      "amount": "13253452460581",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "364972118",
+      "result": {
+        "kind": "executes",
+        "outLamports": "357198139",
+        "netLamports": "357188311"
+      },
+      "rowHash": "0eab6eea47a4dfab6f16b682340e21acda2cf8fd50e313c70ef23f422ce7ba96",
+      "checkedAt": "2026-12-11T19:18:51.993Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "FY3fZ6U2x4rD7LwuBB1TJVeNdio7a43i5gsKCzak5WGG",
+      "mint": "JCNpsBt9TYKBDccqhfUuxHh8xDyYZZzTG919Wbt9pump",
+      "amount": "33000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "66634",
+      "result": {
+        "kind": "executes",
+        "outLamports": "61230",
+        "netLamports": "53448"
+      },
+      "rowHash": "97f8f0c23c27d9322838fcfaefcd9d01d9afaebebbe315b117e7ccfde8f29d6a",
+      "checkedAt": "2026-12-11T19:18:54.217Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "Fbv2JP9aRqxtQaCQprV3HhiqUEe6LNt5o4xduwLwDDL2",
+      "mint": "3xrw3JKyaSYjzksYc8nrZE1kReQAxoHT3epi3P1mpZVf",
+      "amount": "116418234423",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "8014464",
+      "result": {
+        "kind": "executes",
+        "outLamports": "8433638",
+        "netLamports": "8331745"
+      },
+      "rowHash": "2414fe1ebfa350096d0d1d12a7c65954d4f08c6e7a27dd5c3dcb41fb4cc93801",
+      "checkedAt": "2026-12-11T19:18:56.228Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "FxptsXX6hRwySVDk7vxThsAAgk8Bu9QpASuefjeiiiNj",
+      "mint": "HcfnJxLov6tY8i1dq9uYRRZKCvxADPpovcfkyXzdpump",
+      "amount": "7700916079413",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "101685032737",
+      "result": {
+        "kind": "executes",
+        "outLamports": "95656082273",
+        "netLamports": "95656069179"
+      },
+      "rowHash": "1be3cdab42cf7f94031e3b9a229b4cf84c7279208316bdac6ae7977c6b711674",
+      "checkedAt": "2026-12-11T19:18:58.097Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "G1ogDDMQxWL1uBbuki5QiCUUpummBME8yCtcWLz74KMC",
+      "mint": "FS5Y6q6hXiAeH5nyzA2L6qWEn8yiqbBTdGZwzaxrSLN9",
+      "amount": "7647509987699",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "253092116",
+      "result": {
+        "kind": "executes",
+        "outLamports": "244907805",
+        "netLamports": "244900443"
+      },
+      "rowHash": "1ff2744bec3ba3462114ad4ac19a2b4e7eab5589df866268e87fb5dc7d1d3a8a",
+      "checkedAt": "2026-12-11T19:19:00.169Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "G5wNCkAR7WqUDyq9ePMnvokgYQuAEdfpBZvwk2zEb7zJ",
+      "mint": "6M8CWurfztGraRKK7y6Nz7pavLabYC2LwNsUzaEwpump",
+      "amount": "22486853892487",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "486984597",
+      "result": {
+        "kind": "executes",
+        "outLamports": "486984597",
+        "netLamports": "486976256"
+      },
+      "rowHash": "4203756b2123c285344fac2b7a1333a919147bbeb0ec00e9490072993b49d47a",
+      "checkedAt": "2026-12-11T19:19:02.094Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "GeyYdFnA1Y9xvycP9N1cQZdTvL6woF6WYE32Sf6WmCrG",
+      "mint": "EH4cP8K1qDYZZH5ezVJFCnTQmsXXPjhF6Tbx8w6Kpump",
+      "amount": "8398503648828",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "857026760",
+      "result": {
+        "kind": "executes",
+        "outLamports": "726410467",
+        "netLamports": "726402819"
+      },
+      "rowHash": "82c3b9f5f2e495e2f89bc6c42cd48e7e2f49caaecb10cc384bac11d270c9c191",
+      "checkedAt": "2026-12-11T19:19:03.896Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "GqAKNp9MyS4v5GJz3uY33e4eTRpdhJMPAt82n6yPwnnF",
+      "mint": "AD2TBq5fP6mmGFnciRbofH93PJwkpd2mYTFBY3eRpump",
+      "amount": "450061524864",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "18158934",
+      "result": {
+        "kind": "executes",
+        "outLamports": "18288237",
+        "netLamports": "18056235"
+      },
+      "rowHash": "b8199d80c3e0e9d054d6d0f55054c7038a81db341177d111e48bd1331c72798a",
+      "checkedAt": "2026-12-11T19:19:06.004Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "Hmcv1USNyoJ2NW52e9ESH8BHPMVNtA34Wwbgj3qGxDXJ",
+      "mint": "49oghr24QmeSU2Rc8gViFSyEGMMAoWm82gLKsagSpump",
+      "amount": "38490566788276",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1100097739",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1095716294",
+        "netLamports": "1093786402"
+      },
+      "rowHash": "27bbe2722754f8d5cf83bf4c277bf1f8b91b08f8775cdec7fb0999ef508648d9",
+      "checkedAt": "2026-12-11T19:19:07.984Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "N9wo6iGgFQWiJEuvLAGWUcCPHmcKJeYMQxQ5o2bVxmX",
+      "mint": "2WDjdDj6W1PJpQ8ea4nXZ95VFKNko18DtGYzqUuipump",
+      "amount": "1221139467396",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "509577800",
+      "result": {
+        "kind": "executes",
+        "outLamports": "501744914",
+        "netLamports": "501738156"
+      },
+      "rowHash": "cea9de5d060e51958f29e3026b69e38b7e65c824865b15251fa67f45ab7d0540",
+      "checkedAt": "2026-12-11T19:19:09.734Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "YQoBTrmBb6C151cFjcnV3TdooTs5zxiZvawzduchGht",
+      "mint": "H2h5ULx9FFs47uc3FuwhUJfoup6jQjnbs2joDCAXpump",
+      "amount": "12118520257",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "391242",
+      "result": {
+        "kind": "executes",
+        "outLamports": "391242",
+        "netLamports": "382157"
+      },
+      "rowHash": "784d8be2c910b844fc2acd7b45f14c00b1137ea3352e267b96384ef5a151151c",
+      "checkedAt": "2026-12-11T19:19:12.248Z"
+    },
+    {
+      "walletHash": "821f861b0a98ec490a571cd0fb639c71e02ba6c5d8f29a4714ff30acf7c4e639",
+      "address": "gaZqraxE5WKC1Yv6uWPcmoPEmP9QcWMWak6kwbNwTa7",
+      "mint": "BqdQPgJFRe5TKhGoGVQe3DUJYxZs9L2PNekRRHxnfMj8",
+      "amount": "54410319417940",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3215827938",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3865910220",
+        "netLamports": "3865902584"
+      },
+      "rowHash": "0bad19c693f42a96af6e61478256287ac917e2ee727ba394bf3799c57e939c1a",
+      "checkedAt": "2026-12-11T19:19:14.367Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "4DBdvXJr721pJk6hkYtjQANHbV3wECAUWroKgVt4xurp",
+      "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+      "amount": "410131500248",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "81275147167",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "3054fbb97f9f6d3d900b2c10891c2409e9a56a3e8ebf4f8f7e663e47a7266c46",
+      "checkedAt": "2026-12-11T19:19:15.715Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "4hNYHudY6WiwDgRsAKHyrCWWeBKCJxUyvBjrRQbrR6uZ",
+      "mint": "Gf2CBCDpyHnQvATyrxKcPNQMEqDrySwHuE8ETXtcYkFU",
+      "amount": "497000000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "1",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1",
+        "netLamports": "-5691"
+      },
+      "rowHash": "259d1ec18daad7745a59b5c3b32f0007fb0eb7ee54187d22626ce1551476e24c",
+      "checkedAt": "2026-12-11T19:19:17.703Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "52QKnWxhcHXyyRR3sRF7i7BCpckiF2NNG9yfn9TUaGZn",
+      "mint": "2QPTVtkxC1HWkyQjUqc8hZ3rYmkNS5L6nFopkuUj22EM",
+      "amount": "199000000000",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "239778",
+      "result": {
+        "kind": "executes",
+        "outLamports": "961808",
+        "netLamports": "956237"
+      },
+      "rowHash": "13a5ea74d14d5d078a7c45c805aa95be2dcef5577408f4ca9c1c74fdb9f29f94",
+      "checkedAt": "2026-12-11T19:19:19.997Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "5V8DrEvyjt9FA62mjfMDuwmez77fx26ekZKC5tLB64yV",
+      "mint": "GF2jRquTdfr5T6C5M2YdDyXPypE1MhmWcmmHqmTzejpk",
+      "amount": "351000000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "10069",
+      "result": {
+        "kind": "executes",
+        "outLamports": "10069",
+        "netLamports": "4475"
+      },
+      "rowHash": "ec7ce574b52d4100c897d154dee6bb137bf11e71bc4fd12732b51f7f2e35900c",
+      "checkedAt": "2026-12-11T19:19:21.902Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "69Q69WwREk1H894iBhQEekaRtN3CyVZXgh2Fqg4kAYxP",
+      "mint": "3KHMZhpthXuiCcgfTv7vVu9PpEz64KAEURFwi6Lopump",
+      "amount": "40890703951",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "27597419",
+      "result": {
+        "kind": "executes",
+        "outLamports": "27701689",
+        "netLamports": "27695609"
+      },
+      "rowHash": "ddd2fbfb1b5624e2e018c045be881014121ebfb4bcb17b46d05fad91d0b24819",
+      "checkedAt": "2026-12-11T19:19:23.667Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "DeYgQjC6kMcYsHPTrk92e5jcXPL7Q7wcYY2jHL8Qj3Vr",
+      "mint": "CbcyNo7m1amFWqEQm2m4PLv1UNvpcL3C1Ujm6AkzpKoU",
+      "amount": "308493",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "852",
+      "result": {
+        "kind": "executes",
+        "outLamports": "822",
+        "netLamports": "-6231"
+      },
+      "rowHash": "e10700e9d707ece50a59760716cc53b83eb6dae14a61a467c650bfd01fec9a63",
+      "checkedAt": "2026-12-11T19:19:25.562Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "E2BnPj4QvhWao3mAW2McYAZLdaB2o7ReiLAh9Akzp1w3",
+      "mint": "SV151D5pjygAKA8aJJcKzm4wFnRX5G92Fye94jQJk7g",
+      "amount": "407784",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1190387",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1333126",
+        "netLamports": "1321269"
+      },
+      "rowHash": "52af2590179ffe1cea91b7e8cca43e25eee839dd71445d42600904e3236b0099",
+      "checkedAt": "2026-12-11T19:19:27.682Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "FRBtMB58AmzjnxvR658gVEgu9zLNEoLogyisWo1Arjep",
+      "mint": "DEXSF2FRyeicWFhiahmEqDQZg1mz1ky5W1AHwRoMWWrj",
+      "amount": "27000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "87578",
+      "result": {
+        "kind": "unknown",
+        "error": "No usable taker transaction (HTTP 400)"
+      },
+      "rowHash": "14b3a65538761adbe6857f22a639220e8421d9614ef32eb4d8e519b118ac42d3",
+      "checkedAt": "2026-12-11T19:19:29.425Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "GwkDEbKqsGrmY7WwARECvoyaroAcgUgsiaD2v5Gv5ztA",
+      "mint": "7newJUjH7LGsGPDfEq83gxxy2d1q39A84SeUKha8pump",
+      "amount": "53686355",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "3365",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3366",
+        "netLamports": "-7444"
+      },
+      "rowHash": "0a184f5b2c63eafac6d3f6773901fc2f0a20e00e2c0a6e6e3a10bad1a6564e76",
+      "checkedAt": "2026-12-11T19:19:31.300Z"
+    },
+    {
+      "walletHash": "2b82e9a712273c7a1019cdcaca4e2414ad108854b31c300f6fa3ad8a7a714a42",
+      "address": "HJibxgoTvS4nSW4UXsKrE7iEnfFHvJbkT1tgBtA8tH9",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "amount": "4850738143",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "81251775216",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "d3ee061cfbc3db191637e8b9030c7d94d5dc2d6597f45a15fb228261d373b229",
+      "checkedAt": "2026-12-11T19:19:32.568Z"
+    },
+    {
+      "walletHash": "b5da538515dbd2136728114a0ac19689ea4fe0e688f8ef65103efb0ce03e266f",
+      "address": "6LQJWXjBZdADoq8AtGHAozYszUyNLXuiqFmXF8jms1z",
+      "mint": "EqFSGHMqYmgzMzNMJbWsjH3qzXMW2KzhT4HuviAZpump",
+      "amount": "5000000000000",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "4062969487",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "21bc19e6f4594fe46adbe20f9454f44208d6b600fcae7e7e65fad8e11a3e5634",
+      "checkedAt": "2026-12-11T19:19:33.827Z"
+    },
+    {
+      "walletHash": "b5da538515dbd2136728114a0ac19689ea4fe0e688f8ef65103efb0ce03e266f",
+      "address": "AM1KJVixorvD2AQAeJLy17UhJJEPdPoq4gukrn3w7muy",
+      "mint": "4QV31UeJJyUVWP2f1qgEz8gUPkf6WyPZyAmGdT8UD8Ld",
+      "amount": "27497754570552",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "3171144796",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2522493920",
+        "netLamports": "2522483248"
+      },
+      "rowHash": "97ee5a9a09a796dba7e138b476ff9c7091942927d02d004ec04ff6cdd4dff06b",
+      "checkedAt": "2026-12-11T19:19:36.631Z"
+    },
+    {
+      "walletHash": "b5da538515dbd2136728114a0ac19689ea4fe0e688f8ef65103efb0ce03e266f",
+      "address": "Bxgz6y83xRw8QXcRYyUbv2ybw4CNAxXyGvv811Noq9d",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "amount": "1500100",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "25119809",
+      "result": {
+        "kind": "executes",
+        "outLamports": "26631219",
+        "netLamports": "26620869"
+      },
+      "rowHash": "47e945be7339ebecc5f2414e28672e76e2dfa516cd0c04970f6ec069b05565cc",
+      "checkedAt": "2026-12-11T19:19:38.577Z"
+    },
+    {
+      "walletHash": "b5da538515dbd2136728114a0ac19689ea4fe0e688f8ef65103efb0ce03e266f",
+      "address": "GyZRnRQ8M7iz4mGf4xnLeDWojrtPzWwu8N7MpV7zLrWk",
+      "mint": "GJVKc1AZi7MMGPuht4kwLnZX9cJwLRBUXjEGUF6twpfx",
+      "amount": "22231644682743",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1197012059",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1070025738",
+        "netLamports": "1070018200"
+      },
+      "rowHash": "273598f2778d9b0839d7c4d7c93ff8231f71a0c226bb6981d7286ddceb428454",
+      "checkedAt": "2026-12-11T19:19:40.607Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "2BVLKh7DTtq7EoVqHZVUMXSKqgUjkjDGWviWWrYuktzV",
+      "mint": "8UNQV1W9tV13YKJ2kn48yLbrqNmFiYNN43RL6S49pump",
+      "amount": "20156776022221",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "643127709",
+      "result": {
+        "kind": "executes",
+        "outLamports": "650790018",
+        "netLamports": "650780767"
+      },
+      "rowHash": "911fa5a20c5c736338bd1c4e48765483ec62f96573c1669a4bf1af3c0ee72df3",
+      "checkedAt": "2026-12-11T19:19:43.226Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "2BrUdboQoNo59fdo5kR1k3CUNTCAzVAxZguCiTzsTgvr",
+      "mint": "FM437RPNP1Vi5yYwrQpjDeVH3juhEZHZWAcfL8JvVbEm",
+      "amount": "11886251387157",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "357192655",
+      "result": {
+        "kind": "executes",
+        "outLamports": "357192655",
+        "netLamports": "357184549"
+      },
+      "rowHash": "3e3221dbc4cd92d0f3c92d15218a66c706939b3c16e98735b762e7a115a27d26",
+      "checkedAt": "2026-12-11T19:19:45.296Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "2LrqkQwDxyHqZS1qpfuB5G1ev4D1Lb8gKzo8TFetCP83",
+      "mint": "6VeWFMeM1d8jzwpfDbmtKBeBo858TTARZo2fiwzK4p5J",
+      "amount": "22782531489555220",
+      "classification": "sub_cent_route",
+      "costKnown": true,
+      "quotedOutLamports": "47682",
+      "result": {
+        "kind": "executes",
+        "outLamports": "47682",
+        "netLamports": "41544"
+      },
+      "rowHash": "e49869d6658a0d512f0b12d6e3f37230a5bbccd47835d0abe395caa2ad26d652",
+      "checkedAt": "2026-12-11T19:19:47.447Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "2Twsk5rFmpVBuKMGFHYp8CihMtra6yC4euJNHS2cvhHF",
+      "mint": "3n1YgLqFb1CvzbiNedJmMKhEu4p6vbHVzoDdiuj8pump",
+      "amount": "17568003992105",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "557499919",
+      "result": {
+        "kind": "executes",
+        "outLamports": "557499919",
+        "netLamports": "557492817"
+      },
+      "rowHash": "aeacca1b3a2b5db3e9fa3753f1e281bf8c47fce22a4c31044d7042121b56ff36",
+      "checkedAt": "2026-12-11T19:19:49.504Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "2k58e3xu3Et3EtMDSoSiAMuUGPH6BexwDuhE2PVhEotv",
+      "mint": "7GUnr7krtQhJwd6ASY2VUprd9t4c64zcgCsjdmZepump",
+      "amount": "273369020",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "48771",
+      "result": {
+        "kind": "executes",
+        "outLamports": "50215",
+        "netLamports": "40893"
+      },
+      "rowHash": "05e111d90453ec0bdd12df0a74955076d4b3f9564dd57db809a7d88e8c487409",
+      "checkedAt": "2026-12-11T19:19:51.430Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "2nHYvykeCVJ9hSE79UJbGJVsSTqJS8if6wJUUhPxnBCG",
+      "mint": "4oWhtcmBBsMG1bLZCLKusmq4t9fxdVVfbyJLevsYg5Ct",
+      "amount": "37466778436",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2974680",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2807493",
+        "netLamports": "2798813"
+      },
+      "rowHash": "2dbbf0843a41ccdcfcf1c3a87bab0778fd8c03212bec17d0467accf2932c99f9",
+      "checkedAt": "2026-12-11T19:19:53.427Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "2t9Cab5j7rDzijnq7X9R7rwk62Jb6ygPuq39mqsFEmxi",
+      "mint": "DFMt2FyLpB6ekPNAzVErLXgpSnJ9CRf1VnxBAkTLpump",
+      "amount": "43480452460",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "77686867",
+      "result": {
+        "kind": "executes",
+        "outLamports": "89642023",
+        "netLamports": "89632084"
+      },
+      "rowHash": "9b5b1c5ca750d9c8c124694515ab707000441918ad3f31c7922e4db3854d82a2",
+      "checkedAt": "2026-12-11T19:19:55.219Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "2typFJH2RaPWiwwe3h6LxHA5Vxjzh2AhF3U9mwJhhjmC",
+      "mint": "Da5eYVWVGDrruccvTfoCVjisyDJ3fLzwjXCTdujwbcCW",
+      "amount": "28736608626127",
+      "classification": "sub_cent_route",
+      "costKnown": true,
+      "quotedOutLamports": "2045",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2045",
+        "netLamports": "-6663"
+      },
+      "rowHash": "fe29565e61a3e569c48975d27f5aeac25cee014adfe09ec15b2a4c75971c1b4e",
+      "checkedAt": "2026-12-11T19:19:57.215Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "34c1WfCVJ4P5s53AQZmutSkgaiDWSYkT74WgbmoHonmw",
+      "mint": "UpBBfyC75u3kxDGWmmmW2yauk9YY3CqZhdt1KUDkids",
+      "amount": "2065378375",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1837874",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1837872",
+        "netLamports": "1832289"
+      },
+      "rowHash": "446da15c4949db69db86707db3dfd3ed9a71b668fd8346611f13f1d7a1758688",
+      "checkedAt": "2026-12-11T19:19:59.006Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "351NaHgVq8sgxMWMiLwBc9z28L1S6i21G2K9gparnnKg",
+      "mint": "GeEKniwZB6Ma6DQAv664ftVQkJZ77FPHpvkfpAHxmpmh",
+      "amount": "20174986097530",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "899201895",
+      "result": {
+        "kind": "executes",
+        "outLamports": "898981096",
+        "netLamports": "898973403"
+      },
+      "rowHash": "fca14af104e1243c2901a4b091a343d5ccda53b551b6ed6bc487e60b62d380b2",
+      "checkedAt": "2026-12-11T19:20:00.964Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3ETekfwQ4F42JHK3mRVANgS3rr1orKrGwDGVhuwTdoUd",
+      "mint": "ANM35KbUcfKdEVBXzSjZBoT6ceSwYRs3fuc79fp7kRqP",
+      "amount": "537012725",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "77998",
+      "result": {
+        "kind": "executes",
+        "outLamports": "77836",
+        "netLamports": "69822"
+      },
+      "rowHash": "2519b6b885ecd2f1f69d6ffef7f6e3ecd63319aa9091c9ee0f8aa63dbc1c3f20",
+      "checkedAt": "2026-12-11T19:20:02.764Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3FGNotXFvVDNQiiNiyGKHvf29Rq4qhDmJzj1unuyAz1P",
+      "mint": "HV3Xpg8atKyHkCcbVRZTgbBcT1d69xaHTaU7QXPKpump",
+      "amount": "20780798369912",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "614337125",
+      "result": {
+        "kind": "executes",
+        "outLamports": "612963994",
+        "netLamports": "612956819"
+      },
+      "rowHash": "3661ab337ab68828ca34b0891e579dd7f575b4f2b812f736252db5150bf6a3cc",
+      "checkedAt": "2026-12-11T19:20:05.241Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3JMxM13B57mVyqEKphbFAU6BcP7xVxtq28f6YxrLowA4",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "amount": "1096474",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "18359034",
+      "result": {
+        "kind": "executes",
+        "outLamports": "19465974",
+        "netLamports": "19415447"
+      },
+      "rowHash": "3cc0eb5bebc6e0750e7646bec09803967456266d8e552472ba98da0b0a40cbf3",
+      "checkedAt": "2026-12-11T19:20:07.075Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3bEkihrA682jyvbQgprK4ecud149AiXwH29mLEg8YPbf",
+      "mint": "9DAnPdPzTGMHY3VLgCs2vnEX8rc9QEvqtqzQQfEnSHa5",
+      "amount": "17863693971481828",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "48622",
+      "result": {
+        "kind": "executes",
+        "outLamports": "48622",
+        "netLamports": "42975"
+      },
+      "rowHash": "21aec5b94888de761839b2e65fa6d79f6aab9521fcef7365b697d503446dd731",
+      "checkedAt": "2026-12-11T19:20:09.121Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3fnHVLrd1RW1fLhugCuEyBdQPdveB2SjYXvNmt8rJ1sJ",
+      "mint": "J8JjZXF6XE3zDp3zVQPYxkC9SNDuejGh8Eh6hjKgpump",
+      "amount": "17836655453016",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "425472024",
+      "result": {
+        "kind": "executes",
+        "outLamports": "422806132",
+        "netLamports": "422790756"
+      },
+      "rowHash": "fe06ad4d71da9fcbdf8f20480a5448ec72041952e5061fbd2658cc40cdbac3bb",
+      "checkedAt": "2026-12-11T19:20:11.133Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3iJq7ZSGfJYaDrUZq4FRybxRttcgJCST34NzZ1cWRfiP",
+      "mint": "PEPEqnuuCDbBC89p1u9vpnP1KQ2oj1xTcQBsjt9X55m",
+      "amount": "8659732168",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "51955770",
+      "result": {
+        "kind": "executes",
+        "outLamports": "55111021",
+        "netLamports": "54944775"
+      },
+      "rowHash": "78ffdb9d06079791216800ea09f494d4e9111d5385e645b147cc62141f360731",
+      "checkedAt": "2026-12-11T19:20:13.029Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3iniATHTjx3NqddqUxScFTgmfzL3Xj6x29EFZkosActU",
+      "mint": "766RYwWxvvT6B4SLTz14hWosjnwN9yJUB8txcfzfpump",
+      "amount": "9588461583642",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "230457545",
+      "result": {
+        "kind": "executes",
+        "outLamports": "230457545",
+        "netLamports": "230448483"
+      },
+      "rowHash": "65b0005f42d8f1225a779c287f67d9be6c44585ce7cd132af45dc9793b093fee",
+      "checkedAt": "2026-12-11T19:20:14.921Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3rjQ3kc3PjTPLZoLsLYgRQVBzXdKtMDdZfFFxYrGbUHH",
+      "mint": "AMVYqQ9Yp74i3DcENBXS6B1Wwauk2dToUayEKZkYpump",
+      "amount": "15575729183598",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "948154673",
+      "result": {
+        "kind": "executes",
+        "outLamports": "981657360",
+        "netLamports": "981647360"
+      },
+      "rowHash": "97c6a720994c7092845f5f75ca167fc3e95678865801d0848c5c3b7100125883",
+      "checkedAt": "2026-12-11T19:20:16.955Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "3yubReBAHSbhruuv4BbtzW6PHbrb6VKZXr2kWRCQTLnh",
+      "mint": "FYM6PhwAS3QwTBwvgLj8JYeMgpNfKsWtW3hGxPM9eFkt",
+      "amount": "7252831266",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "276396",
+      "result": {
+        "kind": "executes",
+        "outLamports": "270027",
+        "netLamports": "263052"
+      },
+      "rowHash": "0636203780d21e96a2a696c30de480e6d51c6226eb9897a3c372306926b22fab",
+      "checkedAt": "2026-12-11T19:20:18.929Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "46EozQfghiaFT3ZQS3Jg3imH3KXp1ApfU1fSdCbq59tJ",
+      "mint": "zShePAovhZXZ2pkYCgVBeHaVUDMvpsx5SL2watjzero",
+      "amount": "18471941099558",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "446470105",
+      "result": {
+        "kind": "executes",
+        "outLamports": "444362204",
+        "netLamports": "444356764"
+      },
+      "rowHash": "f07bd25c9e1976daddfbb050926dab8bd6cdb2d12aa2ae63d64e096c7c263359",
+      "checkedAt": "2026-12-11T19:20:20.705Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "49egMFs5gdZ1WnFo2BJyBADArYYSDRDARdePDwZmKwNL",
+      "mint": "MzUxrgP4k6huTD415pA9bKzBA8BvCgyu15TfbEnpump",
+      "amount": "19780620287276",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "836539905",
+      "result": {
+        "kind": "executes",
+        "outLamports": "836539552",
+        "netLamports": "836532061"
+      },
+      "rowHash": "630f657ff83d6918067ddf4015db1a1c35c839c4bafbbd07fb2d900f695f7c0c",
+      "checkedAt": "2026-12-11T19:20:22.470Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "4BxzNE9ZJvP1DZZF1jbz8oH5QWmhVptscqEHmgVKjK6B",
+      "mint": "5Y3gucc78bYuSmDBog5KSb1aSQ2gKcM5fz1p5yJ8pump",
+      "amount": "16490107369452",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "469252952",
+      "result": {
+        "kind": "executes",
+        "outLamports": "469252952",
+        "netLamports": "469242350"
+      },
+      "rowHash": "4f8602b9c7a5ceee2fc48dc5a11c04df046c60380dc4f16aa2ca0c3fb8505225",
+      "checkedAt": "2026-12-11T19:20:24.600Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "4Twu2ZdXT7NQH7q4DJ58wsfuZiDaxUD7uHzhea4VC3ew",
+      "mint": "9ueEeBuYUc9X1GrNCyWHbKGnHJq1kaD2nvDapDsMpump",
+      "amount": "21294413129781",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "524263408",
+      "result": {
+        "kind": "executes",
+        "outLamports": "524263408",
+        "netLamports": "524256973"
+      },
+      "rowHash": "6d263c1de179e686fb9d852e87b3f9253756c97dc6154596a76c0ac0a50c81c2",
+      "checkedAt": "2026-12-11T19:20:26.506Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "4VoHpc7f16yXwnCTEXht535uCsfo4ah2TTWeSYEFyNhe",
+      "mint": "4r48k1Fkappj8Kf9XgKVmLAttAqLjWXiVfb2FhdfZkwp",
+      "amount": "14250424690948",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "390873933",
+      "result": {
+        "kind": "executes",
+        "outLamports": "432345978",
+        "netLamports": "432336623"
+      },
+      "rowHash": "b438452e8c755d83f8412e985ed5502d3ca8cad1daa4273d331cf298de626cdf",
+      "checkedAt": "2026-12-11T19:20:28.423Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "4YRyug96VxddgkzbMrk4ZhG8xHKH8hTo1etg8grMpqmw",
+      "mint": "EHVnu3Y5mCVA6hpb9kGwWtEffS3Kxk7AJCrv3jF6pump",
+      "amount": "141141540520",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "6193971",
+      "result": {
+        "kind": "executes",
+        "outLamports": "6663540",
+        "netLamports": "6621944"
+      },
+      "rowHash": "254373b99f8a46e3a3d98f202c9d28a4a3a289a1b85678a88606879db0e79ea2",
+      "checkedAt": "2026-12-11T19:20:30.715Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "4fdY8w5YN1cDB417scR4LV7yPDfSZ35x5ZPcRXew1pNT",
+      "mint": "8k4sBtEeK4pf26noKqApv8NBTnuSJcbdwpKYknk5PbAA",
+      "amount": "8937247",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "8703",
+      "result": {
+        "kind": "executes",
+        "outLamports": "8457",
+        "netLamports": "1596"
+      },
+      "rowHash": "b19255384e196131bdf87a5bb859502847b87d42b8b29c3fb62853280de30c74",
+      "checkedAt": "2026-12-11T19:20:32.541Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "4sBHqka9bS2H5SXYT2ino7bBGjsqQdrBPXtzWa3Q5Wh8",
+      "mint": "GTZPzH1b6TGm62WbGYcCT4BhvVBhBRtYQqx7rSzwpump",
+      "amount": "2644814473",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "213083",
+      "result": {
+        "kind": "simulation_failed",
+        "outLamports": "225337",
+        "error": "{\"InstructionError\":[3,{\"Custom\":6001}]}"
+      },
+      "rowHash": "2b9b47cdd162e45d3c2716e05a1798aa98d9055f682faee23a596596895fd356",
+      "checkedAt": "2026-12-11T19:20:35.114Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "56FAyFs7DyzQPL5BvHf8qpSQnJ6gH5945gjWvZvrSSb9",
+      "mint": "fnzSw5jFEMhyNGkBbTnYJsYRPdDcRJ6T6ESWjRY82T7",
+      "amount": "13081859762065547",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "29608",
+      "result": {
+        "kind": "executes",
+        "outLamports": "29608",
+        "netLamports": "23379"
+      },
+      "rowHash": "5246fdea404fa6914bf3e3cec158c10a6d7c50fc8f6747ca16d305b4f04d8903",
+      "checkedAt": "2026-12-11T19:20:37.092Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "5LsnjKXg1HzbXJxemSsqkSgzwikGRL1BSG869gREiCri",
+      "mint": "Dw8d8BSMQBzFSbcVwvDkR8NhwGJM55yudtQucpcqpump",
+      "amount": "275786755044",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "5455086",
+      "result": {
+        "kind": "executes",
+        "outLamports": "5455086",
+        "netLamports": "5446996"
+      },
+      "rowHash": "160d77cba7aaa9c843afc0727f062a7c8eb2da9046c6bbb2f6bb39ffee8c9358",
+      "checkedAt": "2026-12-11T19:20:38.989Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "5U9Xz9XNgmjrMaSubPGUr3iCTLkx5Wr6R3jf8PVDUYRP",
+      "mint": "2wMTr4ZttVr5tmS4wLStee59wi8f9QQfMtT2Hoispump",
+      "amount": "490142973",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "116956",
+      "result": {
+        "kind": "executes",
+        "outLamports": "112840",
+        "netLamports": "104818"
+      },
+      "rowHash": "0b90b6d392cac26d419850b83e56e616af3d96db44b6141c40ac2387243fee3f",
+      "checkedAt": "2026-12-11T19:20:40.877Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "5nMQUncHHQqw1b8B2zK3HtW8b7tMXRouvyUxDVrU4iDD",
+      "mint": "Hu5Fk76medYyNdxSfkmtvxrefzduUuVxtyUqSGg5pump",
+      "amount": "24190803744237",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1137890970",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1177646083",
+        "netLamports": "1177635513"
+      },
+      "rowHash": "7d8bd01f8a352ce0352d80ee10a7943f66f27197b65a295697bf1f635d2c9fc5",
+      "checkedAt": "2026-12-11T19:20:43.740Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "647QLx3yp5C69Eto49YwrNbo6obLgqm9Yoa2trjH3dZf",
+      "mint": "9LqztWjmgLx8yPDG5kBMTL7nFkhtkuwikYSrUznbpump",
+      "amount": "15282413795048",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "427647154",
+      "result": {
+        "kind": "executes",
+        "outLamports": "427647154",
+        "netLamports": "427639235"
+      },
+      "rowHash": "560ae3247486ad3792c342cdcbef3753459bdd76ed21532948b8396a2f8fcdfd",
+      "checkedAt": "2026-12-11T19:20:47.775Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "65hQoBaZhhmby9kpxKw4CtqLT8rkDtpjkgq8N7aFcCNA",
+      "mint": "UQLWvkwiSsnViuVBy7oArMtzb5RAZyrdJ79amQFrzoL",
+      "amount": "18156408860494",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1313851365",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1065729790",
+        "netLamports": "1065720395"
+      },
+      "rowHash": "c68e804acad4c31785f62fae3bdbd2b0c9ce5d0f39a5c70bd6e41cfdc29a83af",
+      "checkedAt": "2026-12-11T19:20:49.696Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "67eEroV6b6XjkoDUFbwRz9X7Quk4juNRyKuZqRreZqkm",
+      "mint": "5iqjhP5ig6JWdXQf6hYAwojZeMf11pTCvH87gCQtpump",
+      "amount": "25904037236",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1684626",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1684674",
+        "netLamports": "1672507"
+      },
+      "rowHash": "c201c7ba2f3040c2e0eca9b022dc5cd871b82f64e4d083dc6e5d6bd102deffae",
+      "checkedAt": "2026-12-11T19:20:51.440Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "6CEeE1FwE5PiTbmWDK3YiiLnrMLwZneBfjLcFhQgQer5",
+      "mint": "5eSAuugtvermtS5W4nB28fJ9coj2mjjj1o8VaqYWUUMo",
+      "amount": "21283467035005",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "500954659",
+      "result": {
+        "kind": "executes",
+        "outLamports": "500834237",
+        "netLamports": "500826213"
+      },
+      "rowHash": "afe2cfd15b3bbc4a2f769f1f1169588c9f9921abffd9e551aac4ce2d927ddb2b",
+      "checkedAt": "2026-12-11T19:20:53.467Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "6GcHvGtU2ZK37aqLCSE8kkVxxTPnEyXoWGcKQopc9dvo",
+      "mint": "2mL68hKgKa4pvJWWyna7EvADCb6sncJqTHZiNSxvNQj4",
+      "amount": "128487593171",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "6917199",
+      "result": {
+        "kind": "executes",
+        "outLamports": "6917201",
+        "netLamports": "6910409"
+      },
+      "rowHash": "f89dd2d4a056d96f2e40c2702d4a3339fcb0a1a6ba42c3db463b0a45e8757ba7",
+      "checkedAt": "2026-12-11T19:20:55.582Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "6PhnafW5cbaZusEyXic7UTzYPcutJsYCTxAMGC37vSPu",
+      "mint": "Es733JFQWjzRZxohGvR3qdca1TE13fQBAZvnqX1apump",
+      "amount": "31540683355527",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "171391676",
+      "result": {
+        "kind": "executes",
+        "outLamports": "198450818",
+        "netLamports": "198419111"
+      },
+      "rowHash": "d60fa978a52347051ea147b5ee8d68722461e2f701f0507d17fc855eb6158864",
+      "checkedAt": "2026-12-11T19:20:57.753Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "6qeUk5x3iYVcJm36aeW7s8xk6q3X3foYGeMZASmcPdQA",
+      "mint": "6d9fD5SxvN4DAG4SHQD8pebm8TM6XeSbYezPDjdapump",
+      "amount": "5232603159854",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "140503299775",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "d8684878d007336debdfae8ce3bed0fbfa7c5a9ab66a6f8d8d946f15c7254c85",
+      "checkedAt": "2026-12-11T19:20:58.995Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "6yecEPRfveBqYVnxoiz5mwTZNy8szMctWoBHooYDkkdZ",
+      "mint": "EzL6hy8z79dv674kGipoL8VnEokQ5931iMk6Hj2zcN15",
+      "amount": "21766706095472",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "900748508",
+      "result": {
+        "kind": "executes",
+        "outLamports": "900748508",
+        "netLamports": "900741789"
+      },
+      "rowHash": "b168e96df6ec0ab9423e986ae9d903084ea4b26c4448c565dbf3e8a8c18e8c1b",
+      "checkedAt": "2026-12-11T19:21:00.982Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "6zDNM9wJzBmgJWzfmKMHkd3ikBF6KWsTCCGBhkQ48tPW",
+      "mint": "84UauCURALnCEaPBDLctXMoj6k1EBpPQzknu12xXpump",
+      "amount": "10034645578650",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "487362996",
+      "result": {
+        "kind": "executes",
+        "outLamports": "485227136",
+        "netLamports": "485117481"
+      },
+      "rowHash": "6d8492033ac11559cf3f2ba57bf38404826e50c24973c71cb1f6a7013eae398b",
+      "checkedAt": "2026-12-11T19:21:03.156Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "742iwgRK9UMP8hi2ySfY492tu2E8k8tuZeFTrH3UenrB",
+      "mint": "J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr",
+      "amount": "156163199",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "6602343",
+      "result": {
+        "kind": "executes",
+        "outLamports": "6591179",
+        "netLamports": "6497881"
+      },
+      "rowHash": "4ab3674b8e2c6e039af09962aa4b9040fc516076407680159f313bc8f3d7efdb",
+      "checkedAt": "2026-12-11T19:21:05.690Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7Fn3kQE7zZtqmumLqkdRiRX2GquMKvTRtEbf2nA8ntwd",
+      "mint": "WXMRyRZhsa19ety5erZhHg4N3xj3EVN92u94422teJp",
+      "amount": "357669365070",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2062466354",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2048845107",
+        "netLamports": "2048673534"
+      },
+      "rowHash": "d0a3cfdd8fb0a4cd7df599aec503945dbc51f5172626742402e36a2d9b29f905",
+      "checkedAt": "2026-12-11T19:21:07.771Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7K94ETaKXDxm6d1kZCYXSzUAZEUerswkA7JXttECKNE3",
+      "mint": "7CZWZbDDnai4yCNGYAW1KSYB6htoDNE273g72FEapump",
+      "amount": "7619175477100",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "155151698",
+      "result": {
+        "kind": "executes",
+        "outLamports": "155149742",
+        "netLamports": "155142238"
+      },
+      "rowHash": "d15feb02bfe939c3ba25f1cef8718d3a3c448932b416bc8b8038e331843a0bdb",
+      "checkedAt": "2026-12-11T19:21:09.920Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7L667cUsZYGTam3N1ixxWiR2A8EmztTP67jagQArq34A",
+      "mint": "HMYd9tosnUXuNHmq7pXmoePRVBLBBjA3JBfydq6upump",
+      "amount": "5364284205",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "926246",
+      "result": {
+        "kind": "executes",
+        "outLamports": "933251",
+        "netLamports": "924616"
+      },
+      "rowHash": "c4fe2628c1cf48c03d981f25b8bb38cdbc0c65834e68dec3e0ad0d2a6add57f8",
+      "checkedAt": "2026-12-11T19:21:12.469Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7Vaed7b7GaUVkS8kk8wkqwgyubtAkvETXwV6KrbWsAgN",
+      "mint": "GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH",
+      "amount": "1059216260293",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "71288334309",
+      "result": {
+        "kind": "executes",
+        "outLamports": "102945106443",
+        "netLamports": "102945093199"
+      },
+      "rowHash": "f2869981f6feebfa7189f6fda900a7cd1f4007106ae1e6b68d33099b44053c8a",
+      "checkedAt": "2026-12-11T19:21:14.996Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7Y7k9nDuHjX95vFpaW63MdiFHQ1So6wg3hdkib2ZNQeW",
+      "mint": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh",
+      "amount": "30465",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "244229309",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "de5acb84f40d50c35693320d43e9b72357578ba3234ca3040c667113a0b3e98b",
+      "checkedAt": "2026-12-11T19:21:16.271Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7bLuhzxaLcY3XTuKZnhYigEhfSRWqsyA6CyNmq2TCvEA",
+      "mint": "5DLMQuAJdQp4sWvPoNqNqLx8uEjWcFBaTLxLDRCBpump",
+      "amount": "18327939192378",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "4841507447",
+      "result": {
+        "kind": "executes",
+        "outLamports": "4120389430",
+        "netLamports": "4120376958"
+      },
+      "rowHash": "16d7d461dcc2f507bd8c46f4bede45cef45523a870caca4de822eabfe7d49f2d",
+      "checkedAt": "2026-12-11T19:21:18.622Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7m1fDDhaj9pHvphoZQigr8W6cXTLtfi75BaLa5mn7mkD",
+      "mint": "DkQYd9q2p7VSruiKhj54wu4F9CbyqruCRKFewg3dpump",
+      "amount": "42659641180",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1484503",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1437194",
+        "netLamports": "1423672"
+      },
+      "rowHash": "fb2a85ec2f9dbcf73a920f6516dd43709db66f77acdd46904c121daaa38b6308",
+      "checkedAt": "2026-12-11T19:21:21.786Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7pbfDkFq6JrkJ1sZF4YUm3i12pgVJL8p5JnDY5Knh2ap",
+      "mint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+      "amount": "150050044055",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "154400970",
+      "result": {
+        "kind": "executes",
+        "outLamports": "134555790",
+        "netLamports": "134544102"
+      },
+      "rowHash": "9788039723e1d18c4c2f10c741687a94a9c38cdaecf36de3071a998b55f489c2",
+      "checkedAt": "2026-12-11T19:21:23.659Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7rs1RZu6BjXJMP76QnSSqqAHfGb3aU7woLDjMxTzAjmL",
+      "mint": "F8shSPpvEtZtAp5avEKBvGZRYf8eiKodutFBoUCmonqH",
+      "amount": "752374",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "21",
+      "result": {
+        "kind": "executes",
+        "outLamports": "21",
+        "netLamports": "-10620"
+      },
+      "rowHash": "b472f18f79596cc1e33c96e89f21f52f5d319639f0b8eba38e7699d54ddacac7",
+      "checkedAt": "2026-12-11T19:21:26.135Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7t8rtJTmenhGdqb2kp8XGHe696VnziJzJoYbGd3sbEca",
+      "mint": "B5uNPxEWB6WU3Rej33iDuX7yobZ5N4kXXckoj8KSpump",
+      "amount": "179029",
+      "classification": "sub_cent_route",
+      "costKnown": true,
+      "quotedOutLamports": "1",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1",
+        "netLamports": "-8553"
+      },
+      "rowHash": "ed4a1bdd570e841458fe733452d815fed68cdb5df6b3a6f8c6ef2ce192617b7a",
+      "checkedAt": "2026-12-11T19:21:28.140Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "7wB7iuRf5MNbf4P5emTos1HbtLcDDG63W3f8MqfoTVCn",
+      "mint": "Gk1WHA7dAwhRrFm4wDzoZVJhm9CN35dkTpwmLFE9pump",
+      "amount": "22588868330533",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "452752646",
+      "result": {
+        "kind": "executes",
+        "outLamports": "452752646",
+        "netLamports": "452744189"
+      },
+      "rowHash": "37827fe1fc02045645391172e83628a8bc146f6ddcdcede63da291b19542f2c9",
+      "checkedAt": "2026-12-11T19:21:30.139Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "833BUzUffQohzQV28KdGTdVR3VgHdxodGStgvurAiJTb",
+      "mint": "CEiGQGYpAtgP6X6RSusNg17UBEAYgWBnzsNegLyTETCH",
+      "amount": "2532368202277",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "8847783360",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "a268baac07c997269ab9304ebce5ece72bb41f0b482ac937cc940e2cf4738107",
+      "checkedAt": "2026-12-11T19:21:31.471Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8AjJ4b76Bhd4WoneNAdZBMmTcVBbA7sZgy64TAwHXvDD",
+      "mint": "GWe3TNg1UPxeaSazxK8U49PDAqXCaX9Jc8zbttFLpump",
+      "amount": "21994251969813",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1343630397",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1345741041",
+        "netLamports": "1345724945"
+      },
+      "rowHash": "262873f505b94ae181eee1c6e024fe48ba03aa1a4c14950485b949d1db8b54f7",
+      "checkedAt": "2026-12-11T19:21:33.540Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8BPW5V5eBtukTTjAyue5PLRXn2vCP9u1XMxVuRTQ68GM",
+      "mint": "2ivZ5tAGejZ8kABgEN22jNcFeXBZ64MSfFdYV8MFiTTK",
+      "amount": "7997595682172",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "291660356",
+      "result": {
+        "kind": "executes",
+        "outLamports": "291671877",
+        "netLamports": "291664375"
+      },
+      "rowHash": "3a67dd7ccdbb51796f155d85f33faa4c9571faa0017cd14fcbf4d824c9f6a826",
+      "checkedAt": "2026-12-11T19:21:35.343Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8Gebzpv8ZAcrMyZ3vX2wcgYv3aQ9yAS1JiY9RewVmG8s",
+      "mint": "DConJuX43NkDXJKXRrcqvxVTKYgXGygiqYGBjUSpump",
+      "amount": "107072526004",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3139602",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3139602",
+        "netLamports": "3122442"
+      },
+      "rowHash": "d3bdec999dd6046e175fca1c5c7fd8d8ad01ee70605f0792518fffa3ce53115d",
+      "checkedAt": "2026-12-11T19:21:37.336Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8KrghuMeNUpMzRCc86ocSkUxxtkUSvPysLhV7FqaFFjE",
+      "mint": "AEHuUJhtYfs4XTciGNwS2u7wEUuL9qN6HSpRH1iopump",
+      "amount": "366953116773",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "7190989",
+      "result": {
+        "kind": "executes",
+        "outLamports": "7190989",
+        "netLamports": "7180866"
+      },
+      "rowHash": "c06e45cde2458c14f35e869f3e5c3df5a5a837ccbac25cbd42d16121c4f36412",
+      "checkedAt": "2026-12-11T19:21:39.228Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8N7ZGKLATTxERhLHsS8HGMqFz7Bof1q1fwBeEWQSbF6g",
+      "mint": "HdKspZFn94xXWn36YZSfW6sV9rkBoboWJ7dUzpeUpump",
+      "amount": "365770244385",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "7712373",
+      "result": {
+        "kind": "executes",
+        "outLamports": "7712373",
+        "netLamports": "7700956"
+      },
+      "rowHash": "ac0b8fdc67b9a842a84361ed26672ff772fb40ab07c70e45fdb8004cceb58f2b",
+      "checkedAt": "2026-12-11T19:21:41.206Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8RuwCHcrBEugtRT3RTMTEWVgpKffjeuK2YjhBAX6ECCE",
+      "mint": "A4zQMT7ZFC2mM8fZDDQEqCs5bLFifA9XhDAJtHc3Lzbm",
+      "amount": "13442916786288",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2091277041",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2470297737",
+        "netLamports": "2470015889"
+      },
+      "rowHash": "c7acdbec7533a3baae867bbfde05c200353721014d01e82d4d4347574937fd5e",
+      "checkedAt": "2026-12-11T19:21:43.264Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8T9wEMsLYAfukgdVSTxQHAhmdSmRtY8rqkMLGKYMEpYL",
+      "mint": "DvNcJZTiSMD1RBCtZ2J31mh7s42CVCwrzGapv1Lypump",
+      "amount": "11987568",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "2551",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3112",
+        "netLamports": "-11210"
+      },
+      "rowHash": "b4ed69cc481a88c157dadc194fc23d6062603bb1645e1766950402629b004207",
+      "checkedAt": "2026-12-11T19:21:45.037Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8e2LFNVszBc1U6iWGW6bz7SpP3pY9wXAoAmcex8AotUA",
+      "mint": "DFQHUegJWE29Xu3BUxPezqi77uyHURRyxJpdtyvLpump",
+      "amount": "2297487866",
+      "classification": "sub_cent_route",
+      "costKnown": true,
+      "quotedOutLamports": "105014",
+      "result": {
+        "kind": "executes",
+        "outLamports": "102718",
+        "netLamports": "85488"
+      },
+      "rowHash": "ef4334678b55dbe4f03c293472ff7a7ae1291f60f5a4221bf733117cec3c59e3",
+      "checkedAt": "2026-12-11T19:21:47.046Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8mYWGriic9iHf64tMsBDSLDyMa935hNVw2mdURkgfYUb",
+      "mint": "APLPiTjBWzwfZ5U1TBeqLF9XJ7dV7XKGe7j4BZhkDray",
+      "amount": "6558925",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "2165",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2689",
+        "netLamports": "-3920"
+      },
+      "rowHash": "ae679686ecb05fed6d4bdcac5f9f2da2919da708eea36e5ce7a59c6ef86bc890",
+      "checkedAt": "2026-12-11T19:21:48.986Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8psLREEwzZsQuado9AedJoCTDKntSggLd7aSsYSVafR9",
+      "mint": "CGCAyjYxocAGB8Kxyd8ssLx6SYvaNuHWrD6izFyDpump",
+      "amount": "20112072858720",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "571616079",
+      "result": {
+        "kind": "executes",
+        "outLamports": "571616079",
+        "netLamports": "571604824"
+      },
+      "rowHash": "0a2bf6c0b96cf50bb423b0ffcb87cf2f7a145920894a58fa51dd18b984725c10",
+      "checkedAt": "2026-12-11T19:21:51.176Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "8ytpbFtjGK3vEAQmNfQ9cEEYT75DCehMhJ2ShQkWo2N7",
+      "mint": "5wW9mhbwq1HTFh341iimpmrqBB4mfxdXiYhdYBL7hUnp",
+      "amount": "292476035",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "152545",
+      "result": {
+        "kind": "executes",
+        "outLamports": "145764",
+        "netLamports": "130112"
+      },
+      "rowHash": "8ec03fc6368ae24a266b5b4b78575b51e94315c6c319ac8a729565bc906f8e6d",
+      "checkedAt": "2026-12-11T19:21:53.226Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "91DBPdmxnozNjWd79K6jwAuAikdrmEC4dwkykKQMywuS",
+      "mint": "7WMk9U1g4kDafZFjzKkxpDBTqgYKBdnWJUoey88codcf",
+      "amount": "21610227192604",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "462206405",
+      "result": {
+        "kind": "executes",
+        "outLamports": "462206405",
+        "netLamports": "462199973"
+      },
+      "rowHash": "d81457267f0b3dd8716cb4ad4b59bacde7ce5d377a43f54256e216f4b50a7331",
+      "checkedAt": "2026-12-11T19:21:55.456Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "95znotKGUPvTw6rrfDkXRQkHxoAk1cD4pTsA7sttSmZV",
+      "mint": "jzVgAZFQaZ1gwaydGDDMVtSJhU5KfJeXDG38DkEpump",
+      "amount": "19192633333117",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "399595273",
+      "result": {
+        "kind": "executes",
+        "outLamports": "399595273",
+        "netLamports": "399576097"
+      },
+      "rowHash": "060f88e99ad71d3902fd62d2a2134b51412d77e0f1fa119a614ce01e93202225",
+      "checkedAt": "2026-12-11T19:21:57.552Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "98cJE9rSLymHAYvSGnMGEKjt3y7zqUKFvDtqFgMe9DaZ",
+      "mint": "VVV4UdRywr7SLafPHzqXwRCw7myXkmgCtitXUvj8g8c",
+      "amount": "14360170",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "61035681",
+      "result": {
+        "kind": "executes",
+        "outLamports": "56404875",
+        "netLamports": "56385091"
+      },
+      "rowHash": "985bce29cb0fbb9ab4d7a82cc321c0772e743bff39d8efbe36e2393f59bef0ea",
+      "checkedAt": "2026-12-11T19:21:59.962Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "9QAF4V1MeF7cSm1PHoMyQcqvs3paHQSdVdKE51Pwq3u8",
+      "mint": "4QV31UeJJyUVWP2f1qgEz8gUPkf6WyPZyAmGdT8UD8Ld",
+      "amount": "23652901046774",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2707906401",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2187637882",
+        "netLamports": "2187622582"
+      },
+      "rowHash": "c2378bca3fb44fa66e2bb3ce1fcda5f6d5df0822772157fdb35b4d779804d70e",
+      "checkedAt": "2026-12-11T19:22:02.263Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "9b8ymahMyhHKR4FXxPFMpZjEVnMN9KRVnYF8ymsrPa8a",
+      "mint": "FBHnrGdcDNZEFER4gqJdBTq8VnfpxuxhnoEDnDeM1h7R",
+      "amount": "15022047985108",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "343142186",
+      "result": {
+        "kind": "executes",
+        "outLamports": "343142186",
+        "netLamports": "343132923"
+      },
+      "rowHash": "e4b12c338d9ed07e30730b02e2ec371acd38760fdd4968e394893564a223d568",
+      "checkedAt": "2026-12-11T19:22:04.778Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "9cECV4xrvT4iTqcSFBaNYYfvRYywzR11VmKXZ1sXsKZc",
+      "mint": "2nB8hRZcSGKbxpfazRd749nXbWRgG27q6yQcasWcThse",
+      "amount": "21211819986195",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "8748879990",
+      "result": {
+        "kind": "executes",
+        "outLamports": "25885463697",
+        "netLamports": "25885457168"
+      },
+      "rowHash": "27a7e25d0259c825283202675bd53fe28baf94a26bba1bf2c2e1567ba7927192",
+      "checkedAt": "2026-12-11T19:22:06.709Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "9dAtY5ywsgSH3TXCYB6XknSmnkyTmqaCfr5bW8UT9oUK",
+      "mint": "BUP2ZLDDoZwr4HwULNXvqzUWwbY8sg7z4NZtqJQVdq79",
+      "amount": "14470693466257",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "16485258",
+      "result": {
+        "kind": "executes",
+        "outLamports": "16017175",
+        "netLamports": "16005905"
+      },
+      "rowHash": "23593f2bc994862029a4fcfe87d05356256d9aa05e44533657988d9b3d47b408",
+      "checkedAt": "2026-12-11T19:22:08.667Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "9ke3F59FhiE6jCtNBw4F1qaTQrj6jbQZUuMxDftn7BYF",
+      "mint": "Bwwc9n2mPn1k5rGv6UjAudiPPYmQpSzYevddjdmHpump",
+      "amount": "34960303292296",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "8634510016",
+      "result": {
+        "kind": "executes",
+        "outLamports": "8740718738",
+        "netLamports": "8740706270"
+      },
+      "rowHash": "767094b3f6cc2449f818f2b6e0d900c8968212daf25bc92eaf3692d32da934bf",
+      "checkedAt": "2026-12-11T19:22:10.488Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "9qh9X62fotoDtGXBPUghMuHjLtDaTQ1jRKsEw6oeCVun",
+      "mint": "B35R7CancZGBRnxqGPoGoFLdFcpNzdeT5HibewSapump",
+      "amount": "63487392551",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1283030",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1283030",
+        "netLamports": "1267047"
+      },
+      "rowHash": "09a60c1e5f87056bf88db8ef79f81c19e646d55b6623b161f5656fde13da4513",
+      "checkedAt": "2026-12-11T19:22:12.361Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "9tEia71yFo4rHCuE6V7nyvKhcAacUu8oYyjSKCZnHEHb",
+      "mint": "3L7vRKe5CVFfh9H38t9vduN4g68PcNN47oT5cZGJXHan",
+      "amount": "798096508621",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "22039953",
+      "result": {
+        "kind": "executes",
+        "outLamports": "22039953",
+        "netLamports": "22021875"
+      },
+      "rowHash": "508bc3b273f149dac0fe1dbd7a70e447ef52695303e51d0d16653c00dc0a751e",
+      "checkedAt": "2026-12-11T19:22:14.237Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "A2xN6tyVoEDHkP9uEAsKpDFKuCCf9FnNiu3bGP9Yw6Qn",
+      "mint": "82VhQLVH3YMfGvqqqPELtCeYFKi5oC4vFCFQmhtTpump",
+      "amount": "11374069323842",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "325440525",
+      "result": {
+        "kind": "executes",
+        "outLamports": "325440525",
+        "netLamports": "325431231"
+      },
+      "rowHash": "958ff30ae3f4979252c7842345fa5d3352eb5c75ded18b6debe8c17ae4021d08",
+      "checkedAt": "2026-12-11T19:22:16.245Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "A6cbpHpfdD8L8aFy2CAFyHakJFoXrkWhwwiF2JBmm8ih",
+      "mint": "6jrb9NxTa7PHv6PWHaF5mo3ETgeFNJj7oLKzA4jFpump",
+      "amount": "13953824080808",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "359570715",
+      "result": {
+        "kind": "executes",
+        "outLamports": "353004215",
+        "netLamports": "352982865"
+      },
+      "rowHash": "98e3d044b1732b9dff1436d4b66ef13202d71985df1c28a5ed3832156327174c",
+      "checkedAt": "2026-12-11T19:22:18.015Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AHVC3wbjwyUWK5oxSZR1CnFQ7JpfRXfhoRysXw1aCd2m",
+      "mint": "9iUVBSaRPt4TmE5CmTytg9UrqbWdSPnt2i2VEW4Fpump",
+      "amount": "15688171235450",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "370063675",
+      "result": {
+        "kind": "executes",
+        "outLamports": "370063675",
+        "netLamports": "370048022"
+      },
+      "rowHash": "c11922848657ea2fc0630fa3d2cf65a01d80cfb1ce0480d2484d4e954bcff729",
+      "checkedAt": "2026-12-11T19:22:19.965Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AM9ETcqsm5rQF16cWUmhHrspgNbcSxmvvgfaS8i9bE6R",
+      "mint": "BFBcQgqXC4EBg7tFQWTcNqWoaPwTEk4P8mKHjLWSpump",
+      "amount": "26870606628321",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1281958674",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1078262470",
+        "netLamports": "1078043542"
+      },
+      "rowHash": "01b840ae54fd69f84e14c50ddf36e2946e6038cd4e2aa48babc2d5a4882bd629",
+      "checkedAt": "2026-12-11T19:22:21.886Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "ANebXzhYHTSMkadRBq4T3HU2NWCkhQ12RwaPqvCXAMe3",
+      "mint": "3NGW414d3hh36tbwbgWeipV2K7VEqnqjvDxj69KKpump",
+      "amount": "343185604635",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "8618724",
+      "result": {
+        "kind": "executes",
+        "outLamports": "8615958",
+        "netLamports": "8599775"
+      },
+      "rowHash": "c4c469b7ee38eb35e1836a7a17f3d46390bde07f532ead40fd8b629e9bf60fb2",
+      "checkedAt": "2026-12-11T19:22:23.756Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AQNhezi8YkEMMUNioRBidxALu43SP4vhdvH8133kEudc",
+      "mint": "R1wzvySi8G1nQ6v1UykYB3aYe2HUpbY3UQkDtTgpump",
+      "amount": "10518551595493",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "279391860",
+      "result": {
+        "kind": "executes",
+        "outLamports": "275763336",
+        "netLamports": "275747985"
+      },
+      "rowHash": "817c6198a5605b1a68fe339c38031a4e4a418b6ea57635264b613b8be0c1da0c",
+      "checkedAt": "2026-12-11T19:22:25.526Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AWcZPFD33BMJ8GHKRtAsH9gtPaAM5h7Y9wxCJWZd4DRp",
+      "mint": "FrSrp9P3bgiFHwr6h5PQHVh55iC8Dae4eZCKPUo9pump",
+      "amount": "11821718112035",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "255089839",
+      "result": {
+        "kind": "executes",
+        "outLamports": "255089839",
+        "netLamports": "255074332"
+      },
+      "rowHash": "2f448d05706d71e89074420335537ade5686557f5b6d0236b9f97d0330ceaea8",
+      "checkedAt": "2026-12-11T19:22:27.436Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AdVBXM4zp3g2X9P6pspxhmsAF4eq35VYp94TvvUi5TXR",
+      "mint": "7oL12fS1f7p5RDsbqfxxe2WpHBdcEue8ezaGu1KY8fDz",
+      "amount": "3659663867",
+      "classification": "sub_cent_route",
+      "costKnown": true,
+      "quotedOutLamports": "77023",
+      "result": {
+        "kind": "executes",
+        "outLamports": "77023",
+        "netLamports": "66623"
+      },
+      "rowHash": "41fc37fdbfe37b93c7af3e9d8ac7ffc843b74c0b2a888e399d303f85446e90b5",
+      "checkedAt": "2026-12-11T19:22:29.447Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AmpHYGvgdLLtjv6yYz6nwScxb6ads5zSVt4Q5NC5bUZ2",
+      "mint": "7TnXXR1ytJ9PZDxgSA8VwbyKmEWZmiA2YAn55YyVpump",
+      "amount": "20398123837201",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2926742011",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2549576059",
+        "netLamports": "2549565659"
+      },
+      "rowHash": "151f9e43d0760673ecfbf3deb57659792bf089a1125565e917874cf84bebab6d",
+      "checkedAt": "2026-12-11T19:22:31.221Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AnznY3LNAXvH4G2QYxCpGM9euDLzsFDhMgoB8LGaBszP",
+      "mint": "BzoYWZL3fXC5KkzkA6dEh9pBKcv9NAqwkTxJReNxpump",
+      "amount": "18737198501413",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "460037570",
+      "result": {
+        "kind": "executes",
+        "outLamports": "460037570",
+        "netLamports": "460027326"
+      },
+      "rowHash": "2db151a31b701ccf879e9c6e3fa8fea5f444a131fc64756cbbeea1df5571223f",
+      "checkedAt": "2026-12-11T19:22:34.052Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AsRDecEN1CHAw9SdSPTuhNTW74bmsChrP9YRpN9UCvMT",
+      "mint": "82vduQN17bqRQQvzBgA1gDSknoaTCc1qCUu2dNTNpump",
+      "amount": "92496172433",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2355543",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2355543",
+        "netLamports": "2344135"
+      },
+      "rowHash": "a0757e3ef454e85675b56aa714ab96a2adab9d86dcc3629ad51ecdeebad6ae7b",
+      "checkedAt": "2026-12-11T19:22:36.080Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "AtVqyhLh5UFoYrSZieaF2A27GrKasApvmRD4FrmiuUby",
+      "mint": "GTBxUiw6wJdmmkCGZgRHLyYxqu1vG4KtRpeox6yDpump",
+      "amount": "69166266",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1440131",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1465890",
+        "netLamports": "1448635"
+      },
+      "rowHash": "57093b548e1034a175d5b19b22c957351957e48798ed7c966c88fa206808e93a",
+      "checkedAt": "2026-12-11T19:22:37.971Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Axw61x7Q6e4UBGHiG92Ua62m8FA4uTp5B5SqH3SNW3dd",
+      "mint": "BzPyyYCTmQNq2BcfQ4ANAvCYk54rnmQEXMFvFT8RhWMi",
+      "amount": "20342082377021",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3335156840",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3214971340",
+        "netLamports": "3214963424"
+      },
+      "rowHash": "c4d5e76ea921dd3a7578210c21a85734292a9c46afb9079fd93beb3156c41a06",
+      "checkedAt": "2026-12-11T19:22:39.728Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "BKkn8pDpRTGw8Nu3Rqonte8P7GBCue4DjTrMvwumJckD",
+      "mint": "7CfBFQGQMHzEFd9ayBzUUihzCoFrhfYggn5eW2QmBAGS",
+      "amount": "1379866771641248",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "106076761",
+      "result": {
+        "kind": "executes",
+        "outLamports": "115448068",
+        "netLamports": "115436315"
+      },
+      "rowHash": "6821b6f4a32be42d64cc6f0864cd6f8ad0dbeeada4b8933e2c02e9b72cd74fa2",
+      "checkedAt": "2026-12-11T19:22:41.626Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "BTXXxnxaf4PKpPGsqsGqkpLj5W4GcDA1cRkcGXE2MeHb",
+      "mint": "5dvXTZ5qwgafnHtwu3Ls3QrWx1U4LQsFeCuJgkk4QEC6",
+      "amount": "163310519",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2431483",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2352617",
+        "netLamports": "1028992"
+      },
+      "rowHash": "5bf67218510069f33ccf4fb5ba284f0b1f5344654b83c0bd834717919258694f",
+      "checkedAt": "2026-12-11T19:22:43.607Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "BmzS3kLEWxA5LcnqGs5UcZLv85p56NCUu3Lw3rc4sWRe",
+      "mint": "4htgg1WaAis8nui7d5PrHiou6YyNykzzA35yA53Vpump",
+      "amount": "14352295761173",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2167309363",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1913484970",
+        "netLamports": "1913470512"
+      },
+      "rowHash": "7c2a1020542456e0faac9e000bd979409c088621c38f123fc9a9e3ec15751fd6",
+      "checkedAt": "2026-12-11T19:22:45.466Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "BnSCxJBxRhav8ykvdvUxiZUkKEMEVCmyHfu6TVhG4TM1",
+      "mint": "cYHQyGqYrLA8Sob8B7qbU8Lqm6xSbR8r6jcH2pmpump",
+      "amount": "273742",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "6",
+      "result": {
+        "kind": "executes",
+        "outLamports": "6",
+        "netLamports": "-18215"
+      },
+      "rowHash": "0e8e71ec2217612148763800d39e60bad983145f5bad652e54632a54a10ca6bb",
+      "checkedAt": "2026-12-11T19:22:47.423Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "BxLk8aoFMghvz4VcadGYkDpfVzjwiGZ1wCG2t9AEmep2",
+      "mint": "22rWiyDiY9GgxSrFiWC2vX1GxNxjkvrRPmZJDzv9pq6X",
+      "amount": "20276686689545947",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1014759101",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1014673496",
+        "netLamports": "1014665857"
+      },
+      "rowHash": "cac7c9b1d9c6140f29ea123ffc15d2dd50fe97eaddb9a189d55e0d5c55186e6f",
+      "checkedAt": "2026-12-11T19:22:49.309Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "C1yLhMQamVHsLAWC1LQjhX4fBUgMtATuucjzrDB37L1p",
+      "mint": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
+      "amount": "5635096516",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "45383164",
+      "result": {
+        "kind": "executes",
+        "outLamports": "47080093",
+        "netLamports": "47061739"
+      },
+      "rowHash": "b3db04a274285bff14df52418bc765b1c4cdaaa8d8450145513d9b86cc060734",
+      "checkedAt": "2026-12-11T19:22:51.304Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "C8KA2GmHSNhX6p9ekxQq2osr6GQeSY8PMr2eUR8C5HnP",
+      "mint": "6v4XyHhHj6uNsach9W4u59DntpdB7Q216E9fx37upump",
+      "amount": "4290457735761",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "118422104",
+      "result": {
+        "kind": "executes",
+        "outLamports": "118422104",
+        "netLamports": "118404214"
+      },
+      "rowHash": "95ec3f7a4f65d814d35873c81c3d260af4aecb9c994fee4dce8cc9db1c28224e",
+      "checkedAt": "2026-12-11T19:22:53.225Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "CLWwCjpGbs3HmvAVoGNnCnhheFbv7oVL4KxYp33u5D1q",
+      "mint": "791HdUUuGpWBhbbDJWecGnDoSRzWtFcCHpQRv9qZPXXg",
+      "amount": "24361751817184",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "721967605",
+      "result": {
+        "kind": "executes",
+        "outLamports": "721967605",
+        "netLamports": "721955517"
+      },
+      "rowHash": "09b9a54309ecd851b35d6922e91627c5750c5afb6eb3e2155de1cd72e288fefb",
+      "checkedAt": "2026-12-11T19:22:56.251Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "CLwyLyXUj8FaAn8w4MoLRsZHCRu2VG4hioTKAeVHhV4t",
+      "mint": "J7HcmMsExg5o6TB6sL3aTz8LUWKtXxqj82AkFzXFpump",
+      "amount": "21174651646023",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "661028057",
+      "result": {
+        "kind": "executes",
+        "outLamports": "660955767",
+        "netLamports": "660942108"
+      },
+      "rowHash": "1f7dcac332c54fa71355f39ed0eca845d74e3a57c09cbff34e9b5b636baaffdd",
+      "checkedAt": "2026-12-11T19:22:58.900Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "CTP9ruUUHYo1SngvEdfucYjnEkwiNP9ELoryM4vYEAQt",
+      "mint": "4Ukp7Q68NhudLJfoRSY9BvjzQRvJFhPXR1W4vQ8v8tNd",
+      "amount": "21140074067381",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1535438878",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1627978442",
+        "netLamports": "1627911852"
+      },
+      "rowHash": "94b0d8d7e3217a69ed4ad336f4a717e01c796a6049993c3cc573db294c10bce1",
+      "checkedAt": "2026-12-11T19:23:00.933Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "CZKLqS43qHBYWh5eGu4TKHWgo6XvcSVZup84nNwyDKP1",
+      "mint": "he1iusmfkpAdwvxLNGV8Y1iSbj4rUy6yMhEA3fotn9A",
+      "amount": "46512801",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "55788690",
+      "result": {
+        "kind": "executes",
+        "outLamports": "55775614",
+        "netLamports": "55769664"
+      },
+      "rowHash": "599580ff053da6b071f44c97903aa6808be84c45a89ea78708acb744c4e21bbe",
+      "checkedAt": "2026-12-11T19:23:02.743Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "CaMwbmnn3rjR7Y7EYDiMkRaZAby98xC6NNWPQz1GmQ7E",
+      "mint": "KBFpj79o9o6seVPNGsxLiHJNS1FRJxttatWNun9fgan",
+      "amount": "5000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "9",
+      "result": {
+        "kind": "executes",
+        "outLamports": "8",
+        "netLamports": "-9671"
+      },
+      "rowHash": "708fe493a0c30c83d1865ebde35f233aa29aade356a378d0bb452bd652b77711",
+      "checkedAt": "2026-12-11T19:23:04.642Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "CeTUUk15TJ3MM6DR6qpTXjfQhbZ4NUFyT43x8njHS1cr",
+      "mint": "8cWGfiHyKqxgLrLtkPt2NnLkSUV2JbcLBf4RN6Fapump",
+      "amount": "26354543189186",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "735098178",
+      "result": {
+        "kind": "executes",
+        "outLamports": "734363575",
+        "netLamports": "734352348"
+      },
+      "rowHash": "b9e95443271aea9b6db73f25c35011ee78045b37c4cb44a8e18dd575417930ed",
+      "checkedAt": "2026-12-11T19:23:07.485Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Ci7aTviGmCHqwXD7pDUtEzs8tJa4nFVk7NHPbQAH2eLT",
+      "mint": "4zGJRZMC4aUWh1FkoJj9qvRsyuGWrUBQJcF5fa9kpump",
+      "amount": "18416113164879",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "418386137",
+      "result": {
+        "kind": "executes",
+        "outLamports": "418386137",
+        "netLamports": "418374916"
+      },
+      "rowHash": "08b74916ce11f6ca5fcffe5ef517f1c4b70120782f0eee756c0e4f552778812a",
+      "checkedAt": "2026-12-11T19:23:09.383Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "CifehTEUA4gEr7PozeKa7LvSRxLajM1EKahttxrLrYzc",
+      "mint": "3fyXSwp3XVua4WoPzikAbFvTXiNoYvAKVNd7YFq4pump",
+      "amount": "73462066133",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1830192",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1830192",
+        "netLamports": "1820613"
+      },
+      "rowHash": "66dc4fe11129ae54537ca0367497b5a0623b16ee0295a3f9b132827712e2ca6a",
+      "checkedAt": "2026-12-11T19:23:11.910Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Cnpbk2DfeSSSTBQZBectqvBkoPPaJxhMhCZKYnWKxV26",
+      "mint": "s6ed5xcpPVhRgRPfWb8xL7Nt6DvzGR66uyW3ysQSpzX",
+      "amount": "25087144942116860",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "55",
+      "result": {
+        "kind": "executes",
+        "outLamports": "55",
+        "netLamports": "-6526"
+      },
+      "rowHash": "a030124afd293a0de628ed14ec1954545a530805a8b48fca580d7125af8f0a84",
+      "checkedAt": "2026-12-11T19:23:14.203Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "CoTxh79ndKhLEtJNs5dBiEZjPfniiESdZxX7F1Crr66R",
+      "mint": "8LzQzUyVX2uq2U5wsHumfQUDtcgAAVpykhJaCbv3pump",
+      "amount": "30911580499",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "911284",
+      "result": {
+        "kind": "executes",
+        "outLamports": "901326",
+        "netLamports": "892524"
+      },
+      "rowHash": "e65a577549c49358e32fca79ab34ba1a0611e6094ce131d30ed62743d1e928d3",
+      "checkedAt": "2026-12-11T19:23:16.347Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Cws3ASY2iHBbmuf68QM6JJvXygwEbnzqMSrWSKyAnV77",
+      "mint": "DJB1rLDUggPiigFmknMuo5urhsJeM1J5k17vWNAspump",
+      "amount": "15301621403507",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "446136129",
+      "result": {
+        "kind": "executes",
+        "outLamports": "446136129",
+        "netLamports": "446127985"
+      },
+      "rowHash": "782f67b11c9258fd13605e62804a0fbe7b37109b44fa850084d16696f6cce9a0",
+      "checkedAt": "2026-12-11T19:23:18.371Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "D124gNVzeB1X7uXfNVw1Rn6HEC1VxkpBLr5xyrwcFoAq",
+      "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+      "amount": "1557382890",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "320866546",
+      "result": {
+        "kind": "executes",
+        "outLamports": "299945895",
+        "netLamports": "299937319"
+      },
+      "rowHash": "64c921f1fd2548a3b09732ae63a9e162c958676cfb5e64d688feca415fff5ed2",
+      "checkedAt": "2026-12-11T19:23:20.233Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "D6gxtG5Ds7Z93R76ZyWGGGaFSMqsVKGZBXL3V1HicyEF",
+      "mint": "C6XQfwrPs9pzFbv6PppeEuibQM9Z9mH48sA7JqJMpump",
+      "amount": "11233702931597",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "493625122",
+      "result": {
+        "kind": "executes",
+        "outLamports": "451698082",
+        "netLamports": "451686768"
+      },
+      "rowHash": "7ca2bb15605afb865ab85ac1ca1f477934adfe99dd39d80de08aa0cad5d7a683",
+      "checkedAt": "2026-12-11T19:23:22.431Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "DXgdn5HxboAKznRftMSbFRF3ipgUUNo8aDTd96fyjPVA",
+      "mint": "Cm6fNnMk7NfzStP9CZpsQA2v3jjzbcYGAxdJySmHpump",
+      "amount": "5308885881",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "458052965",
+      "result": {
+        "kind": "executes",
+        "outLamports": "417498590",
+        "netLamports": "417487376"
+      },
+      "rowHash": "b1499685b8d74621dd79c1005006d2aeace321a10be01755d72f3b5cf8d08852",
+      "checkedAt": "2026-12-11T19:23:24.286Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "DovrhW7fVFxio4JPx8kqkgfakersmKfqPYzswZkshMzw",
+      "mint": "3ACpP47VLHEnfkoymbT5af1uqm9QXEy4XS8uoS81pump",
+      "amount": "81000460761",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2112734",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2112734",
+        "netLamports": "2094858"
+      },
+      "rowHash": "f5359a977b335acdd4d58cc385f7bdb910cd5add85e71f34e1d870e4a9d647ca",
+      "checkedAt": "2026-12-11T19:23:26.868Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Dtb3LfJsDdEbARybuJARA4g3PNYXsSrTY4SiMc9CBQT3",
+      "mint": "3MQcHAYRjH2QvRPpEwK82Cwq2h9ns7trFcez2dFapump",
+      "amount": "26454435235334",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "932705484",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1256160720",
+        "netLamports": "1256145302"
+      },
+      "rowHash": "bad91978f0f5ee0f7b01fc53dc2cb334deb68919450003a59a408ad85addc4de",
+      "checkedAt": "2026-12-11T19:23:28.738Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "DxNRXHLECkFDHUrGg2qoRmSoZD6CcPnxYJ3tSyC5d5T8",
+      "mint": "2jfBjJ2yVPmMugi4RHmMKbV1TbhYvXTLRq6iSaENpump",
+      "amount": "13280965483876",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "307857898",
+      "result": {
+        "kind": "executes",
+        "outLamports": "307857898",
+        "netLamports": "307840528"
+      },
+      "rowHash": "9f36e474049413d3bec1107130b431a094df2c1f5f2eec6522e74dd4184bb627",
+      "checkedAt": "2026-12-11T19:23:31.170Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EAfTwuTEUuAN97FtxrRxq7cBCx2xfwyPSRsjZ13NPaU9",
+      "mint": "84tAcSK5L9kuQEVM8C8vMHXnfdA83nGBT2nYfSbPUcAc",
+      "amount": "23074189289945",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "943276196",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1085122651",
+        "netLamports": "1085106468"
+      },
+      "rowHash": "ba2dd7bfc5ef0e435056bec30358f39e116663f54c32dad181afb264d1ac3901",
+      "checkedAt": "2026-12-11T19:23:33.109Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "ECxVoAj8zAAS2GeeobuaUfEufQAQvgNVBqzkXcfT9H5S",
+      "mint": "6UpQcMAb5xMzxc7ZfPaVMgx3KqsvKZdT5U718BzD5We2",
+      "amount": "15559535",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "207755499",
+      "result": {
+        "kind": "executes",
+        "outLamports": "212085628",
+        "netLamports": "212072507"
+      },
+      "rowHash": "5965a7fb89a1620b0eee64d3f67a31db0ec03159da3f10270542fcb068a32f02",
+      "checkedAt": "2026-12-11T19:23:35.199Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EEBQ3LDEnSt5znngirnirgeh3DKNuYXLXcyETDBoW6YN",
+      "mint": "6SWgjmuTyPAcYYU77Mzf1gE6QA7ZcZsbsfiThz2cW1VF",
+      "amount": "6695117985",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "14674",
+      "result": {
+        "kind": "executes",
+        "outLamports": "15458",
+        "netLamports": "8695"
+      },
+      "rowHash": "03c6101be960609ebeb879c20be0cada262053b0c2d2b618d7f1567cc3e108e4",
+      "checkedAt": "2026-12-11T19:23:37.126Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EJ8zv6rMwCF2fWEBR6XdtZ9WN8mcrhLEV1ewTv3dUz4u",
+      "mint": "Hro13BiLAKoSdzUBELiUjRLgKKhK7nGibo7hPccpump",
+      "amount": "22832478475606",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "688146312",
+      "result": {
+        "kind": "executes",
+        "outLamports": "688146312",
+        "netLamports": "688136863"
+      },
+      "rowHash": "8deca321d3bdfc9b7a7f25e3e42d70f7816044af0ecbe64bdaebf7e43825b56f",
+      "checkedAt": "2026-12-11T19:23:39.563Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EPKSV9Z437Fyv3Q8gkpSJ57PN4cbQX5xVZ4S7BDSkkgX",
+      "mint": "EqRZn9nH4UPb36AVLuigzRfufa1z8b744vWpt5tjpump",
+      "amount": "15781462444129",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "383170006",
+      "result": {
+        "kind": "executes",
+        "outLamports": "365040039",
+        "netLamports": "365028256"
+      },
+      "rowHash": "6b737bfe7862d35d0b29866b4a8f123c1842e3bf9c1b1c2453a97dde6cf8df29",
+      "checkedAt": "2026-12-11T19:23:41.444Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EQdbMFJE6MWPQ6sutaXTN1jxr3CvoTbp9dSDSaM7g5vy",
+      "mint": "2hBp6ZuBDERQVeirAT3rohiv1eaDq4cahefmN2icNGum",
+      "amount": "21558705735897685",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "57803",
+      "result": {
+        "kind": "executes",
+        "outLamports": "57746",
+        "netLamports": "51879"
+      },
+      "rowHash": "db96d1a9c2efbe27c6747d22e80764c2bcc1048e80468fe378fb654be4c6986e",
+      "checkedAt": "2026-12-11T19:23:43.458Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "ERNmAhmLSMb6Lrmzri1MuuHpdCPn1tmXzS8HEW7M4Lgv",
+      "mint": "FBZMJJwo5NHznVjqb6kUiwVRa4ewSkUt2mLkuaYhpump",
+      "amount": "16729687399105",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1051085418",
+      "result": {
+        "kind": "unknown",
+        "error": "No usable taker transaction (HTTP 400)"
+      },
+      "rowHash": "0d0dd38818185d15c37a09b6d23eb85cb31536c1ce446da4f6e0c69efe9ed55a",
+      "checkedAt": "2026-12-11T19:23:45.009Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EUfs2BBUQv6mVdLeiAUSbqj81coXiD6a3p2T8jZiCUzM",
+      "mint": "7WSRd9ixYPhvqUoNUDew2tqasuD7JoXY2FNngtqppump",
+      "amount": "12320672681439",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "278571549",
+      "result": {
+        "kind": "executes",
+        "outLamports": "278471017",
+        "netLamports": "278460935"
+      },
+      "rowHash": "0275d7ae0397f11dad42969823674300e36f4d58d16613a3957c3445b0a67d8d",
+      "checkedAt": "2026-12-11T19:23:47.513Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EZvovt8do4ThXNE5VFoCj5p8GvAYnC2Q22gQjqwGZQf7",
+      "mint": "68RUKJSkhT7Z9itn2tUhCzR7t2pbBahqjgG8qbkB5Dux",
+      "amount": "18738237680",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "634644",
+      "result": {
+        "kind": "executes",
+        "outLamports": "621810",
+        "netLamports": "607982"
+      },
+      "rowHash": "204b535514b48db72823a296c14f1d7a5eda2e1ee0855fa044d54d8f67866a1c",
+      "checkedAt": "2026-12-11T19:23:49.882Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Ejd6bfu4GEKQfX9H4Q1AJZiahGQmsTr7w1584G2ucWzm",
+      "mint": "46r3nAckeanGNMkG9StKwwhHye6qHS6LtwkkDg1SETCH",
+      "amount": "17492501927927",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "11287172960",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "38eebd932657467b5843ddde76b798c1e077f4c3d72be33b3cff1b3ba383d100",
+      "checkedAt": "2026-12-11T19:23:51.173Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EmEEysy8ALbbyWRCmuyUyvVov7WWeeayrfqoguQoSkjN",
+      "mint": "5W3C73jSjAyHipuC5ucw5477gs8dXKpppoV8QuiA7n9F",
+      "amount": "22750828281134",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "651525118",
+      "result": {
+        "kind": "executes",
+        "outLamports": "651525118",
+        "netLamports": "651508535"
+      },
+      "rowHash": "b8fab02b16b40c078438392fdf464e55fca452b6de74f314d531a61c0d15ad7c",
+      "checkedAt": "2026-12-11T19:23:53.536Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EnJbocRmjiFWxresPCX3kxpXzkFhyZvVtpazMYzgXKDJ",
+      "mint": "Hi5QUTZsKHAH5zq7ss95XxuujyCELup71BtXw3Q7pump",
+      "amount": "12736118894263",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "635375067",
+      "result": {
+        "kind": "executes",
+        "outLamports": "650534885",
+        "netLamports": "650518832"
+      },
+      "rowHash": "ac35a624d67f87fef14f57207741e533d910758482b6c84bc89585159515ee46",
+      "checkedAt": "2026-12-11T19:23:55.753Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "EqrioCF9KM9DqtW8wpynUro41rra2Bgx6GVU5ZgcqyWE",
+      "mint": "2qgBJXR2xpYsKgukBTE9ztkAGsG4TS1tXhr6A2RWpump",
+      "amount": "235256682603",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "5140061",
+      "result": {
+        "kind": "executes",
+        "outLamports": "5244812",
+        "netLamports": "4965940"
+      },
+      "rowHash": "12086113de7dca9efba92bf38a06939793ce8e63cadec89bec0d7e513c0316d2",
+      "checkedAt": "2026-12-11T19:23:58.908Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "FBhapFZfuAGCUk5jjdbKG3E1Z2XZQG8DrxdHqrfZyCk7",
+      "mint": "FBKkoVcXaHzpLHheCRnPk3zvLgiqhugbwGcegc9Ykvxx",
+      "amount": "15520527571779",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "786876277",
+      "result": {
+        "kind": "executes",
+        "outLamports": "847101181",
+        "netLamports": "846836253"
+      },
+      "rowHash": "03cbfdfb5d2703a0c260e00c80bae13aaeaea5ad9222136cce22b1d53dde2382",
+      "checkedAt": "2026-12-11T19:24:01.360Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "FCCMgFUSSHcm6T2j1KQoDeThrv718PmYxR2H2WhMyy5J",
+      "mint": "7sWA8VQ8Wv6UcTMgVo779zyNy9ezuB7XDddKXgJTpump",
+      "amount": "22923694623453",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "212133197",
+      "result": {
+        "kind": "executes",
+        "outLamports": "245615137",
+        "netLamports": "245601852"
+      },
+      "rowHash": "08484528b9747d568a8121f254076bef49bea126f5cae6c2e49d08f451442312",
+      "checkedAt": "2026-12-11T19:24:03.514Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "FFXrSCuyM1mop5hBeuqkbYQCPARyxBYE2Wx6AyuEDLLG",
+      "mint": "83LzJNgASvxLQaAyVg9YVGoAWKiHot7oj5UKjKtLFBZd",
+      "amount": "7427580002350",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "67735782",
+      "result": {
+        "kind": "executes",
+        "outLamports": "54656259",
+        "netLamports": "54645801"
+      },
+      "rowHash": "6c3d9dc92da06f3e8474d7819f844b88e7b932ace8d6180765a641468babf472",
+      "checkedAt": "2026-12-11T19:24:05.586Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "FKCC9qaw3yJmQK1oqhb4DPWJtW3s64ebyTZmVFJeZAjv",
+      "mint": "8PPBwReYK4w6iToNmhQqVCepp569CWQ56QC4VCf1pump",
+      "amount": "19872500324401",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "451239106",
+      "result": {
+        "kind": "executes",
+        "outLamports": "451208043",
+        "netLamports": "451189970"
+      },
+      "rowHash": "5b17a31e2ab5808544e462127941055a190a98b31757ee6c806714d20a5f4976",
+      "checkedAt": "2026-12-11T19:24:07.589Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Ffd9yyKjmrt9NYGxQXW1NUWNJFuQv3pDEenzAh8QLeQk",
+      "mint": "CuP5Ng85HiCdHiKnc9pKe9MVEVkJDHmMsyEvbXHopump",
+      "amount": "131352489742",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3812514",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3812484",
+        "netLamports": "3802342"
+      },
+      "rowHash": "43e0f310c7341ce3b930091735051a58fc88ee3a1cdf3d74ddd4ddcb7757301f",
+      "checkedAt": "2026-12-11T19:24:09.503Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Fn3dXtSAanfB3cW5A8oo3ntHuMATFXwTseJs5Fw6RgEP",
+      "mint": "B34nXKzCgsJb9ChLuSHPRpXLE3WFSWyeT8Cqkzzmpump",
+      "amount": "27793902182",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "89656382",
+      "result": {
+        "kind": "executes",
+        "outLamports": "117331980",
+        "netLamports": "117323683"
+      },
+      "rowHash": "89fadc2421f96443fb1af4e18fa87de004211c67a54140c198e39f63696bde87",
+      "checkedAt": "2026-12-11T19:24:11.371Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Fpw3s4nfs1tmAmFDDEYXeun43Nd7HCWHJZQXWB7Pcukq",
+      "mint": "2tiBLXDx13xNgJiW8cq5FVk4PNBJ15CgnkrtMNpfLoat",
+      "amount": "18017393654352",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "6529111254",
+      "result": {
+        "kind": "executes",
+        "outLamports": "4580640538",
+        "netLamports": "4580633781"
+      },
+      "rowHash": "4b545baf172f8dbb7f7572456da2a9464ba562e342666bfa10f8d0fa68db66de",
+      "checkedAt": "2026-12-11T19:24:13.281Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Fv7TBVWwFAURHLV8tFxewRUVbMYE3sojdEs3byheshJw",
+      "mint": "49MzMvX1efkhCS71TqRyn27pvUdNDFyJrWEgNUazpump",
+      "amount": "10073612673170",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "203502878",
+      "result": {
+        "kind": "executes",
+        "outLamports": "203501849",
+        "netLamports": "203492527"
+      },
+      "rowHash": "490cb63ce3f70b9bf4b57bb30e28959059dc0854da6d4ee813471331a91a74b0",
+      "checkedAt": "2026-12-11T19:24:15.389Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "FyQhcACv3PAy5KpNoYPTGPDFHQYSsg1tgk5Ez2aWcq2N",
+      "mint": "FdLdDcwkFYTSZTuqAZTE53nFLwGVyu4jcS1GRcNAnQyN",
+      "amount": "19304711393229",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "555201825",
+      "result": {
+        "kind": "executes",
+        "outLamports": "554809510",
+        "netLamports": "554801874"
+      },
+      "rowHash": "6b7208dc4bb08704acc601ce0f82fc1405d662b808904fc1de6b8979da3df1f1",
+      "checkedAt": "2026-12-11T19:24:18.360Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "G3JuAAWuRtwfjr5cKPN6NcX2Z9hU2VNtrTvgveKrB8MM",
+      "mint": "HZaqG2tQp82rWueMWVAAvsVdHZh1GUXzbKFqBAdLpump",
+      "amount": "9904170568647",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "1100676337",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1380087542",
+        "netLamports": "1380069659"
+      },
+      "rowHash": "f7eb959e0259fae64980ba86f6704492bbe5be405fbb19bf7d86182738c9a76f",
+      "checkedAt": "2026-12-11T19:24:20.806Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "G7R6dgPup3FvT8ddofEQCJSWy2G1nNaXfYdVMRo2Mrfr",
+      "mint": "AA39p6RQP2a6zX2tHwnaSR8wY6AyFftb3wxKrDqMpump",
+      "amount": "23367322324487",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "533360478",
+      "result": {
+        "kind": "executes",
+        "outLamports": "533360478",
+        "netLamports": "533351715"
+      },
+      "rowHash": "6d9662c3ad67e44f07a3b1c603c241a254f0c41ec9852779c5a2a7c1638bd506",
+      "checkedAt": "2026-12-11T19:24:23.517Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "GL3YpZonc5qSGVtksQyDMb8Ztm5NUf1jJFiSyv9w6xtT",
+      "mint": "6KDpQM4BVDdtAkjtyFDiBCkbii8q8BieEyXXm6kNpump",
+      "amount": "13640123",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "3057",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2877",
+        "netLamports": "-5156"
+      },
+      "rowHash": "34f3d7596cef1123442df233408c2563e9e06a7acbf0a198d5091d02e2c44f01",
+      "checkedAt": "2026-12-11T19:24:25.692Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "GLNHwhfABVYrF4or3TuaJrV9GaWZRLCnxgVARf8ap45T",
+      "mint": "BZERM5ET7txBTK4mM8pA3fph64marhkvTGEXiwM3pump",
+      "amount": "154101805587",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3704823",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3704823",
+        "netLamports": "3696901"
+      },
+      "rowHash": "785308b0291f12cb3a28f0230f9a7ee3764d0b76ba088bad15a4421b19c06c74",
+      "checkedAt": "2026-12-11T19:24:27.668Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "Ge77MyoW2fHLkhRK43p2p3innW8Gq6UfoexZpt52uayz",
+      "mint": "Cg88HgrzQXXRJSX2oJSRK2p5Zjv1vf15dB4zqwz5Rf7j",
+      "amount": "8426528318285",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "502292550",
+      "result": {
+        "kind": "executes",
+        "outLamports": "387863561",
+        "netLamports": "387855622"
+      },
+      "rowHash": "47a0709f514d1fa72f11b221791914af242a786fd292d4d7023ec751987ce4c4",
+      "checkedAt": "2026-12-11T19:24:29.803Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "GizQXVqf2EB6xewwoRvtkrCJsM4iC268oFDzvQGS2vhL",
+      "mint": "9FbM2HxaEkCcV44XkLhNFEsVhsNbXbkL1T26NfZRpump",
+      "amount": "9021745408205",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "295988210",
+      "result": {
+        "kind": "executes",
+        "outLamports": "295988210",
+        "netLamports": "295978865"
+      },
+      "rowHash": "9f8371ed769a15de7b480cf106908c987302e386004a201dee2ad1fd7c876555",
+      "checkedAt": "2026-12-11T19:24:31.820Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "GkCa45s2anQQ1e7XybtA8g9Qy7gK58WBRXSfendCgMah",
+      "mint": "Ec55zbjSAaGP9DGymJf7rWfhaDrNX3Cex8rdhMj4Fgan",
+      "amount": "5000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "1476",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1496",
+        "netLamports": "-540688"
+      },
+      "rowHash": "ad42901bd781e1f71e8e65eac92a14cc30d74384c68324b278aa65f96e99ffe8",
+      "checkedAt": "2026-12-11T19:24:34.062Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "GryyPuxG9qgUou6x7UPVJT9LhztCXMeEGUWzNtwkmsFv",
+      "mint": "4tqzkSWA9tiWYhzYpSt81We3cVNkrEbkD1tzjFDZpump",
+      "amount": "4143123692289",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "137197154",
+      "result": {
+        "kind": "executes",
+        "outLamports": "137104942",
+        "netLamports": "137086872"
+      },
+      "rowHash": "a5a187f0d1b9a701ba26ced888c0ad6b8dac1e3d25b3a548b1d3117e219ba88a",
+      "checkedAt": "2026-12-11T19:24:36.136Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "GxU8PU5MdU4vNZ9PAsUugQY7VkzMCeN6GGLhz8mFTRnM",
+      "mint": "DLo7yzpiJjSX3cBg5ZNgZq5Y3bXSKz7NjhjKyFKLeNPg",
+      "amount": "31633001374957",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "900148815",
+      "result": {
+        "kind": "executes",
+        "outLamports": "900148815",
+        "netLamports": "900140594"
+      },
+      "rowHash": "73487e4216b6a12f85f3afa72e299a50945936b18e27f2e02d4cf5bc32309522",
+      "checkedAt": "2026-12-11T19:24:38.056Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HDJ1rAhDtqCuiFQqWmKowxzRtwfhjZGDCtQCD73o4CyQ",
+      "mint": "51H7AzyyUAy6AkTPa2g1AMyfkoEoVXZjAKkqyHTopump",
+      "amount": "20009471227057",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "4383187247",
+      "result": {
+        "kind": "executes",
+        "outLamports": "5051465115",
+        "netLamports": "5051457615"
+      },
+      "rowHash": "7de495d419972ca0885b5679ba8acf6099e43412478bc19c91d7d6f37b304721",
+      "checkedAt": "2026-12-11T19:24:40.525Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HEHfrgx7WJt1ivDCnQKW1A1N89QUcGm2NXKbQE7zUoTi",
+      "mint": "GQCGitfVw5LYnj4L4zrNUMYeK9dNxEJi9ZjMwMfQpump",
+      "amount": "175099969998",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "3736284",
+      "result": {
+        "kind": "executes",
+        "outLamports": "3736284",
+        "netLamports": "3730085"
+      },
+      "rowHash": "f1f05f80514e34c8043eaefcd2e7c2eee84329b96983994997d124a5d71c6b38",
+      "checkedAt": "2026-12-11T19:24:42.515Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HSf3UEw52JSaLZ3aESLS5DRuej8ukxGJ94hehgUSKQ3Y",
+      "mint": "ysPp2Bt2j2UQu2tZwtSJz7JxyrmQ8GJcNJE5NyDoS5a",
+      "amount": "53500502",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "196041348",
+      "result": {
+        "kind": "executes",
+        "outLamports": "200986268",
+        "netLamports": "200980183"
+      },
+      "rowHash": "1201a6f053bab3a865fd97b2a996da074aed2ef584611c8f23ca0b75ece15c52",
+      "checkedAt": "2026-12-11T19:24:44.909Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HT2pDi7QnrxBMhpHNiPQsfMYaDaAK9hW4rbDx8JYsYUY",
+      "mint": "FMGe8RStdPc1YR59BBuV5Ui12DEe3Q2zVoihrJBbpump",
+      "amount": "21012179922639",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "6104328576",
+      "result": {
+        "kind": "executes",
+        "outLamports": "7250094196",
+        "netLamports": "7250083054"
+      },
+      "rowHash": "301a22855fa1ce6d844ddf519ff44e1ca73dc58bf7eca13a9ed22b34ddf15bd2",
+      "checkedAt": "2026-12-11T19:24:46.735Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HWnagMk6MGV93wTTgGLBa8TpDjvPZTjuwCT64QULdFvr",
+      "mint": "D5cxcn2MWkVaaovhpMCN6P7Eb6zvAPQ9iFS7DvWPuT5p",
+      "amount": "16401288583213",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "696825385",
+      "result": {
+        "kind": "executes",
+        "outLamports": "695133947",
+        "netLamports": "695123629"
+      },
+      "rowHash": "f8cc9d581d5b19b1c34ec1afa59a6131a8196a37a29e40169316bf2259d34b59",
+      "checkedAt": "2026-12-11T19:24:48.624Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HXcGViHRxijFQyNgKHR2CNc64upmJAxT1ABzHuXhJ6Yy",
+      "mint": "8rPp52zXm6QdaAebE7UPW9AY7SD2XFCrNJTezJmApump",
+      "amount": "20536037090477",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "440671756",
+      "result": {
+        "kind": "executes",
+        "outLamports": "440671756",
+        "netLamports": "440661439"
+      },
+      "rowHash": "235d56dbc0ae47b20ce9331b765d556d660750117d30e2e22ee3b5e51e844ef1",
+      "checkedAt": "2026-12-11T19:24:50.572Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HZc2zw6pnyfoMa6rZCppLXGNmwXu42pymkQNzzrLGj6w",
+      "mint": "BBrfbq5MpD2z6eurn9TrSsJWNEmgMEmdZYbRjZRXQRUr",
+      "amount": "20298666584862",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "10515592503",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2396877229",
+        "netLamports": "2396871990"
+      },
+      "rowHash": "571dffe9ef522c3860fbbd3e543a8398e2d2bd15023e6b1c9230d6fa218872be",
+      "checkedAt": "2026-12-11T19:24:52.995Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HcJvEm79aeTsz89vJRMjsYMBL7nsqDKMQSjLLFeLeb9m",
+      "mint": "BKes6jwa2LQnwtiakPMk9fj6ooKnZVPx5dnDMgCZpump",
+      "amount": "23655936417409",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "667498337",
+      "result": {
+        "kind": "executes",
+        "outLamports": "667498337",
+        "netLamports": "667481553"
+      },
+      "rowHash": "0166ef90a449d41c3a18d1e4ce53914dae885d4661d2f1584a91b55a690693d3",
+      "checkedAt": "2026-12-11T19:24:55.099Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HcvxK1as5DA6cV6QXvXhQnCHaXXVwFNVckzvm3crqWJs",
+      "mint": "9tpHqTJ2d8jMZJjZzsf9MCfnCEmbAjsqjPJ56PzSpump",
+      "amount": "20103495151853",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "20084002226",
+      "result": {
+        "kind": "executes",
+        "outLamports": "24042766950",
+        "netLamports": "24042756464"
+      },
+      "rowHash": "e680107b18c0c5790b0ee742886a435215654a01f68f20563e5c405227599018",
+      "checkedAt": "2026-12-11T19:24:57.396Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HgWum7MsemzxiLviqj3ae4vpzfMwiPWa2JFcP4TT1DFd",
+      "mint": "7YcGjG2KcpVuXn8PFSzKKvRjaDAqdGF4bpYTi5vzpump",
+      "amount": "14312011107414",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1069623378",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1139422543",
+        "netLamports": "1139259757"
+      },
+      "rowHash": "9015d2f876968c03bdcd2adcb2f3a4937ece3a989b10830aa9eb52c73f017e9b",
+      "checkedAt": "2026-12-11T19:25:00.706Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HheuexA5UNgKjgUrSCzAB9AxVv7FcH4U9ykxfopTgwAC",
+      "mint": "8Uk9f5WfJndkC9VkFRLDwEpHgD2KD8BcFbqh5zuBpump",
+      "amount": "19558811356561",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "1667936827",
+      "result": {
+        "kind": "executes",
+        "outLamports": "1035108738",
+        "netLamports": "1035095058"
+      },
+      "rowHash": "f900cefa30b6e6e3b2461fce7a6052003ae2a59be46d2d9a3ba8224cf1dc7de2",
+      "checkedAt": "2026-12-11T19:25:02.727Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "HuAEiZeE47JrEk8QWa3zwZMyqdS8ZikKBeMbqftgiibe",
+      "mint": "xRpQgYKAAA63mA3ARcPcqRHNNVV7X49QQif6dNaNAtm",
+      "amount": "5940884545359",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "335581544",
+      "result": {
+        "kind": "executes",
+        "outLamports": "356786305",
+        "netLamports": "356777152"
+      },
+      "rowHash": "f6ef920e40ddda39ff9323c7d03642e5ddc487a3fbf13c7c5914d30a21a9f0d5",
+      "checkedAt": "2026-12-11T19:25:04.917Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "JBpUnpvY7BJ8atzgeA1xK7HVwVzQu57ZCKqmymzJTrwT",
+      "mint": "AmSLebuF5rPu1GeWswy9TV5baQtQzKVsGGrK5raEbunt",
+      "amount": "150000000",
+      "classification": "sub_cent_route",
+      "costKnown": false,
+      "quotedOutLamports": "43272",
+      "result": {
+        "kind": "executes",
+        "outLamports": "43251",
+        "netLamports": "37779"
+      },
+      "rowHash": "f216e6a9b9addc1a8f0b706da074243565a6820c49320cac33b7292e15c85103",
+      "checkedAt": "2026-12-11T19:25:06.777Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "JCNK3SH6wGGgAfiQXfiG73CErVWgHUHysqXWotndSJcC",
+      "mint": "BJL6UgRceGFc5JVtX7EPrVQdCbertqNtyVdAFWyHETCH",
+      "amount": "4818704748083",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "98567324111",
+      "result": {
+        "kind": "balance_changed"
+      },
+      "rowHash": "d41e83b9a861af8452b4e62960e85cdc52cb1a90655327e4b823bf4d8713c25f",
+      "checkedAt": "2026-12-11T19:25:08.042Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "SoKWZhz3UtFoehcNWDq21M8WCyxUvg6E3fL2iqugvzB",
+      "mint": "7uwr9Zoz8WW9UyRVC22nmmAXRbPoFTUpVjsN8q7kids",
+      "amount": "19613194595870",
+      "classification": "sellable",
+      "costKnown": true,
+      "quotedOutLamports": "536151749",
+      "result": {
+        "kind": "executes",
+        "outLamports": "536151749",
+        "netLamports": "536143220"
+      },
+      "rowHash": "656b12b1ac2862c87598f79815ee45082044eb06a3fef917bff1ba44f6dcf5eb",
+      "checkedAt": "2026-12-11T19:25:09.979Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "TvjRRFdTmgXENfXXaQ2gqjwVtoMsE1X6Zw8PjDEAMWr",
+      "mint": "EcdXB4wZs64UrmfxSPAhSxbwkEDPnho6w6Py8qJzpump",
+      "amount": "13887346905771",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "929421639",
+      "result": {
+        "kind": "executes",
+        "outLamports": "990278774",
+        "netLamports": "990270201"
+      },
+      "rowHash": "d0d19fc358e9a2c978c72989a04e6a8ec9eb44f612e62959a22ef89afb6cef85",
+      "checkedAt": "2026-12-11T19:25:11.945Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "ZywkL1epdnW5NDwZ5fRSo9oFEmFWAfemVfu2iuZEMr6",
+      "mint": "SCGBBnSwnekytGFHgyeHHxPMiN7xDxsWFGg9JgFSTNK",
+      "amount": "4173786251",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "2443033",
+      "result": {
+        "kind": "executes",
+        "outLamports": "2604737",
+        "netLamports": "2394214"
+      },
+      "rowHash": "18a26618ff369584380d69cac333ebe51083872875c485b2528bc53e1d28db57",
+      "checkedAt": "2026-12-11T19:25:13.976Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "mwtHvyf4W792p2hQLBJTno1hCceM6o7iZXRS4sjCAmx",
+      "mint": "J2ghq3D6c5R24SxwYzLWNaU1dbhDNAWg6UqLWmW7SX58",
+      "amount": "519304527309",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "9029323",
+      "result": {
+        "kind": "executes",
+        "outLamports": "8171582",
+        "netLamports": "6326993"
+      },
+      "rowHash": "69ab5b533e7008d2aebc60ed1f334723513f54f23e8863ee2ab1ededc3e98e59",
+      "checkedAt": "2026-12-11T19:25:16.135Z"
+    },
+    {
+      "walletHash": "104ee5f304745f371fc30c82951fe0c88d62d1446beff5947e87e4ebf4670121",
+      "address": "vNvVD7XnEiyPFVYyHEujXkKkAu1zHfhK4zKFLDZvx6P",
+      "mint": "4UYLfNTHRQ6D4e2nYtGGXRTVpsm9Mz5Ak7kZPSogpump",
+      "amount": "15943193629611",
+      "classification": "sellable",
+      "costKnown": false,
+      "quotedOutLamports": "462418141",
+      "result": {
+        "kind": "executes",
+        "outLamports": "477173780",
+        "netLamports": "477160504"
+      },
+      "rowHash": "754849a0539ffdc01c2d78bde5714507c55c9c2aed77c38c7cd2d7a4184e4f61",
+      "checkedAt": "2026-12-11T19:25:18.232Z"
+    }
+  ]
+}

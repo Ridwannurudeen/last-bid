@@ -1,8 +1,10 @@
 # Last Bid
 
-**Open no-market evidence for Solana.** Last Bid checks the exact account balance against Jupiter and CoinGecko. The reference app can offer a nominal on-chain sale when the reviewed evidence supports it. A finalized sale transfers tokens into a public vault, closes the seller's empty token account and supplies a dated receipt with proceeds, returned deposits and fees in separate fields. Not tax advice.
+**Check the last bid before you burn it.** Wallet cleaners decide a Solana token is dead from its price, value or pool reserves, then burn it. Last Bid first asks Jupiter for the exact full balance with your wallet as the taker and simulates that sale. It then shows what selling returns compared with burning. If you sell, you sign the Jupiter swap, then a second transaction that closes the emptied account with a memo anchoring the evidence hash. The server never signs. Not tax advice.
 
-**Status:** deployed on Devnet at [`8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB`](https://explorer.solana.com/address/8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB?cluster=devnet), with initialized configuration, a funded treasury and three owner-held test mints. Unsigned legacy and two-sale v0 reviews passed. Human wallet approvals and their finalized sale receipts remain open. Mainnet is disabled: the authenticated five-wallet probe was inconclusive, with no fully eligible holdings. Fixture, local-validator, Devnet and Mainnet evidence are labeled independently. No tax treatment is promised.
+**Why it matters:** 222 of 225 unchanged balances from the December 10 probe produced a taker transaction that simulated cleanly on mainnet. Sixteen of 30 sub-cent balances that executed, and 26 executable balances quoted under $0.10, still returned more SOL than Jupiter's reported fees. [Execution check](census/EXECUTION.md) · [How other cleaners decide to burn](docs/BURN_RULES.md)
+
+**Status:** the Jupiter sell-and-close path is built and tested against fixtures. A real mainnet sale has not been signed yet. The earlier vault program is deployed on Devnet at [`8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB`](https://explorer.solana.com/address/8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB?cluster=devnet) for test fixtures only. It is not deployed on mainnet.
 
 ## Run without a wallet
 
@@ -31,7 +33,7 @@ Use `npm.cmd run setup` and `npm.cmd run dev:web` in Windows PowerShell if execu
 
 1. **No wallet:** labeled example and real read-only RPC scan. Run `node scripts/market-smoke.ts` for a wallet-free live quote and indexed-pool control.
 2. **Devnet wallet commissioning:** use the approved public test-mint fixture in Phantom or Solflare. The operator dry-run and authorized setup commands are in [the launch runbook](docs/launch-checklist.md). Test tokens intentionally skip purchase and market checks. Submit only via the browser's separate user approval. Wait for the receipt, open custody, download CSV/PDF and self-contained JSON. Never treat a devnet output as fiat proceeds or traction.
-3. **Mainnet, after go/no-go:** preview reads are always separate from sales. Mainnet sales require a confirmed five-wallet gate, authenticated fresh evidence, a distinct program and signer, a tested issuer wallet and treasury, and a durable evidence store. With a compatible v0 wallet and a verified frozen lookup table, one approval can settle two accounts atomically. Otherwise, each approval covers one account. Review any remaining source accounts after the current packet finalizes.
+3. **Mainnet sell (real funds):** choose **Mainnet sell**, connect Phantom, Solflare or Backpack, expand a holding with a route and press **Check the last bid**. The review shows the quoted proceeds, the sale fees, the deposit returned on close and the difference from burning. The holder signs the Jupiter swap, then the closing receipt. Each is checked in the browser before the wallet is asked: the swap must be paid and signed only by the holder, and the receipt may only close that account back to the holder and write the reviewed memo. The vault program sale stays Devnet-only.
 
 For staging, follow the [protected VPS preview runbook](docs/vps-preview.md). Use a fresh signed-out browser to verify the approved origin. Check any external Blink client separately before listing it as supported.
 
@@ -60,7 +62,7 @@ For staging, follow the [protected VPS preview runbook](docs/vps-preview.md). Us
 
 | Endpoint | Product decision |
 |---|---|
-| `/onchain/networks/solana/tokens/{mint}/pools` | Exact-mint indexed reserve check over bounded pagination. A meaningful pool prevents a no-market authorization. Total reserves are not a promise of sell depth. |
+| `/onchain/networks/solana/tokens/{mint}/pools` | Exact-mint indexed reserve check over bounded pagination. A meaningful pool blocks a vault-sale authorization. Total reserves are not a promise of sell depth. |
 | `/onchain/networks/solana/tokens/{mint}/trades`, `/onchain/networks/solana/pools/{pool}/trades` | Require a successful seven-day token/pool check before labeling no recent indexed trade. Timeouts and truncated/ambiguous coverage remain unknown. |
 | `/onchain/networks/solana/wallets/{address}/trades` | Wallet trade cursor pages establish observed buys and reconciled FIFO holdings. RPC corroboration is separately labeled when used. |
 | `/onchain/wallets/{address}/pnl?networks=solana` | Diagnostic source coverage only, not acquisition date or cost authority. |

@@ -2,20 +2,20 @@
 
 **1/5**
 
-Can your wallet sell the whole balance, or does the token just have a price on a screen? We built Last Bid around that question for Long Tail with @coingecko_api and @superteam.
+Wallet cleaners burn Solana tokens they call dead. Before you burn one, check its last bid. We built Last Bid for Long Tail with @coingecko_api and @superteam.
 
 **2/5**
 
-Our five-wallet probe covered 354 balances. 212 quoted at a cent or more. 38 had a positive route below a cent. 66 were blocked by transfer policy and 38 were unknown. Zero had corroborated true no-route evidence. The gate was inconclusive.
+The open-source cleaners we read decide "dead" from price, value or reserves. Under $500 of reserves. Under $1,000 of liquidity. Under $0.10 of value. Neither asks Jupiter whether the exact balance can still be sold before burning it.
 
 **3/5**
 
-The open pieces are a Loss Census, a Rust verifier for native Ed25519 attestations, and a free read-only mint feed. Every feed result gives the checked balance size, source links, observation times and a hash you can recompute.
+We asked. We took every sellable and sub-cent public balance from our December 10 probe and requested a Jupiter order with the holder as taker. Then we simulated it on mainnet. 222 of 225 unchanged balances executed. 26 quoted under $0.10 still beat the fees.
 
 **4/5**
 
-Last Bid is the reference app. It shows the evidence behind a refusal and ties a finalized sale receipt to the evidence hash. The receipt separates proceeds, fees and returned rent. Mainnet sales remain disabled.
+Last Bid shows the live bid, the fees, the deposit you get back and the difference from burning. If you sell, you sign the swap, then a close that writes the evidence hash on chain as a memo. The server never signs.
 
 **5/5**
 
-Next is the larger loss cohort. We'll report positive dust routes, corroborated no-route cases and unknowns independently. Data by CoinGecko API. Not tax advice.
+CoinGecko pool, trade and wallet-history data show where the market and your cost basis stand. The census, evidence feed and Rust attestation crate are open. Data by CoinGecko API. Not tax advice.

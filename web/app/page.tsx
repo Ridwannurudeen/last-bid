@@ -447,8 +447,8 @@ export default function Page(){
     <main>
       <section className="hero"><div className="shell hero-inner">
         <div className="hero-copy"><div className="micro eyebrow"><i/> SOLANA TOKEN DISPOSAL</div>
-          <h1>A last bid for<br className="hero-break"/> tokens left behind<span>.</span></h1>
-          <p>Check whether your Solana tokens still have a market. When the evidence supports an exit, Last Bid can offer a nominal price and a verifiable receipt.</p>
+          <h1>Check the last bid<br className="hero-break"/> before you burn it<span>.</span></h1>
+          <p>Wallet cleaners burn tokens they call dead. Last Bid asks Jupiter for a live bid on the exact balance first, simulates the sale, and shows what selling returns compared with burning. If you sell, the emptied account closes with an on-chain receipt.</p>
           <div className="hero-actions"><button type="button" className="primary" onClick={()=>change('address',true)} disabled={busy||!!review}>Scan an address <Icon name="arrow" size={17}/></button><button type="button" className="text-button" onClick={()=>change('example',true)} disabled={busy||!!review}>Try example <Icon name="chevron" size={15}/></button></div>
           {yearEnd!==null&&<p className="hero-calendar"><strong>{yearEnd} calendar {yearEnd===1?'day':'days'} to 31 December (UTC)</strong> · not a filing deadline</p>}
         </div><div className="graphic-wrap"><MarketGraphic/><p className="micro">ILLUSTRATION ONLY <span>01 — EXIT DESK</span></p></div>
@@ -554,7 +554,7 @@ export default function Page(){
         </section>
       </section>
 
-      <section id="method" className="method"><div className="shell method-inner"><div><p className="micro section-index">02 / METHOD</p><h2>Show your work.</h2><p>Three independent records, one clear decision.</p></div><div className="steps"><div><span className="micro">01 / ROUTE</span><h3>Can you already sell?</h3><p>Jupiter checks the exact token and amount. A usable route stays out of Last Bid.</p></div><div><span className="micro">02 / MARKET</span><h3>Is there recent activity?</h3><p>CoinGecko provides indexed pool reserves and trades. Missing evidence is shown as unknown.</p></div><div><span className="micro">03 / RECEIPT</span><h3>What changed hands?</h3><p>A finalized Solana transaction documents the transfer and payout. Token-account rent and fees stay separate.</p></div></div></div></section>
+      <section id="method" className="method"><div className="shell method-inner"><div><p className="micro section-index">02 / METHOD</p><h2>Show your work.</h2><p>Three independent records, one clear decision.</p></div><div className="steps"><div><span className="micro">01 / ROUTE</span><h3>Is there a live bid?</h3><p>Jupiter quotes the exact full balance with your wallet as the taker. The sale is simulated before your wallet is asked to sign.</p></div><div><span className="micro">02 / MARKET</span><h3>Is there recent activity?</h3><p>CoinGecko provides indexed pool reserves and trades. Missing evidence is shown as unknown.</p></div><div><span className="micro">03 / RECEIPT</span><h3>What changed hands?</h3><p>After the sale lands, the emptied account closes with a memo that anchors the evidence hash. Proceeds, fees and the returned deposit stay separate.</p></div></div></div></section>
     </main>
     <footer className="shell footer"><a className="brand" href="#"><img src="/brand.svg" alt="" width="27" height="27"/> Last Bid</a><p id="tax-note">Documentation only, not tax advice. Tax treatment depends on your jurisdiction and circumstances.</p><span className="micro">BUILT FOR LONG TAIL</span></footer>
     <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!saleLock.current)setReview(null);}}>
