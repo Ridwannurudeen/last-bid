@@ -3,6 +3,7 @@ import {scan} from '../../../src/probe.ts';
 import {pubkey} from '../../../src/core.ts';
 import {coingeckoBudget} from './coingecko-budget.ts';
 import {upstreamBudget} from './upstream-budget.ts';
+import {recordMintObservation} from './mint-feed.ts';
 
 const inflight=new Map<string,Promise<any>>();
 const cache=new Map<string,{data:any,until:number}>();
@@ -31,6 +32,7 @@ export async function mainnet(wallet:string,cursor?:string,source?:string){
   const signal=AbortSignal.timeout(42_000);
   const net=new Net(scanEnv,fetch,signal,budget,upstream);
   const promise=scan(net,wallet,{cap:source?1:8,cursor,source,fallback:!!source,signal}).then(data=>{
+    for(const row of data.rows)recordMintObservation(row.evidence);
     if(cache.size>=cacheMax)cache.delete(cache.keys().next().value!);
     cache.set(key,{data,until:Date.now()+60_000});return data;
   }).finally(()=>inflight.delete(key));

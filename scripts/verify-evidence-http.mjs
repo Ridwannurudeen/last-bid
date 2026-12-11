@@ -59,6 +59,17 @@ try {
   assert.equal(proof.hash,hash(proof.evidence));
   assert.equal(proof.attested,false);
   assert.equal(proof.eligibility.accepted,false);
+  const feed=await fetch(origin+'/api/feed/mint/'+USDC);
+  assert.equal(feed.status,200,'A wallet scan must populate the public mint feed');
+  assert.match(feed.headers.get('cache-control'), /no-store/);
+  const {observationHash,...observation}=await feed.json();
+  assert.equal(observationHash,hash(observation));
+  assert.deepEqual(observation.balance,{amountRaw:'42',decimals:6,tokenProgram:TOKEN});
+  assert.equal(observation.route.verdict,'unknown');
+  assert.equal(observation.pools.verdict,'unknown');
+  assert.equal(observation.activity.verdict,'unknown');
+  assert(!JSON.stringify(observation).includes(owner));
+  assert.equal((await fetch(origin+'/api/feed/mint/'+SOL)).status,404);
   const archived=await fetch(origin+'/api/evidence/'+fixtureHash);
   assert.equal(archived.status,200);
   assert.match(archived.headers.get('cache-control'), /private, no-store/);
@@ -68,6 +79,6 @@ try {
   assert.equal((await lookup(fixtureKey(41),target)).status,404);
   assert.equal((await lookup(owner,SOL)).status,404);
   assert.equal((await lookup(owner,'not-a-key')).status,400);
-  console.log('PASS: HTTP evidence resolves a page-two source by exact owner; refused unowned sources and verified inline hash. Local fixture only.');
+  console.log('PASS: HTTP evidence resolves a page-two source, verifies its hash and publishes a scoped read-only mint observation. Local fixture only.');
 } catch(e){console.error(log);throw e;}
 finally {dev.kill();rpc.close();await unlink(join(directory,fixtureHash+'.json'));await rmdir(directory);}
