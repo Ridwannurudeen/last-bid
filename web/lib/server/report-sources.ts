@@ -1,6 +1,7 @@
 import {micros,pubkey} from '../../../src/core.ts';
 import {parseIso,receiptLots,verifiedEvidence} from '../../../src/report.ts';
 import type {Currency,ChainReceipt,RefPrice} from '../../../src/report.ts';
+import {coingeckoBudget} from './coingecko-budget.ts';
 
 const HOST='https://pro-api.coingecko.com/api/v3';
 const HOUR=3_600_000;
@@ -9,6 +10,7 @@ const MAX_AGE=90*60_000;
 type Candle={at:string;open:number;high:number;low:number;close:number;volume:number};
 type Fetcher=(u:string,i:RequestInit)=>Promise<Response>;
 const cache=new Map<string,{at:number;body:unknown}>();
+const budget=coingeckoBudget('preview');
 
 // Select the latest observed reference at or before the on-chain sale time.
 // Never interpolate a future point or substitute today's price.
@@ -41,16 +43,18 @@ export function poolCandles(body:any,mint:string,soldAt:number):Candle[]|null{
 }
 export class MarketSources{
   private readonly key:string|undefined; private readonly fetcher:Fetcher;
+  private readonly admit:(signal:AbortSignal)=>Promise<boolean>;
   private readonly deadline=Date.now()+18_000; private budget=23;
-  constructor(key=process.env.COINGECKO_API_KEY,fetcher:Fetcher=fetch){this.key=key;this.fetcher=fetcher;}
+  constructor(key=process.env.COINGECKO_API_KEY,fetcher:Fetcher=fetch,admit=budget){this.key=key;this.fetcher=fetcher;this.admit=admit;}
   private async get(path:string,params:Record<string,string>){
     const url=HOST+path+'?'+new URLSearchParams(params);
     const prior=this.fetcher===fetch?cache.get(url):undefined;
     if(prior&&Date.now()-prior.at<5*60_000)return {url,body:prior.body};
     if(!this.key||this.budget--<=0||this.deadline<=Date.now())return {url,body:null};
     try{
-      const r=await this.fetcher(url,{headers:{'x-cg-pro-api-key':this.key},redirect:'error',cache:'no-store',
-        signal:AbortSignal.timeout(Math.min(4500,Math.max(1,this.deadline-Date.now())))});
+      const signal=AbortSignal.timeout(Math.min(4500,Math.max(1,this.deadline-Date.now())));
+      if(!await this.admit(signal))return {url,body:null};
+      const r=await this.fetcher(url,{headers:{'x-cg-pro-api-key':this.key},redirect:'error',cache:'no-store',signal});
       if(!r.ok)return {url,body:null};
       const body=await r.json();
       if(this.fetcher===fetch){

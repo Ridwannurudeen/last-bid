@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
+import {mkdtemp,unlink,rmdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {PublicKey} from '../web/node_modules/@solana/web3.js/lib/index.cjs.js';
 import {SOL, TOKEN, USDC, hash} from '../src/core.ts';
+import {archiveEvidence} from '../web/lib/server/evidence-store.ts';
 
 const fixtureKey = n => new PublicKey(new Uint8Array(32).fill(n)).toBase58();
 const owner = fixtureKey(40);
@@ -27,7 +31,11 @@ const reserve = createServer();
 await new Promise(resolve => reserve.listen(0,'127.0.0.1',resolve));
 const port = reserve.address().port;
 await new Promise(resolve => reserve.close(resolve));
-const env = {...process.env,LAST_BID_MAINNET_RPC_URL:'http://127.0.0.1:'+rpc.address().port,COINGECKO_API_KEY:''};
+const directory=await mkdtemp(join(tmpdir(),'last-bid-http-evidence-'));
+const fixture={schema:'last-bid-evidence/1',mode:'devnet-fixture',wallet:owner,source:target,amount:'42'};
+const storage={LAST_BID_EVIDENCE_DIRECTORY:directory};
+const fixtureHash=await archiveEvidence(fixture,'devnet',storage);
+const env = {...process.env,...storage,LAST_BID_KV_REST_URL:'',LAST_BID_KV_REST_TOKEN:'',LAST_BID_MAINNET_RPC_URL:'http://127.0.0.1:'+rpc.address().port,COINGECKO_API_KEY:''};
 const cwd = fileURLToPath(new URL('../web/',import.meta.url));
 const dev = spawn(process.execPath,['node_modules/next/dist/bin/next','dev','--webpack','--hostname','127.0.0.1','--port',String(port)],{cwd,env,stdio:['ignore','pipe','pipe']});
 let log='';
@@ -51,6 +59,10 @@ try {
   assert.equal(proof.hash,hash(proof.evidence));
   assert.equal(proof.attested,false);
   assert.equal(proof.eligibility.accepted,false);
+  const archived=await fetch(origin+'/api/evidence/'+fixtureHash);
+  assert.equal(archived.status,200);
+  assert.match(archived.headers.get('cache-control'), /private, no-store/);
+  assert.deepEqual(await archived.json(),fixture);
   // An unsigned preview is returned inline, not archived as a sale receipt.
   // Finalized receipt evidence has a separate durable-store proof suite.
   assert.equal((await lookup(fixtureKey(41),target)).status,404);
@@ -58,4 +70,4 @@ try {
   assert.equal((await lookup(owner,'not-a-key')).status,400);
   console.log('PASS: HTTP evidence resolves a page-two source by exact owner; refused unowned sources and verified inline hash. Local fixture only.');
 } catch(e){console.error(log);throw e;}
-finally {dev.kill();rpc.close();}
+finally {dev.kill();rpc.close();await unlink(join(directory,fixtureHash+'.json'));await rmdir(directory);}

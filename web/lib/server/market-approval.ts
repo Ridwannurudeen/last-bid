@@ -3,6 +3,10 @@ import {scan} from '../../../src/probe.ts';
 import {reviewedSaleEvidence,type IntendedAsset} from '../../../src/approval.ts';
 import {validateGateReceipt} from '../../../src/gate-receipt.ts';
 import {hasDurableEvidence} from './evidence-store.ts';
+import {coingeckoBudget} from './coingecko-budget.ts';
+import {upstreamBudget} from './upstream-budget.ts';
+const budget=coingeckoBudget('sale');
+const upstream=upstreamBudget('mainnet-beta','sale');
 export async function marketGateStatus() {
   try{
     const enc=process.env.LAST_BID_GATE_RECEIPT_BASE64??'';
@@ -19,8 +23,9 @@ export async function approveMarketAsset(asset:IntendedAsset,requestSignal?:Abor
   try{
     const timeout=AbortSignal.timeout(45000);
     const signal=requestSignal?AbortSignal.any([timeout,requestSignal]):timeout;
-    const net=new Net({...process.env,RPC_URL:process.env.LAST_BID_MAINNET_RPC_URL||process.env.MAINNET_RPC_URL||process.env.RPC_URL},fetch,signal);
+    const net=new Net({...process.env,RPC_URL:process.env.LAST_BID_MAINNET_RPC_URL||process.env.MAINNET_RPC_URL||process.env.RPC_URL},fetch,signal,budget,upstream);
     const inventory=await scan(net,asset.wallet,{source:asset.source,cap:1,fallback:true,signal});
+    if(signal.aborted)throw Error('Market evidence review timed out');
     const row=inventory.rows[0];
     const verdict=reviewedSaleEvidence(row?.evidence,asset);
     if(!verdict.accepted)throw Error('Market or purchase evidence could not authorize this sale');

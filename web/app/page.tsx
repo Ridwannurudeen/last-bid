@@ -70,6 +70,7 @@ export default function Page(){
   const [yearEnd,setYearEnd]=useState<number|null>(null),[copiedAction,setCopiedAction]=useState<string|null>(null);
   const [vault,setVault]=useState<Vault|null>(null),[vaultError,setVaultError]=useState(''),[vaultBusy,setVaultBusy]=useState(false);
   const [vaultClock,setVaultClock]=useState(0);
+  const resaleClosed=vault?.resalePriceLamports==='0';
   const nextUnlock=vault?.vault.reduce<number|null>((next,row)=>{
     const release=resaleAvailableTime(row.resaleAvailableAt);
     return release!==null&&release>vaultClock&&(next===null||release<next)?release:next;
@@ -195,7 +196,7 @@ export default function Page(){
     finally{if(generation.current===t)setBusy(false);}
   }
   async function prepareResale(row:VaultRow){
-    if(!cluster||!config?.enabled||!vault||vault.mode!==cluster||vault.paused||!wallet||!walletProvider.current||busy||saleLock.current||pending)return;
+    if(!cluster||!config?.enabled||!vault||vault.mode!==cluster||vault.paused||resaleClosed||!wallet||!walletProvider.current||busy||saleLock.current||pending)return;
     const current=vault.vault.find(x=>x.address===row.address&&x.mint===row.mint);
     const release=resaleAvailableTime(current?.resaleAvailableAt);
     if(!current||release===null||release>Date.now())return;
@@ -278,7 +279,7 @@ export default function Page(){
     setBusy(true);setError('');
     let unresolved=false, completed=0;
     try{
-      const {inspectSaleDraft,inspectResale,verifyNetwork,preflightSale,preflightResale,checkSigned,checkSignedV0,signatureId,connectChain}=await import('../ui/wallet');
+      const {inspectSaleDraft,inspectResale,verifyNetwork,preflightSale,preflightResale,checkSigned,checkSignedV0,signatureId,connectChain,sendReviewed}=await import('../ui/wallet');
       const rpc=connectChain(cluster);
       if(review.kind==='sale'){
         const {draft,rows}=review;
@@ -308,8 +309,7 @@ export default function Page(){
         const next:PendingSale={kind:'sale',signature,wallet,cluster,lastValidBlockHeight:terms.lastValidBlockHeight,
           items:checked.pairs.map((item,i)=>({row:checked.included[i],evidenceHash:item.evidenceHash,summary:item.offered.summary})),remaining:checked.remaining};
         unresolved=true;setPending(next);
-        const sent=await rpc.sendRawTransaction(encoded,{skipPreflight:false,preflightCommitment:'confirmed',maxRetries:0});
-        if(sent!==signature)throw Error('RPC returned an unexpected signature.');
+        await sendReviewed(rpc,encoded,signature);
         const outcome=await rpc.confirmTransaction({signature,blockhash:terms.blockhash,lastValidBlockHeight:terms.lastValidBlockHeight},'finalized');
         if(outcome.value.err){unresolved=false;setPending(null);throw Error('This sale packet finalized with a chain error. No sale was completed.');}
         await verifiedReceipt(next);
@@ -327,8 +327,7 @@ export default function Page(){
         stillConnected();
         const encoded=signed.serialize(),signature=signatureId(signed.signatures[0].signature!);
         unresolved=true;setPending({kind:'resale',signature,cluster,lastValidBlockHeight:review.draft.lastValidBlockHeight});
-        const sent=await rpc.sendRawTransaction(encoded,{skipPreflight:false,preflightCommitment:'confirmed',maxRetries:0});
-        if(sent!==signature)throw Error('RPC returned an unexpected signature.');
+        await sendReviewed(rpc,encoded,signature);
         const outcome=await rpc.confirmTransaction({signature,blockhash:review.draft.blockhash,lastValidBlockHeight:review.draft.lastValidBlockHeight},'finalized');
         if(outcome.value.err){unresolved=false;setPending(null);throw Error('This purchase finalized with a chain error.');}
         unresolved=false;setPending(null);setReview(null);setResaleDone({signature,cluster});await loadVault(cluster);
@@ -457,17 +456,17 @@ export default function Page(){
             <div className="table-foot"><span>Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a> {mode==='example'?'in live mode':''}</span><span><Icon name="shield" size={14}/> {cluster==='devnet'?'DEVNET TEST ONLY':cluster==='mainnet-beta'?'EXPLICIT MAINNET REVIEW':'READ-ONLY'}</span></div>
           </div>
         </>}
-        {cluster&&<section id="vault" className="vault table-card" aria-labelledby="vault-title"><div className="table-head"><div><h3 id="vault-title">{clusterName(cluster)} custody vault</h3><p>Read the inventory without a wallet. Each holding has its own 30-day resale hold. A wallet that sold this mint cannot buy it back.</p></div><button type="button" className="secondary" disabled={vaultBusy} onClick={()=>void loadVault()}>{vaultBusy?'Reading…':'Read vault'}</button></div>
+        {cluster&&<section id="vault" className="vault table-card" aria-labelledby="vault-title"><div className="table-head"><div><h3 id="vault-title">{clusterName(cluster)} custody vault</h3><p>Read the inventory without a wallet. Each holding has its own 30-day resale hold. Last Bid excludes prior sellers from purchase review.</p></div><button type="button" className="secondary" disabled={vaultBusy} onClick={()=>void loadVault()}>{vaultBusy?'Reading…':'Read vault'}</button></div>
           {vaultError&&<p className="vault-note" role="status">{vaultError}</p>}
-          {vault&&vault.mode===cluster&&<div className="vault-note"><p><a href={explorer('address',vault.programId,cluster)} target="_blank" rel="noreferrer">Verify the {clusterName(cluster)} program <Icon name="external" size={13}/></a> · Posted price {sols(vault.resalePriceLamports)}{isUInt(vault.totalSales)?' · '+BigInt(vault.totalSales).toLocaleString('en-US')+' completed sales':''}{vault.paused?' · Sales paused':''}</p>
+          {vault&&vault.mode===cluster&&<div className="vault-note"><p role="status"><a href={explorer('address',vault.programId,cluster)} target="_blank" rel="noreferrer">Verify the {clusterName(cluster)} program <Icon name="external" size={13}/></a> · {resaleClosed?'Resale closed':'Posted price '+sols(vault.resalePriceLamports)}{isUInt(vault.totalSales)?' · '+BigInt(vault.totalSales).toLocaleString('en-US')+' completed sales':''}{vault.paused?' · Sales paused':''}</p>
             {vault.vault.some(x=>x.amount!=='0')?<ul className="vault-items">{vault.vault.filter(x=>x.amount!=='0').map(x=>{
               const opensAt=resaleAvailableTime(x.resaleAvailableAt);
               const holdComplete=opensAt!==null&&opensAt<=vaultClock;
               return <li key={x.address}>
                 <span><a href={explorer('address',x.address,cluster)} target="_blank" rel="noreferrer">{cut(x.mint)}</a> · {x.amount} raw units<br/>
-                  {opensAt===null?<span>Resale availability could not be verified.</span>:!holdComplete?<span><strong>Resale is on hold.</strong> Opens <time dateTime={x.resaleAvailableAt!}>{new Date(opensAt).toISOString().slice(0,19).replace('T',' ')} UTC</time>.</span>:<span>{vault.paused?'The hold elapsed, but resale is paused.':'Public resale is open. Prior sellers are ineligible.'}</span>}
+                  {opensAt===null?<span>Resale hold could not be verified.</span>:!holdComplete?<span><strong>Resale is on hold.</strong> Hold ends <time dateTime={x.resaleAvailableAt!}>{new Date(opensAt).toISOString().slice(0,19).replace('T',' ')} UTC</time>.</span>:<span>{resaleClosed?'The hold has ended.':vault.paused?'The hold elapsed. Resale is paused.':'Purchase reviews are open.'}</span>}
                 </span>
-                <button type="button" className="secondary" disabled={!wallet||!config?.enabled||vault.paused||!holdComplete||busy||!!review||!!pending} onClick={()=>void prepareResale(x)}>Review purchase</button>
+                <button type="button" className="secondary" disabled={!wallet||!config?.enabled||vault.paused||resaleClosed||!holdComplete||busy||!!review||!!pending} onClick={()=>void prepareResale(x)}>Review purchase</button>
               </li>;
             })}</ul>:<p>No positive vault balances found.</p>}
           </div>}

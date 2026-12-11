@@ -18,7 +18,7 @@ import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID,
   createInitializeAccount3Instruction } from '@solana/spl-token';
 import { createInitializeInstruction as initializeTokenMetadata, pack as packTokenMetadata } from '@solana/spl-token-metadata';
 
-const ID = new PublicKey('Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt');
+const ID = new PublicKey(process.env.LAST_BID_TEST_PROGRAM??'Hob9aPi4eZqxYaCd8Mp5CHM6yHfrUy51itfjREr31yjt');
 const LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 const pd = PublicKey.findProgramAddressSync([ID.toBuffer()], LOADER)[0];
 const pda = name => PublicKey.findProgramAddressSync([Buffer.from(name)], ID)[0];
@@ -77,9 +77,9 @@ function env({init=true}={}) {
   if(init) initProgram(v,admin);
   return v;
 }
-function initProgram(v, signer, expected) {
+function initProgram(v, signer, expected, resale=RESALE) {
   fight(v, signer, [ix('initialize',[acct(cfg,true),acct(signer.publicKey,true,true),acct(ID),acct(pd),acct(sys)],
-    num(PRICE),num(FLAT),num(RESALE),v.oracle.publicKey.toBuffer())],[],expected);
+    num(PRICE),num(FLAT),num(resale),v.oracle.publicKey.toBuffer())],[],expected);
 }
 function newMint(v,{tokenProgram=TOKEN_PROGRAM_ID, extension}={}) {
   const mint = Keypair.generate();
@@ -339,16 +339,68 @@ test('recreation and refill cannot replay a consumed signed envelope',()=>{
   fight(v,t.seller,next);
   assert.equal(total(v),2n);
 });
+test('a full approval window refuses settlement through expiry and admits it afterward',()=>{
+  const v=env(),m=newMint(v),vault=vaultAddress(m.mint,m.tokenProgram);
+  const expiry=v.chain.getClock().unixTimestamp+180n;
+  for(let i=0;i<64;i++){
+    const t=ownerToken(v,m);
+    fight(v,t.seller,sale(v,t,{expiry}));
+    assert.equal(balance(v,t.source),0n);
+  }
+  const pending=ownerToken(v,m);
+  const approved=sale(v,pending,{expiry:expiry+180n});
+  const treasuryBefore=balance(v,treasury);
+  advanceClock(v,180n);
+  fight(v,pending.seller,approved,[],/ReplayWindowFull/);
+  assert.equal(tokenBalance(v,pending.source),AMOUNT);
+  assert.equal(tokenBalance(v,vault),64n*AMOUNT);
+  assert.equal(balance(v,treasury),treasuryBefore);
+  assert.equal(state(v),64n);
+  assert.equal(total(v),64n);
+  advanceClock(v,1n);
+  fight(v,pending.seller,approved);
+  assert.equal(balance(v,pending.source),0n);
+  assert.equal(tokenBalance(v,vault),65n*AMOUNT);
+  assert.equal(total(v),65n);
+});
+test('only the admin can resume the exact paused version and an intervening pause revokes a pending release',()=>{
+  const v=env(), outsider=Keypair.generate();
+  v.chain.airdrop(as(outsider.publicKey),10_000_000n);
+  const keys=signer=>[acct(cfg,true),acct(signer.publicKey,false,true)];
+  const pause=b=>ix('set_paused',keys(v.admin),Buffer.from([Number(b)]));
+  const resume=(version,signer=v.admin)=>ix('resume',keys(signer),num(version));
+  const config=()=>v.chain.getAccount(as(cfg));
+  const refused=(instruction,error,signer=v.admin)=>{
+    const before=config();
+    fight(v,signer,[instruction],[],error);
+    assert.deepEqual(config(),before);
+  };
+  fight(v,v.admin,[pause(true)]);
+  assert.equal(terms(v),1n);
+  const delayed=resume(terms(v));
+  refused(pause(false),/ResumeRequiresPausedVersion/);
+  refused(resume(1n,outsider),/ConstraintHasOne/,outsider);
+  fight(v,v.admin,[pause(true)]);
+  assert.equal(terms(v),2n);
+  refused(delayed,/ConfigVersionChanged/);
+  refused(resume(3n),/ConfigVersionChanged/);
+  const paused=webConfig(Buffer.from(config().data));
+  assert.equal(paused.paused,true);
+  fight(v,v.admin,[resume(2n)]);
+  assert.deepEqual(webConfig(Buffer.from(config().data)),{...paused,paused:false,configVersion:3n});
+  refused(resume(3n),/ResumeRequiresPausedVersion/);
+  refused(resume(2n),/ConfigVersionChanged/);
+});
 test('frozen, paused, transfer-hook, transfer-fee and insufficient refund paths reject',()=>{
   const v=env(), m=newMint(v), t=ownerToken(v,m);
   fight(v,v.admin,[createFreezeAccountInstruction(t.source,m.mint,v.admin.publicKey,[],m.tokenProgram)]);
   fight(v,t.seller,sale(v,t),[],/Frozen/);
-  const pause = b=>ix('set_paused',[acct(cfg,true),acct(v.admin.publicKey,false,true)],Buffer.from([Number(b)]));
+  const admin=[acct(cfg,true),acct(v.admin.publicKey,false,true)];
   const unpaused=ownerToken(v,m);
   const stale=sale(v,unpaused);
-  fight(v,v.admin,[pause(true)]);
+  fight(v,v.admin,[ix('set_paused',admin,Buffer.from([1]))]);
   fight(v,unpaused.seller,sale(v,unpaused),[],/Paused/);
-  fight(v,v.admin,[pause(false)]);
+  fight(v,v.admin,[ix('resume',admin,num(terms(v)))]);
   assert.equal(state(v),0n);
   assert.equal(terms(v),2n);
   assert.equal(total(v),0n);
@@ -554,6 +606,34 @@ test('web resale creates the buyer ATA and will not silently accept any changed 
   assert.equal(balance(v,treasury),t0+RESALE);
   assert.equal(tokenBalance(v,buyerAta),AMOUNT);
   assert.equal(tokenBalance(v,vault),0n);
+});
+
+test('zero resale price keeps sales open and rejects even mature vault purchases until re-enabled',()=>{
+  const v=env({init:false});
+  initProgram(v,v.admin,undefined,0n);
+  const m=newMint(v), t=ownerToken(v,m), buyer=ownerToken(v,m,{amount:0n});
+  const {vault}=go(v,t,'rent');
+  const setPrice=(resale,price=PRICE,signer=v.oracle.publicKey)=>ix('set_config',
+    [acct(cfg,true),acct(v.admin.publicKey,false,true)],num(price),num(FLAT),num(resale),signer.toBuffer());
+  const resale=price=>webResale({program:ID,buyer:buyer.seller.publicKey,mint:m.mint,token:m.tokenProgram,price,amount:AMOUNT});
+  fight(v,v.admin,[setPrice(0n,0n)],[],/InvalidTerms/);
+  fight(v,v.admin,[setPrice(0n,PRICE,sys)],[],/InvalidTerms/);
+  fight(v,v.admin,[setPrice(RESALE)]);
+  fight(v,buyer.seller,[resale(RESALE)],[],/VaultHoldingPeriod/);
+  fight(v,v.admin,[setPrice(0n)]);
+  advanceClock(v,HOLD);
+  const before=balance(v,treasury);
+  for(const price of [0n,RESALE]){
+    fight(v,buyer.seller,[resale(price)],[],/ResaleDisabled/);
+    assert.equal(balance(v,treasury),before);
+    assert.equal(tokenBalance(v,vault),AMOUNT);
+    assert.equal(tokenBalance(v,buyer.source),0n);
+  }
+  fight(v,v.admin,[setPrice(RESALE)]);
+  fight(v,buyer.seller,[resale(RESALE)]);
+  assert.equal(tokenBalance(v,buyer.source),AMOUNT);
+  assert.equal(balance(v,treasury),before+RESALE);
+  assert.equal(total(v),1n);
 });
 
 test('a vault uses only its own latest sale for the exact resale holding period',()=>{

@@ -18,7 +18,11 @@ const requireSafe=(ok:unknown,message='The transaction could not be verified. No
 // Explicit annotation preserves TypeScript narrowing in this client guard.
 const ensure:typeof requireSafe=requireSafe;
 export const pinnedProgram=(cluster:Cluster)=>cluster==='devnet'?process.env.NEXT_PUBLIC_LAST_BID_DEVNET_PROGRAM_ID:process.env.NEXT_PUBLIC_LAST_BID_MAINNET_PROGRAM_ID;
-export const connectChain=(cluster:Cluster)=>new Connection(clusterApiUrl(cluster),'confirmed');
+export const connectChain=(cluster:Cluster,fetch?:typeof globalThis.fetch)=>new Connection(clusterApiUrl(cluster),{commitment:'confirmed',disableRetryOnRateLimit:true,fetch});
+export async function sendReviewed(rpc:Connection,encoded:Uint8Array,signature:string){
+  const sent=await rpc.sendRawTransaction(encoded,{skipPreflight:false,preflightCommitment:'confirmed'});
+  if(sent!==signature)throw Error('RPC returned an unexpected signature.');
+}
 export function validAddress(s:string) {try{return new PublicKey(s).toBase58()===s;}catch{return false;}}
 function programAddress(program:PublicKey, name:string){return PublicKey.findProgramAddressSync([bytes(name)],program)[0];}
 const activityAddress=(program:PublicKey,mint:PublicKey)=>PublicKey.findProgramAddressSync([bytes('activity'),mint.toBuffer()],program)[0];

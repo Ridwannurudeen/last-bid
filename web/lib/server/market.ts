@@ -1,11 +1,15 @@
 import {Net} from '../../../src/providers.ts';
 import {scan} from '../../../src/probe.ts';
 import {pubkey} from '../../../src/core.ts';
+import {coingeckoBudget} from './coingecko-budget.ts';
+import {upstreamBudget} from './upstream-budget.ts';
 
 const inflight=new Map<string,Promise<any>>();
 const cache=new Map<string,{data:any,until:number}>();
 const scanEnv={...process.env,RPC_URL:process.env.LAST_BID_MAINNET_RPC_URL||process.env.MAINNET_RPC_URL||process.env.RPC_URL};
 const cacheMax=32;
+const budget=coingeckoBudget('preview');
+const upstream=upstreamBudget('mainnet-beta','preview');
 export const unavailable=(message:string,status=503)=>Response.json({error:message},{status,headers:{'cache-control':'no-store'}});
 export function walletFrom(req:Request) {const w=new URL(req.url).searchParams.get('wallet');return pubkey(w)?w:null;}
 export function limitedInput(x:unknown) {return typeof x==='object'&&x!==null&&!Array.isArray(x)?x as Record<string,unknown>:null;}
@@ -25,7 +29,7 @@ export async function mainnet(wallet:string,cursor?:string,source?:string){
   if(inflight.has(key))return inflight.get(key);
   if(inflight.size>=2)throw new Error('Queue full');
   const signal=AbortSignal.timeout(42_000);
-  const net=new Net(scanEnv,fetch,signal);
+  const net=new Net(scanEnv,fetch,signal,budget,upstream);
   const promise=scan(net,wallet,{cap:source?1:8,cursor,source,fallback:!!source,signal}).then(data=>{
     if(cache.size>=cacheMax)cache.delete(cache.keys().next().value!);
     cache.set(key,{data,until:Date.now()+60_000});return data;

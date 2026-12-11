@@ -20,9 +20,11 @@ function remote(env:Env) {
 }
 export function hasDurableEvidence(env:Env=process.env){return !!remote(env);}
 function local(env:Env){const p=env.LAST_BID_EVIDENCE_DIRECTORY;if(!p||!isAbsolute(p))return null;return p;}
-async function cmd(env:Env,query:string[],transport:typeof fetch) {
+export async function redisCommand(env:Env,query:string[],transport:typeof fetch,deadline?:AbortSignal) {
   const config=remote(env);if(!config)throw Error('Durable evidence not configured');
-  const r=await transport(config.url,{method:'POST',redirect:'error',headers:{authorization:'Bearer '+config.token,'content-type':'application/json'},body:JSON.stringify(query),signal:AbortSignal.timeout(4500),cache:'no-store'});
+  const timeout=AbortSignal.timeout(4500);
+  const signal=deadline?AbortSignal.any([deadline,timeout]):timeout;
+  const r=await transport(config.url,{method:'POST',redirect:'error',headers:{authorization:'Bearer '+config.token,'content-type':'application/json'},body:JSON.stringify(query),signal,cache:'no-store'});
   if(!r.ok)throw Error('Durable evidence provider rejected request');
   const data=await r.json();
   if(!data||typeof data!=='object'||!Object.hasOwn(data,'result')||data.error)throw Error('Durable evidence provider returned invalid data');
@@ -41,9 +43,9 @@ export async function archiveEvidence(evidence:any,cluster:Cluster,env:Env=proce
   if(Buffer.byteLength(data)>MAX_BYTES)throw Error('Evidence exceeds persistence limit');
   const id=hash(evidence);
   if(remote(env)){
-    const result=await cmd(env,['SET',key(id),data,'NX'],transport);
+    const result=await redisCommand(env,['SET',key(id),data,'NX'],transport);
     if(result!=='OK'&&result!==null)throw Error('Evidence persistence was not acknowledged');
-    if(await cmd(env,['GET',key(id)],transport)!==data)throw Error('Evidence persistence could not be verified');
+    if(await redisCommand(env,['GET',key(id)],transport)!==data)throw Error('Evidence persistence could not be verified');
     return id;
   }
   if(cluster!=='devnet')throw Error('Durable evidence required for a real sale');
@@ -62,7 +64,7 @@ export async function getEvidence(id:string,env:Env=process.env,transport=fetch)
   if(!validHash(id))return null;
   // Do not substitute a local record during a production storage outage.
   if(remote(env)){
-    try{return decode(await cmd(env,['GET',key(id)],transport),id);}
+    try{return decode(await redisCommand(env,['GET',key(id)],transport),id);}
     catch{return null;}
   }
   const dir=local(env);if(!dir)return null;

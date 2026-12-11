@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {AddressLookupTableAccount,AddressLookupTableProgram,Ed25519Program,PublicKey,SystemProgram,SYSVAR_INSTRUCTIONS_PUBKEY,Transaction,TransactionInstruction,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
-import {inspect,inspectSaleDraft,inspectResale,checkSignedV0,validAddress,verifyNetwork} from '../ui/wallet.ts';
+import {inspect,inspectSaleDraft,inspectResale,checkSignedV0,validAddress,verifyNetwork,connectChain,sendReviewed} from '../ui/wallet.ts';
 import {staticSaleAddresses} from '../lib/static-lookup.ts';
 import {APPROVAL_DOMAIN} from '../../src/chain-layout.ts';
 import {csvCell,money,units,net,receiptCsv} from '../ui/model.ts';
@@ -71,6 +71,39 @@ test('review does not proceed against mainnet, stale blockhash or changed networ
 const row2={...row,address:pk('second source').toBase58(),mint:pk('second mint').toBase58(),evidenceHash:'29'.repeat(32)};
 const row3={...row,address:pk('third source').toBase58(),mint:pk('third mint').toBase58()};
 const noRpc={} as any;
+test('a rate-limited wallet submission stops after one HTTP request',async()=>{
+  const encoded=Buffer.from(build().transactions[0].base64,'base64');
+  let requests=0;
+  const rpc=connectChain('devnet',async()=>{
+    requests++;
+    return new Response('Rate limited',{status:requests===1?429:503});
+  });
+  await assert.rejects(sendReviewed(rpc,encoded,'1'.repeat(64)),/429/);
+  assert.equal(requests,1);
+});
+
+test('wallet transport preserves the reviewed bytes, preflight and RPC forwarding for legacy and v0 packets',async()=>{
+  const signature='1'.repeat(64);
+  for(const encoded of [Buffer.from(build().transactions[0].base64,'base64'),groupedFixture().tx.serialize()]){
+    let requests=0;
+    const rpc=connectChain('devnet',async(_url,init)=>{
+      requests++;
+      const {id,method,params}=JSON.parse(String(init?.body));
+      assert.equal(method,'sendTransaction');
+      assert.equal(params[0],Buffer.from(encoded).toString('base64'));
+      assert.equal(params[1].encoding,'base64');
+      assert.equal(params[1].preflightCommitment,'confirmed');
+      assert.notEqual(params[1].skipPreflight,true);
+      assert.ok(!('maxRetries' in params[1]));
+      return Response.json({jsonrpc:'2.0',id,result:signature});
+    });
+    await sendReviewed(rpc,encoded,signature);
+    assert.equal(requests,1);
+    await assert.rejects(sendReviewed(rpc,encoded,'2'.repeat(88)),/unexpected signature/);
+    assert.equal(requests,2);
+  }
+});
+
 test('legacy prepares a single source and does not authorize or modify its remainder',async()=>{
   const legacy={...build(),remaining:[{mint:row2.mint,source:row2.address}]};
   const check=(d:Draft,rows=[row,row2])=>inspectSaleDraft(d,rows,seller.toBase58(),'devnet',noRpc,false,program.toBase58());

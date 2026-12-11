@@ -21,7 +21,7 @@ pub mod last_bid {
     use super::*;
 
     pub fn initialize(ctx: Context<Initialize>, price: u64, fee: u64, resale_price: u64, evidence_signer: Pubkey) -> Result<()> {
-        valid_terms(price, resale_price, evidence_signer)?;
+        valid_terms(price, evidence_signer)?;
         let cfg = &mut ctx.accounts.config;
         cfg.admin = ctx.accounts.admin.key();
         cfg.evidence_signer = evidence_signer;
@@ -141,6 +141,7 @@ pub mod last_bid {
     pub fn resale(ctx: Context<Resale>, expected_price: u64, expected_amount: u64) -> Result<()> {
         let a = &ctx.accounts;
         require!(!a.config.paused, SaleError::Paused);
+        require!(a.config.resale_price_lamports != 0, SaleError::ResaleDisabled);
         require!(expected_price == a.config.resale_price_lamports, SaleError::TermsChanged);
         require!(a.vault.amount != 0, SaleError::EmptyVault);
         require!(a.vault.amount == expected_amount, SaleError::ResaleAmountChanged);
@@ -170,7 +171,7 @@ pub mod last_bid {
     }
 
     pub fn set_config(ctx: Context<Admin>, price: u64, fee: u64, resale_price: u64, evidence_signer: Pubkey) -> Result<()> {
-        valid_terms(price, resale_price, evidence_signer)?;
+        valid_terms(price, evidence_signer)?;
         let cfg = &mut ctx.accounts.config;
         cfg.price_lamports = price;
         cfg.fee_lamports = fee;
@@ -182,9 +183,19 @@ pub mod last_bid {
     }
 
     pub fn set_paused(ctx: Context<Admin>, paused: bool) -> Result<()> {
+        require!(paused, SaleError::ResumeRequiresPausedVersion);
         let cfg = &mut ctx.accounts.config;
-        cfg.paused = paused;
         cfg.config_version = cfg.config_version.checked_add(1).ok_or(SaleError::Arithmetic)?;
+        cfg.paused = true;
+        Ok(())
+    }
+
+    pub fn resume(ctx: Context<Admin>, expected_config_version: u64) -> Result<()> {
+        let cfg = &mut ctx.accounts.config;
+        require!(cfg.config_version == expected_config_version, SaleError::ConfigVersionChanged);
+        require!(cfg.paused, SaleError::ResumeRequiresPausedVersion);
+        cfg.config_version = cfg.config_version.checked_add(1).ok_or(SaleError::Arithmetic)?;
+        cfg.paused = false;
         Ok(())
     }
 
@@ -236,10 +247,10 @@ fn replay_slot(digests: &[[u8; 16]; REPLAY_SLOTS], expiries: &[i64; REPLAY_SLOTS
     free.ok_or_else(|| error!(SaleError::ReplayWindowFull))
 }
 
-fn valid_terms(price: u64, resale_price: u64, signer: Pubkey) -> Result<()> {
+fn valid_terms(price: u64, signer: Pubkey) -> Result<()> {
     // Pubkey::is_on_curve() is not implemented inside SBPF in this SDK. The native
     // Ed25519 verifier checks signed approvals; configure a tested attestor key.
-    require!(price > 0 && resale_price > 0 && signer != Pubkey::default(), SaleError::InvalidTerms);
+    require!(price > 0 && signer != Pubkey::default(), SaleError::InvalidTerms);
     Ok(())
 }
 
@@ -450,6 +461,8 @@ pub enum SaleError {
     #[msg("The recent approval ledger is full. Retry after earlier approvals expire")] ReplayWindowFull,
     #[msg("Vault resale is closed during this mint’s 30-day holding period")] VaultHoldingPeriod,
     #[msg("Vault activity account has an invalid owner or layout")] InvalidVaultActivity,
+    #[msg("Vault resale is disabled")] ResaleDisabled,
+    #[msg("Resume requires a paused program and its reviewed config version")] ResumeRequiresPausedVersion,
 }
 
 #[cfg(test)]

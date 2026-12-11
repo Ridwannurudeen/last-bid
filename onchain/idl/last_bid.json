@@ -293,6 +293,53 @@
       ]
     },
     {
+      "name": "resume",
+      "discriminator": [
+        1,
+        166,
+        51,
+        170,
+        127,
+        32,
+        141,
+        206
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "expected_config_version",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "sell",
       "discriminator": [
         51,
@@ -845,6 +892,16 @@
       "code": 6027,
       "name": "InvalidVaultActivity",
       "msg": "Vault activity account has an invalid owner or layout"
+    },
+    {
+      "code": 6028,
+      "name": "ResaleDisabled",
+      "msg": "Vault resale is disabled"
+    },
+    {
+      "code": 6029,
+      "name": "ResumeRequiresPausedVersion",
+      "msg": "Resume requires a paused program and its reviewed config version"
     }
   ],
   "types": [
