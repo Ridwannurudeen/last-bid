@@ -79,8 +79,8 @@ function classifyBalance(row:WalletScan['rows'][number],wallet:string){
   const validQuote=q.url===exactQuote&&isTime(q.at);
   if(validQuote)sources.add(exactQuote);
   const price=record(q.price);
-  const validPrice=price.url===SPOT_URL&&isTime(price.at)&&isTime(e.checkedAt)&&isMicros(price.micros)&&BigInt(price.micros)>0n&&
-    Date.parse(price.at)>=Date.parse(e.checkedAt)-600_000&&Date.parse(price.at)<=Date.parse(e.checkedAt)+10_000;
+  const validPrice=price.url===SPOT_URL&&isTime(price.at)&&isTime(q.at)&&isMicros(price.micros)&&BigInt(price.micros)>0n&&
+    Date.parse(price.at)>=Date.parse(q.at)-600_000&&Date.parse(price.at)<=Date.parse(q.at)+10_000;
   if(validPrice)sources.add(SPOT_URL);
   const priced=validQuote&&validPrice&&q.status===200&&raw(q.outLamports)&&q.outLamports!=='0'&&isMicros(q.outMicros)&&
     BigInt(q.outLamports)*BigInt(price.micros as string)/1_000_000_000n===BigInt(q.outMicros);
