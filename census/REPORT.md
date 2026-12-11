@@ -19,6 +19,10 @@ Observations span **09:51:49–10:28:41 UTC on December 10, 2026**. Each quote a
 
 ## December expansion
 
-The expansion follows the pre-quote selection rule and independently confirms a live positive raw balance for the screened mint. It records exact quantity reconciliations and conservative estimated-exposure selections in separate strata. The selection estimates never contribute to the census's known-cost denominator. New authenticated route, pool and activity outcomes for the expanded cohort are **NOT VERIFIED**. The December 10 figures above are the earlier gate observations. [Selection rule](SELECTION.md)
+The December 11 pre-quote screen recorded outcomes for **1,620 public candidates**. Only **30** qualified toward the 50-wallet expansion. Twenty-one matched the indexed retained quantity exactly and nine met the separate inventory-capped estimate. Every qualifying marker had a verified positive raw quantity from the public inventory index. The earlier comparison group and the owner are outside these counts. Selection estimates never contribute to the census's known-cost denominator.
+
+There were 659 candidates with no qualifying trade-profile marker, 439 with insufficient indexed history, 346 without a reconciled qualifying balance, 133 with unavailable trade-profile coverage, and 13 whose inventory lookup returned HTTP 422. The run stopped near the published keyless wallet lookup allowance, accounting for successful, repeated and unsuccessful requests. The provider did not return HTTP 429 as the reason for stopping. These are selection outcomes and give no evidence about route availability. [Selection rule](SELECTION.md) · [Partial selection record](selection-attempt-2026-12-11.json) · [Provider rate limits](https://pumpdata.fun/pump-fun-api)
+
+The 50-wallet cohort did not freeze. New authenticated route, pool and activity outcomes remain **NOT VERIFIED**. The December 10 figures above are the earlier gate observations.
 
 Data by CoinGecko API. The replay contains normalized results, hashes, timestamps and scoped source URLs. The owner's underlying balance rows are withheld and their hashes are retained.

@@ -1,0 +1,1303 @@
+{
+  "schema": "last-bid-census-selection-attempt/1",
+  "recordedAt": "2026-12-11T10:21:29Z",
+  "selectionRuleCommit": "435228dd50620bfee0d353a3e81ce313278afbce",
+  "status": "incomplete",
+  "targetPublicWallets": 50,
+  "candidateWalletsWithRecordedOutcome": 1620,
+  "qualifiedPublicWallets": 30,
+  "observedStrata": {
+    "screen-selected-estimated": 9,
+    "screen-selected-exact": 21
+  },
+  "outcomes": {
+    "no-marker": 659,
+    "position-response-unavailable-http-422": 13,
+    "profile-unavailable": 133,
+    "qualified-estimated": 9,
+    "qualified-exact": 21,
+    "raw-quantity-unreconciled": 346,
+    "short-history": 439
+  },
+  "discoverySources": [
+    {
+      "url": "https://pumpdata.fun/trades/large.json?min_usd=1000",
+      "asOf": "2026-12-10T09:29:13Z",
+      "sha256": "bf0023f51dc4f091287823b114d17a49b61cabcb4306cb678502197c46942f03"
+    },
+    {
+      "url": "https://trawl.run/data/pumpfun/sample.zip",
+      "sha256": "0810e146f03b7234de6daa9b97cf5ab588a5427c817167ff1b499f3e6cd2c80d"
+    },
+    {
+      "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+      "sha256": "72415200d146b7b0040097f9924c319d56ce80ce405c5266d4d64c25e5eb1052"
+    }
+  ],
+  "selectionCheckpointSha256": "6efc902e21969c94a761b59aaeb257f37351f40efe115b5b0593d8c6cd6c602b",
+  "sourceResponseCacheFiles": 1920,
+  "providerBudgetNote": "Stopped near the documented keyless wallet lookup allowance, accounting for repeat and unsuccessful reads. No HTTP 429 stopped this selection run.",
+  "quotesRun": false,
+  "finalCohortFrozen": false,
+  "publicWallets": [
+    {
+      "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://pumpdata.fun/trades/large.json?min_usd=1000",
+        "ordinal": 3,
+        "slot": 479732752,
+        "mint": "EqFSGHMqYmgzMzNMJbWsjH3qzXMW2KzhT4HuviAZpump"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6/pnl.json?window=all",
+        "sha256": "31e7bbcf713c4876ce04cfc698a2f449a46b0d81fe495f74f2145dabc1e77fd8",
+        "vintage": "archived"
+      },
+      "marker": {
+        "mint": "GT7xhs9GJvKWjUHgw89LpP3MVrzm1sXmEKP3ommWpump",
+        "firstTrade": "2026-06-10T03:08:27Z",
+        "dataAsOf": "2026-12-09T19:48:52Z",
+        "indexedMints": 100,
+        "indexedTrades": 1001,
+        "remainingCostSol": "3.2139",
+        "markSol": "0.1878",
+        "retainedTokens": "4271239.584759",
+        "solInput": "3.213881"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6/positions.json",
+        "asOf": "2026-12-11T08:56:06Z",
+        "amountRaw": "4524485247850",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 6159,
+        "estimatedExposure": {
+          "indexedRawAmount": "4271239584759",
+          "modeledBasisSol": "3.2139",
+          "fullHoldingMarkSol": "0.202160787601809775",
+          "executedPriceSol": "4.46815E-8",
+          "markAt": "2026-12-10T12:47:13Z",
+          "markVenue": null,
+          "markSource": "fill"
+        },
+        "sha256": "7dbc771f1f0394106cf1cb6a8fbc17c2c920b45efa08bcc5ab6855c2e796f0f0"
+      }
+    },
+    {
+      "wallet": "9JZoiakpzxwh3xzabDrHbSr6QvBAMrdM58JW68NhAgrR",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://pumpdata.fun/trades/large.json?min_usd=1000",
+        "ordinal": 58,
+        "slot": 479740353,
+        "mint": "J8PSdNP3QewKq2Z1JJJFDMaqF7KcaiJhR7gbr5KZpump"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/9JZoiakpzxwh3xzabDrHbSr6QvBAMrdM58JW68NhAgrR/pnl.json?window=all",
+        "sha256": "78f9bec444c6087aeb86908f8a727ca9e335f2a1cfac91f1a3d0d0850140b5ac",
+        "vintage": "archived"
+      },
+      "marker": {
+        "mint": "CE2Mfjg46daZVQHmc3iVLnVDFKQyQe5zwLB9Zmrppump",
+        "firstTrade": "2026-04-01T15:46:12Z",
+        "dataAsOf": "2026-12-09T19:48:52Z",
+        "indexedMints": 100,
+        "indexedTrades": 1232,
+        "remainingCostSol": "17.5559",
+        "markSol": "0.3262",
+        "retainedTokens": "7403067.58306",
+        "solInput": "21.333574"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/9JZoiakpzxwh3xzabDrHbSr6QvBAMrdM58JW68NhAgrR/positions.json",
+        "asOf": "2026-12-11T08:56:55Z",
+        "amountRaw": "36365833150233",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 84,
+        "omitted": 0,
+        "estimatedExposure": {
+          "indexedRawAmount": "7403067583060",
+          "modeledBasisSol": "17.5559",
+          "fullHoldingMarkSol": "1.6025222596813725411",
+          "executedPriceSol": "4.40667E-8",
+          "markAt": "2026-12-09T14:39:52Z",
+          "markVenue": null,
+          "markSource": "fill"
+        },
+        "sha256": "bc6f74d781e04400db2398d7878434cd049598c68b0a164491c6b087f596defe"
+      }
+    },
+    {
+      "wallet": "6DQAGJT7VZPVBsuG4kn3AvpyHCEi7B2RFFvMZdbqQqqP",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://pumpdata.fun/trades/large.json?min_usd=1000",
+        "ordinal": 66,
+        "slot": 479740876,
+        "mint": "EqFSGHMqYmgzMzNMJbWsjH3qzXMW2KzhT4HuviAZpump"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/6DQAGJT7VZPVBsuG4kn3AvpyHCEi7B2RFFvMZdbqQqqP/pnl.json?window=all",
+        "sha256": "7a710d1b17001e0905a4d88d3d8c2fd5d32418c54f485892943a00cd15c12e7b",
+        "vintage": "archived"
+      },
+      "marker": {
+        "mint": "B6JkAchtyxPwAjc1YHpp25jdN5228mMqey6qF5FEpump",
+        "firstTrade": "2026-11-26T06:42:23Z",
+        "dataAsOf": "2026-12-09T19:48:52Z",
+        "indexedMints": 100,
+        "indexedTrades": 1038,
+        "remainingCostSol": "5.0755",
+        "markSol": "0.9503",
+        "retainedTokens": "78928779.062505",
+        "solInput": "14.202455"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/6DQAGJT7VZPVBsuG4kn3AvpyHCEi7B2RFFvMZdbqQqqP/positions.json",
+        "asOf": "2026-12-11T08:57:02Z",
+        "amountRaw": "78928779062505",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 1218,
+        "sha256": "46ca3601242eff92c4967ab95e56aa8f45fd3d1aa5fb971a19137826d5631ff1"
+      }
+    },
+    {
+      "wallet": "B5TrL7PsRUwCTL5bVcueieht5QchTw4TWLQDKqEaxEzi",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://pumpdata.fun/trades/large.json?min_usd=1000",
+        "ordinal": 87,
+        "slot": 479744879,
+        "mint": "EqFSGHMqYmgzMzNMJbWsjH3qzXMW2KzhT4HuviAZpump"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/B5TrL7PsRUwCTL5bVcueieht5QchTw4TWLQDKqEaxEzi/pnl.json?window=all",
+        "sha256": "9ae1ddc505e26bde044ad8420a478ea827fd6cc9f76416c5d4b469bcfaee1f02",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "3vSD9xyKCfRBpP3uDEUJaPyWGNWZDFkv4C4qHbjLpump",
+        "firstTrade": "2026-08-26T19:56:06Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 75,
+        "indexedTrades": 374,
+        "remainingCostSol": "156.5671",
+        "markSol": "3.8786",
+        "retainedTokens": "40821171.075095",
+        "solInput": "156.567063"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/B5TrL7PsRUwCTL5bVcueieht5QchTw4TWLQDKqEaxEzi/positions.json",
+        "asOf": "2026-12-11T08:57:17Z",
+        "amountRaw": "40821171075095",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 1047,
+        "sha256": "fdda496715935e2c898f3724582b29944eb0374c8a0e0c8d8599f9626009b3d9"
+      }
+    },
+    {
+      "wallet": "7mDuvVBMHUXgmop2A61JcJ6VcmsWNVhPuVwM87Ki4Bmd",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://pumpdata.fun/trades/large.json?min_usd=1000",
+        "ordinal": 89,
+        "slot": 479744942,
+        "mint": "BCdwQBAn8dYB5YjTsoB6TdHAWokxv28k2oZUodERpump"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/7mDuvVBMHUXgmop2A61JcJ6VcmsWNVhPuVwM87Ki4Bmd/pnl.json?window=all",
+        "sha256": "71a049d6eb84ad30ccb7b85987d538978cd9253128e52ab42643b5a1347652fc",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "BCdwQBAn8dYB5YjTsoB6TdHAWokxv28k2oZUodERpump",
+        "firstTrade": "2026-05-17T20:22:48Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 43,
+        "indexedTrades": 1180,
+        "remainingCostSol": "738.7867",
+        "markSol": "130.0333",
+        "retainedTokens": "4371160.011237",
+        "solInput": "3540.935795"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/7mDuvVBMHUXgmop2A61JcJ6VcmsWNVhPuVwM87Ki4Bmd/positions.json",
+        "asOf": "2026-12-11T08:57:24Z",
+        "amountRaw": "2998431016681",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 64,
+        "omitted": 0,
+        "estimatedExposure": {
+          "indexedRawAmount": "4371160011237",
+          "modeledBasisSol": "506.776450712569195829679066074427917193983632374748561710153",
+          "fullHoldingMarkSol": "89.2896775595401628",
+          "executedPriceSol": "0.0000297788",
+          "markAt": "2026-12-11T08:54:55Z",
+          "markVenue": "pumpswap",
+          "markSource": "live"
+        },
+        "sha256": "1fc6d6522a230b0023efd5b8a558befeeac5f33b851b72514e6f11a5c33389aa"
+      }
+    },
+    {
+      "wallet": "87rRdssFiTJKY4MGARa4G5vQ31hmR7MxSmhzeaJ5AAxJ",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://pumpdata.fun/trades/large.json?min_usd=1000",
+        "ordinal": 101,
+        "slot": 479748610,
+        "mint": "5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/87rRdssFiTJKY4MGARa4G5vQ31hmR7MxSmhzeaJ5AAxJ/pnl.json?window=all",
+        "sha256": "a8ea6d7b80261d6472cede5fd54ce87b45f8cdc386302b8e6098cdea96f2d398",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "FsptCEtQKEefuPXt78Pe7L2xXLdeB2YuCeiJxWh3pump",
+        "firstTrade": "2026-11-29T20:45:06Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 2552,
+        "remainingCostSol": "40.334",
+        "markSol": "2.5402",
+        "retainedTokens": "27716213.555533",
+        "solInput": "40.33399"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/87rRdssFiTJKY4MGARa4G5vQ31hmR7MxSmhzeaJ5AAxJ/positions.json",
+        "asOf": "2026-12-11T08:57:38Z",
+        "amountRaw": "27716213555533",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 4030,
+        "sha256": "3508c6911bebbc025935097f3c7fcc3141c5ac30b73ec0c6cd6b83e32e583c86"
+      }
+    },
+    {
+      "wallet": "BPDy8rdCEYjXfwZ7AfVVp9KoSoXA5ApxTsuRa6bg3dEK",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://trawl.run/data/pumpfun/sample.zip",
+        "slot": 468300790,
+        "signature": "4o7gozMDcM6rBoJ2NkTzrV67bQBohUMVRkAvzHGnhLWDhjD8Cq2WYy9Np25yaWZfHYNQsXJzrN2pc2iRtv2sJVgR",
+        "mint": "BxB8izREoTAQMi78y3qr4ziiLaMkajoPA2X3SP9pmup",
+        "solLamports": "3422222221"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/BPDy8rdCEYjXfwZ7AfVVp9KoSoXA5ApxTsuRa6bg3dEK/pnl.json?window=all",
+        "sha256": "80b0c9a33d80999c8e3532e96ccdbf8a4d0a5d7758d50238f89376d7e7cedaa0",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "9FjBTDubXmk7VWKhk7MN5yFiNgnLxQuhRE2dp49nHxu4",
+        "firstTrade": "2026-09-22T20:14:51Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 500,
+        "remainingCostSol": "2.3137",
+        "markSol": "0.2624",
+        "retainedTokens": "11471812.548368",
+        "solInput": "3.632824"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/BPDy8rdCEYjXfwZ7AfVVp9KoSoXA5ApxTsuRa6bg3dEK/positions.json",
+        "asOf": "2026-12-11T08:57:51Z",
+        "amountRaw": "11471812548368",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 53,
+        "omitted": 0,
+        "sha256": "129092ab95f10b5f89808e3feedde37efdbe3b36e03f304950c3fc6a0aedb889"
+      }
+    },
+    {
+      "wallet": "8zkgFGVZrDLieViwqiXFCydSX6WL5hsxmUu55yBdsNsZ",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "firstSlot": 457378778,
+        "lastSlot": 457428755,
+        "distinctMints": 31,
+        "tradeCount": 81,
+        "positiveNetSolLamports": "32445436768"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/8zkgFGVZrDLieViwqiXFCydSX6WL5hsxmUu55yBdsNsZ/pnl.json?window=all",
+        "sha256": "e4104e6d76890464382124f7363532fe000db563126b93a0579bb22bc88ad57c",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "6RGaPtSQSHCaqmU7k9sQZCVfTDqE5yyuqiJoi6tapump",
+        "firstTrade": "2026-12-01T22:19:54Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 2675,
+        "remainingCostSol": "13.4469",
+        "markSol": "2.6272",
+        "retainedTokens": "4429686.772556",
+        "solInput": "57.543717"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/8zkgFGVZrDLieViwqiXFCydSX6WL5hsxmUu55yBdsNsZ/positions.json",
+        "asOf": "2026-12-11T09:20:42Z",
+        "amountRaw": "4429686772556",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 623,
+        "sha256": "127a8c3841d89cc16d152d9be346b0ba4ef2cdc24a7eb88539c87d89130bed22"
+      }
+    },
+    {
+      "wallet": "5aLY85pyxiuX3fd4RgM3Yc1e3MAL6b7UgaZz6MS3JUfG",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "firstSlot": 457376381,
+        "lastSlot": 457429405,
+        "distinctMints": 91,
+        "tradeCount": 347,
+        "positiveNetSolLamports": "25812631646"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/5aLY85pyxiuX3fd4RgM3Yc1e3MAL6b7UgaZz6MS3JUfG/pnl.json?window=all",
+        "sha256": "e386519f6aad1a2c6ea0b4426169f3f34903e553cf7db184b7c55bc3afb5ebb0",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "F5WvFdG9sCfhv3bVYAMJNWiwpx5e3X2uvpXDtLtdsDJs",
+        "firstTrade": "2026-10-04T15:39:09Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 3067,
+        "remainingCostSol": "3.1873",
+        "markSol": "0.1134",
+        "retainedTokens": "1088219.199303",
+        "solInput": "175.417977"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/5aLY85pyxiuX3fd4RgM3Yc1e3MAL6b7UgaZz6MS3JUfG/positions.json",
+        "asOf": "2026-12-11T09:21:39Z",
+        "amountRaw": "1088219199303",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 384,
+        "sha256": "0f7919677e4d5c18212c513478b2ba184740d49bc241649fc6db2d8457f25b32"
+      }
+    },
+    {
+      "wallet": "G19PN4Kc5AiRsmvNrMvyEgmG9HcajHkvHwUnkLQ19NoD",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://trawl.run/data/pumpfun/sample.zip",
+        "slot": 468300925,
+        "signature": "2hb7knK9Xa8ZVr4xd83ULj6iDuCxjrQnTyA6Bff5WoGz5BkpoUQxUdBS1oCx5WbRsheDhUedPMxBfDKKri4odS2k",
+        "mint": "87t5CF9k44Ze7turLqYNF6XyYwpjqJZJH6Zk3Z4Kpump",
+        "solLamports": "1419774711"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/G19PN4Kc5AiRsmvNrMvyEgmG9HcajHkvHwUnkLQ19NoD/pnl.json?window=all",
+        "sha256": "43fd62362a50de0b1757fb520e4ba2f7f3aa6cd156a9eef9b8e62c428c8527c3",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "BngAfLZxaWN2QvpFhRbUHydYGr8zA7YTSA178G8Epump",
+        "firstTrade": "2026-11-02T16:09:33Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 875,
+        "remainingCostSol": "9.881",
+        "markSol": "0.3085",
+        "retainedTokens": "10303327.87907",
+        "solInput": "9.880963"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/G19PN4Kc5AiRsmvNrMvyEgmG9HcajHkvHwUnkLQ19NoD/positions.json",
+        "asOf": "2026-12-11T09:01:03Z",
+        "amountRaw": "10303327879070",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 22,
+        "omitted": 0,
+        "sha256": "f72c1e4aac454ae4d91dc3ff26f5d82f8c008801fddaf053035b01c5cd15d901"
+      }
+    },
+    {
+      "wallet": "79YC6DHnfZtM1P2DEF8zr5Y8TCUPMS7XDrcDs7cYXgoy",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://trawl.run/data/pumpfun/sample.zip",
+        "slot": 468300925,
+        "signature": "2tLzhc2Qaj5BPawtG2GA99PEVRJDTjKH6YUmMfNs5KPKHqa6z29zExQJK6p5QfC3HNp3W4hZ5fzYj6TF8kerRpPy",
+        "mint": "87t5CF9k44Ze7turLqYNF6XyYwpjqJZJH6Zk3Z4Kpump",
+        "solLamports": "1313130321"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/79YC6DHnfZtM1P2DEF8zr5Y8TCUPMS7XDrcDs7cYXgoy/pnl.json?window=all",
+        "sha256": "b16fc969da153d30912cd7de585ed727936bfa3d1ff542b45c05ef1637178cb5",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "BngAfLZxaWN2QvpFhRbUHydYGr8zA7YTSA178G8Epump",
+        "firstTrade": "2026-11-02T16:09:33Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 859,
+        "remainingCostSol": "9.91",
+        "markSol": "0.3097",
+        "retainedTokens": "10342134.338386",
+        "solInput": "9.909977"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/79YC6DHnfZtM1P2DEF8zr5Y8TCUPMS7XDrcDs7cYXgoy/positions.json",
+        "asOf": "2026-12-11T09:01:34Z",
+        "amountRaw": "10342134338386",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 22,
+        "omitted": 0,
+        "sha256": "878d8aad3ff93d92cb3f5be19a368c5195c3973c66edd3d6e4c40f1dac4573e1"
+      }
+    },
+    {
+      "wallet": "Adgaf8pPeRjczV1ZAcJMPrZNeUzNhrJ1JghpkddEVy3T",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://trawl.run/data/pumpfun/sample.zip",
+        "slot": 468300925,
+        "signature": "4sydJuUvCD8UDsJjkY7LpoAED8yYw7sHntGYxdVbFcJy8jMsdnF59gXeARYuLAuTLgHVgTRGtTCvM6Ufo5D2wFgy",
+        "mint": "87t5CF9k44Ze7turLqYNF6XyYwpjqJZJH6Zk3Z4Kpump",
+        "solLamports": "1178206078"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/Adgaf8pPeRjczV1ZAcJMPrZNeUzNhrJ1JghpkddEVy3T/pnl.json?window=all",
+        "sha256": "658c45793aeda7a534fd9d1051df5e99a411fd6c849c2033657322983e59f52e",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "BngAfLZxaWN2QvpFhRbUHydYGr8zA7YTSA178G8Epump",
+        "firstTrade": "2026-11-02T16:09:33Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 857,
+        "remainingCostSol": "9.9091",
+        "markSol": "0.3115",
+        "retainedTokens": "10401798.314581",
+        "solInput": "9.90906"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/Adgaf8pPeRjczV1ZAcJMPrZNeUzNhrJ1JghpkddEVy3T/positions.json",
+        "asOf": "2026-12-11T09:02:30Z",
+        "amountRaw": "10401798314581",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 22,
+        "omitted": 0,
+        "sha256": "a5c306ae36251bb795b440df7c6d01dc0db0711f88745f243a774e0c5cd85fae"
+      }
+    },
+    {
+      "wallet": "4XBqViD1XYF1qHrErrsXBzDrCapvP9fEFX4LPjXZi9YU",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "firstSlot": 457377419,
+        "lastSlot": 457429468,
+        "distinctMints": 39,
+        "tradeCount": 94,
+        "positiveNetSolLamports": "4650899377"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/4XBqViD1XYF1qHrErrsXBzDrCapvP9fEFX4LPjXZi9YU/pnl.json?window=all",
+        "sha256": "d280f141b341f97f8ce32252a3cf7b7fb26b064e3242e333f37570fd459bcabd",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "EJAxERvKU4kEVXn3NarjvRtgaMaJyP9ZuMeKA7JJpump",
+        "firstTrade": "2026-11-04T17:34:49Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 64853,
+        "remainingCostSol": "1202.8692",
+        "markSol": "1.2147",
+        "retainedTokens": "300609.504181",
+        "solInput": "2246.723771"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/4XBqViD1XYF1qHrErrsXBzDrCapvP9fEFX4LPjXZi9YU/positions.json",
+        "asOf": "2026-12-11T09:33:25Z",
+        "amountRaw": "1217232300",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 5575,
+        "estimatedExposure": {
+          "indexedRawAmount": "300609504181",
+          "modeledBasisSol": "4.87067515348273152807446032517495747953242588166683816962188",
+          "fullHoldingMarkSol": "0.004918397520672",
+          "executedPriceSol": "0.00000404064",
+          "markAt": "2026-12-11T08:59:42Z",
+          "markVenue": null,
+          "markSource": "fill"
+        },
+        "sha256": "07e93f43b8158487a2055f87355f88e946bbcbe22aa36f42f561dde2ceab36e2"
+      }
+    },
+    {
+      "wallet": "9U36iaWLPgeSZJxFhEjH2cpo2P89spF5PM2xW1mUriC1",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "Bp69NHvNDQaurRbiGfzCJyncXwQAhJUvySFiUbozpump",
+        "buySolLamports": "9876543209",
+        "buyTokenRaw": "46597558267687",
+        "purchases": 1,
+        "firstSlot": 457409046,
+        "lastSlot": 457409046,
+        "markSlot": 457428858,
+        "markSolLamports": "20260795",
+        "markTokenRaw": "689816607858",
+        "historicalGapLamports": "8507913396"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/9U36iaWLPgeSZJxFhEjH2cpo2P89spF5PM2xW1mUriC1/pnl.json?window=all",
+        "sha256": "b78fb753730f8500d43a5443239c383c20675e082a4af898728a03fe935b0c40",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "DWrrbYP65oo33Fk83iaQVHQhytntFM1uooyJHjaxpump",
+        "firstTrade": "2026-08-21T01:26:13Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 19,
+        "indexedTrades": 59,
+        "remainingCostSol": 180,
+        "markSol": "17.0738",
+        "retainedTokens": "2522677.799446",
+        "solInput": 180
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/9U36iaWLPgeSZJxFhEjH2cpo2P89spF5PM2xW1mUriC1/positions.json",
+        "asOf": "2026-12-11T09:35:31Z",
+        "amountRaw": "2522677799446",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 2,
+        "omitted": 0,
+        "sha256": "070780ddbad1cec0c021df5737a4ef581005143cccafe430abd9e1fd2213fb82"
+      }
+    },
+    {
+      "wallet": "EYbh3jhtyM9bbwNcCYnpMheuEZzfMWFsKPnGsERTXGS7",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "firstSlot": 457376931,
+        "lastSlot": 457421771,
+        "distinctMints": 28,
+        "tradeCount": 58,
+        "positiveNetSolLamports": "3454521078"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/EYbh3jhtyM9bbwNcCYnpMheuEZzfMWFsKPnGsERTXGS7/pnl.json?window=all",
+        "sha256": "7c005d07df3e91c8ad42b045d332941d17ecd8e2ac2a75b8293b71ac2bb98ab3",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "EU1MHvQvBoJ7DnLorurze1hwR2JWuyoKyAmkwymwpump",
+        "firstTrade": "2026-10-22T05:29:51Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 801,
+        "remainingCostSol": "8.7407",
+        "markSol": "1.5149",
+        "retainedTokens": "12669222.963599",
+        "solInput": "81.062045"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/EYbh3jhtyM9bbwNcCYnpMheuEZzfMWFsKPnGsERTXGS7/positions.json",
+        "asOf": "2026-12-11T09:36:47Z",
+        "amountRaw": "11211821616734",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 25,
+        "omitted": 0,
+        "estimatedExposure": {
+          "indexedRawAmount": "12669222963599",
+          "modeledBasisSol": "7.73521544983117365518821100729745374887115128628320600024129",
+          "fullHoldingMarkSol": "1.340631146177734582",
+          "executedPriceSol": "1.19573E-7",
+          "markAt": "2026-12-11T09:18:40Z",
+          "markVenue": "pumpswap",
+          "markSource": "live"
+        },
+        "sha256": "6be7dca286ab5d21e649b063abd3dedb16878be1f41b88f45f12230060f9bbd8"
+      }
+    },
+    {
+      "wallet": "SQHK48QT8SY1vYN44iXji7wQ6CJek8AjfX6mBp47TZq",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "firstSlot": 457376636,
+        "lastSlot": 457429484,
+        "distinctMints": 95,
+        "tradeCount": 539,
+        "positiveNetSolLamports": "3376425490"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/SQHK48QT8SY1vYN44iXji7wQ6CJek8AjfX6mBp47TZq/pnl.json?window=all",
+        "sha256": "aca2f8275248fa92f7a779c8cfcccbce70ef400ecf8978df86a55470f8cb8fa4",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "DVdWuNK8ncn79B6z8nCiwcNAiwyFcmBPfChgxJGTpump",
+        "firstTrade": "2026-11-25T05:21:38Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 399,
+        "remainingCostSol": "2.2803",
+        "markSol": "0.1008",
+        "retainedTokens": "179724.623855",
+        "solInput": "2.280268"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/SQHK48QT8SY1vYN44iXji7wQ6CJek8AjfX6mBp47TZq/positions.json",
+        "asOf": "2026-12-11T09:37:01Z",
+        "amountRaw": "179588367395",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 596,
+        "estimatedExposure": {
+          "indexedRawAmount": "179724623855",
+          "modeledBasisSol": "2.27857121293079642706591770042906344632115741533874526411093",
+          "fullHoldingMarkSol": "0.10074045386696004",
+          "executedPriceSol": "5.60952E-7",
+          "markAt": "2026-12-11T09:33:36Z",
+          "markVenue": "pumpswap",
+          "markSource": "live"
+        },
+        "sha256": "a645dc6592b26427468ea1a2c081d6fc247dcf9119ca38b85d04b2f2975580fd"
+      }
+    },
+    {
+      "wallet": "3vKC1m1CgNL3AU27NTYZ93zfpPeFV9JSAV9k9oMuD4HW",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "firstSlot": 457376632,
+        "lastSlot": 457429284,
+        "distinctMints": 117,
+        "tradeCount": 494,
+        "positiveNetSolLamports": "3119569636"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/3vKC1m1CgNL3AU27NTYZ93zfpPeFV9JSAV9k9oMuD4HW/pnl.json?window=all",
+        "sha256": "833331d734e523d531b35cc52ebaed38b64758aba0cb5ed8669bf7f0e7e74980",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "81sN5BCk2PC7HGZ2MtajbPyuUBZSASnnSMxAqyuRETCH",
+        "firstTrade": "2026-11-25T22:31:10Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 12514,
+        "remainingCostSol": "113.0959",
+        "markSol": "4.4008",
+        "retainedTokens": "5975744.81366",
+        "solInput": "468.213492"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/3vKC1m1CgNL3AU27NTYZ93zfpPeFV9JSAV9k9oMuD4HW/positions.json",
+        "asOf": "2026-12-11T09:37:41Z",
+        "amountRaw": "2890102223247",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 46,
+        "estimatedExposure": {
+          "indexedRawAmount": "5975744813660",
+          "modeledBasisSol": "54.6975686249104211886229891482999689401432310626189163373619",
+          "fullHoldingMarkSol": "2.128418672412476397",
+          "executedPriceSol": "7.36451E-7",
+          "markAt": "2026-12-11T08:58:41Z",
+          "markVenue": null,
+          "markSource": "fill"
+        },
+        "sha256": "d019b575a16e30b35c2fb0d32240521cde82108c8d989a3eab3ef277761687f3"
+      }
+    },
+    {
+      "wallet": "3nLh14fRyZr1EBpp7jJqwBqKt8uLBFZ1rTmVTfLvnkfj",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "ASbEHkXWwYqatvgx7BLxyuqgzhTRKYxrDTL9py56pump",
+        "buySolLamports": "5940000000",
+        "buyTokenRaw": "12327394497657",
+        "purchases": 4,
+        "firstSlot": 457388618,
+        "lastSlot": 457391057,
+        "markSlot": 457429387,
+        "markSolLamports": "894705",
+        "markTokenRaw": "28605133914",
+        "historicalGapLamports": "5554426504"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/3nLh14fRyZr1EBpp7jJqwBqKt8uLBFZ1rTmVTfLvnkfj/pnl.json?window=all",
+        "sha256": "da50a68e03ed195806613546e6a7c3e79f73a82d975a86b72aaeb10fd1cca67d",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "9oxWMhM4QN1hLGNutaTFcBjMjJce6QxrvVxAcGW6pump",
+        "firstTrade": "2026-10-08T20:16:37Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 1089,
+        "remainingCostSol": "51.1227",
+        "markSol": "0.2824",
+        "retainedTokens": "13139533.497835",
+        "solInput": "60.39"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/3nLh14fRyZr1EBpp7jJqwBqKt8uLBFZ1rTmVTfLvnkfj/positions.json",
+        "asOf": "2026-12-11T09:38:33Z",
+        "amountRaw": "13139533497835",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 1494,
+        "sha256": "dfb619d9ef05c91fb6f429a0d1084614a1125208ee5d71e13ddaa2d09aaa7da8"
+      }
+    },
+    {
+      "wallet": "64hP97Bwr5PubotcTeGgfhkFrGiLVVxT2kVo9M9b4AEz",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "firstSlot": 457376712,
+        "lastSlot": 457429498,
+        "distinctMints": 115,
+        "tradeCount": 529,
+        "positiveNetSolLamports": "2841945471"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/64hP97Bwr5PubotcTeGgfhkFrGiLVVxT2kVo9M9b4AEz/pnl.json?window=all",
+        "sha256": "ed44a7e0c7bbcd968051acb37a37aff64fe5a7110c4d79b90f6d76a0cf81ee36",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "B34nXKzCgsJb9ChLuSHPRpXLE3WFSWyeT8Cqkzzmpump",
+        "firstTrade": "2026-11-23T20:13:58Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 543,
+        "remainingCostSol": "3.473",
+        "markSol": "0.3692",
+        "retainedTokens": "82066.308186",
+        "solInput": "3.472964"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/64hP97Bwr5PubotcTeGgfhkFrGiLVVxT2kVo9M9b4AEz/positions.json",
+        "asOf": "2026-12-11T09:38:40Z",
+        "amountRaw": "79073036499",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 928,
+        "estimatedExposure": {
+          "indexedRawAmount": "82066308186",
+          "modeledBasisSol": "3.34632642592634098731114571841256580441345991072361213819206",
+          "fullHoldingMarkSol": "0.3557812204236006",
+          "executedPriceSol": "0.0000044994",
+          "markAt": "2026-12-11T09:37:46Z",
+          "markVenue": "pumpswap",
+          "markSource": "live"
+        },
+        "sha256": "8dd9e766b904d67de4acdac1ce9cb227da0959b89558183cb11aafdb5b6d81b9"
+      }
+    },
+    {
+      "wallet": "FR9QfQUAGmS9E9kqsAsMSs4uRwuHjCSsMh6hsEHC8Bmi",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "HHBPvBkxDEF28X1mVM6D8pa9jTZ2wwtWTjgtvkCFpump",
+        "buySolLamports": "5720517000",
+        "buyTokenRaw": "11908663040307",
+        "purchases": 6,
+        "firstSlot": 457397186,
+        "lastSlot": 457398066,
+        "markSlot": 457429422,
+        "markSolLamports": "1768157",
+        "markTokenRaw": "67853565843",
+        "historicalGapLamports": "5410196008"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/FR9QfQUAGmS9E9kqsAsMSs4uRwuHjCSsMh6hsEHC8Bmi/pnl.json?window=all",
+        "sha256": "26e00bb156d689cd60e60ee147889abac5da827c26a9af4f796c97a1b07f5afc",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "CBcjQNdtgb4SHwKDqKFxD3yPSk7pEMpKHQiMmZrgpump",
+        "firstTrade": "2026-10-06T18:13:40Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 570,
+        "remainingCostSol": "12.3841",
+        "markSol": "0.5824",
+        "retainedTokens": "2686673.762609",
+        "solInput": "32.7789"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/FR9QfQUAGmS9E9kqsAsMSs4uRwuHjCSsMh6hsEHC8Bmi/positions.json",
+        "asOf": "2026-12-11T09:39:03Z",
+        "amountRaw": "2686673762609",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 183,
+        "sha256": "fa94689c56cfa08298cc2007e93ce0037db7836c0a7f3e2d5ae20fcdae720c31"
+      }
+    },
+    {
+      "wallet": "AC44afvZ8zpWa3CXBM1iCQEcPVktaPck4qYG8vKfiYi6",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "HHBPvBkxDEF28X1mVM6D8pa9jTZ2wwtWTjgtvkCFpump",
+        "buySolLamports": "5611122000",
+        "buyTokenRaw": "11390361623357",
+        "purchases": 6,
+        "firstSlot": 457397186,
+        "lastSlot": 457398066,
+        "markSlot": 457429422,
+        "markSolLamports": "1768157",
+        "markTokenRaw": "67853565843",
+        "historicalGapLamports": "5314307126"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/AC44afvZ8zpWa3CXBM1iCQEcPVktaPck4qYG8vKfiYi6/pnl.json?window=all",
+        "sha256": "aa281274c253e43342d433b74e3bef6f69e30d4b7e0d229b89cf04adec225e13",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "91ryaCo5yGpYZM3bs6GUPs97VWJQj7RozBmqPULgpump",
+        "firstTrade": "2026-09-22T02:03:55Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 612,
+        "remainingCostSol": "30.6743",
+        "markSol": "2.5114",
+        "retainedTokens": "11480116.859456",
+        "solInput": "32.5"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/AC44afvZ8zpWa3CXBM1iCQEcPVktaPck4qYG8vKfiYi6/positions.json",
+        "asOf": "2026-12-11T09:39:26Z",
+        "amountRaw": "11480116859456",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 163,
+        "sha256": "06a2d9c7177761b992ac7edcd651d8e48f421770dea369b3b85ce3953085639d"
+      }
+    },
+    {
+      "wallet": "2hSxTiyGTjn76uA4Vv6xvRSeLdwakoGB9NH9TUUNFb8c",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "HHBPvBkxDEF28X1mVM6D8pa9jTZ2wwtWTjgtvkCFpump",
+        "buySolLamports": "5498361000",
+        "buyTokenRaw": "11501876164937",
+        "purchases": 6,
+        "firstSlot": 457397186,
+        "lastSlot": 457398066,
+        "markSlot": 457429422,
+        "markSolLamports": "1768157",
+        "markTokenRaw": "67853565843",
+        "historicalGapLamports": "5198640233"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/2hSxTiyGTjn76uA4Vv6xvRSeLdwakoGB9NH9TUUNFb8c/pnl.json?window=all",
+        "sha256": "126a27077cfa1ea1f1476e7d21dc5df3de8c3652d55feae81046715f68cc64a4",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "CBcjQNdtgb4SHwKDqKFxD3yPSk7pEMpKHQiMmZrgpump",
+        "firstTrade": "2026-10-06T18:13:40Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 657,
+        "remainingCostSol": "10.1536",
+        "markSol": "0.4965",
+        "retainedTokens": "2290462.383417",
+        "solInput": "26.6508"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/2hSxTiyGTjn76uA4Vv6xvRSeLdwakoGB9NH9TUUNFb8c/positions.json",
+        "asOf": "2026-12-11T09:40:04Z",
+        "amountRaw": "2290462383417",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 29,
+        "omitted": 0,
+        "sha256": "f23f0689ce274bbb3f891408dafbb2e699475394527b70a493d9401dd86c173a"
+      }
+    },
+    {
+      "wallet": "9nP8diLFigo1wmWxg2R1k4JEHnmw6MtUvmeDudVfwpE6",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "HHBPvBkxDEF28X1mVM6D8pa9jTZ2wwtWTjgtvkCFpump",
+        "buySolLamports": "4950000000",
+        "buyTokenRaw": "5068642629364",
+        "purchases": 1,
+        "firstSlot": 457396638,
+        "lastSlot": 457396638,
+        "markSlot": 457429422,
+        "markSolLamports": "1768157",
+        "markTokenRaw": "67853565843",
+        "historicalGapLamports": "4817919161"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/9nP8diLFigo1wmWxg2R1k4JEHnmw6MtUvmeDudVfwpE6/pnl.json?window=all",
+        "sha256": "c67063b43c1a7e47e675c4473e493703c794c49fb56659549be841bb5d151d5e",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "FDcjznQLP6KLCgrEPF35PNpFMebmGLDhPji8TCmVdkK8",
+        "firstTrade": "2025-11-19T23:19:33Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 349,
+        "remainingCostSol": "14.85",
+        "markSol": "0.1382",
+        "retainedTokens": "2353471.340604",
+        "solInput": "14.85"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/9nP8diLFigo1wmWxg2R1k4JEHnmw6MtUvmeDudVfwpE6/positions.json",
+        "asOf": "2026-12-11T09:40:46Z",
+        "amountRaw": "2353471340604",
+        "decimals": 6,
+        "tokenProgram": "token",
+        "positionsListed": 100,
+        "omitted": 186,
+        "sha256": "18c2d26f847c15be0da34b22c6720a6fd831bae77c9bcef965bde2d019b1af78"
+      }
+    },
+    {
+      "wallet": "2snHHreXbpJ7UwZxPe37gnUNf7Wx7wv6UKDSR2JckKuS",
+      "stratum": "screen-selected-estimated",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "8QB2YFkUY5VWF8Ti6nnG6b8RNqswmo3QPJi64cxBpump",
+        "buySolLamports": "4281791304",
+        "buyTokenRaw": "1941798308446",
+        "purchases": 2,
+        "firstSlot": 457392883,
+        "lastSlot": 457393059,
+        "markSlot": 457429403,
+        "markSolLamports": "9296398",
+        "markTokenRaw": "65159553152",
+        "historicalGapLamports": "4004752420"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/2snHHreXbpJ7UwZxPe37gnUNf7Wx7wv6UKDSR2JckKuS/pnl.json?window=all",
+        "sha256": "efbd5879a99347868f7b4255be0ff5c99843acef98d3c9cf69443e183b4f8e7d",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "G4vqe8KAcRGTb7Kc55n9sz43aR4ugTPdSeUnAXZhpump",
+        "firstTrade": "2026-09-09T20:49:22Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 5738,
+        "remainingCostSol": "147.4216",
+        "markSol": "23.5236",
+        "retainedTokens": "38870260.044653",
+        "solInput": "147.421631"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/2snHHreXbpJ7UwZxPe37gnUNf7Wx7wv6UKDSR2JckKuS/positions.json",
+        "asOf": "2026-12-11T09:44:12Z",
+        "amountRaw": "1510736806127",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 16331,
+        "estimatedExposure": {
+          "indexedRawAmount": "38870260044653",
+          "modeledBasisSol": "5.72970792791927543305912011104662303986222735327810933073441",
+          "fullHoldingMarkSol": "0.914272232542356241",
+          "executedPriceSol": "6.05183E-7",
+          "markAt": "2026-12-11T08:37:01Z",
+          "markVenue": null,
+          "markSource": "fill"
+        },
+        "sha256": "d41c363b0b61f977ebeeec038f94f32f99d3d532a5bce225d525a4a86d45e8be"
+      }
+    },
+    {
+      "wallet": "5CL72PwumJtL3QJysPe7qLtPXjLmnLxiNcRGHFTQq9eD",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "Ao8ZN16xseGmKiFonHYTSGuPDQ2JcNN8CwjmVvpGpump",
+        "buySolLamports": "3824990321",
+        "buyTokenRaw": "9497228699105",
+        "purchases": 1,
+        "firstSlot": 457386515,
+        "lastSlot": 457386515,
+        "markSlot": 457429338,
+        "markSolLamports": "404211907",
+        "markTokenRaw": "8999514713858",
+        "historicalGapLamports": "3398423663"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/5CL72PwumJtL3QJysPe7qLtPXjLmnLxiNcRGHFTQq9eD/pnl.json?window=all",
+        "sha256": "95cda00e5277277f04023acb983b1bb04854e77b9d9bc28d1de17a850320011f",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "HBqQNwMGG8GdEzSeqJTXdaDn8A67TrEQXJ8UxXgDpump",
+        "firstTrade": "2026-10-12T22:41:52Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 94,
+        "indexedTrades": 325,
+        "remainingCostSol": "2.5767",
+        "markSol": "0.298",
+        "retainedTokens": "10791405.061117",
+        "solInput": "2.576709"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/5CL72PwumJtL3QJysPe7qLtPXjLmnLxiNcRGHFTQq9eD/positions.json",
+        "asOf": "2026-12-11T09:48:09Z",
+        "amountRaw": "10791405061117",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 91,
+        "omitted": 0,
+        "sha256": "9fe027c2369c270d7c48f2f5a5455a3c2c57805cf3274fd8f96aab6d8d3f224c"
+      }
+    },
+    {
+      "wallet": "Ar2Y6o1QmrRAskjii1cRfijeKugHH13ycxW5cd7rro1x",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "firstSlot": 457376455,
+        "lastSlot": 457429416,
+        "distinctMints": 52,
+        "tradeCount": 415,
+        "positiveNetSolLamports": "1515153900"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/Ar2Y6o1QmrRAskjii1cRfijeKugHH13ycxW5cd7rro1x/pnl.json?window=all",
+        "sha256": "c29f37c197becf945db915d56928a29665b10383a4808f43b29d58e0c64336db",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "AcsdEAts1wWTW3wXCs96L33PPovrDiymT1hf8sY5pump",
+        "firstTrade": "2026-10-24T20:16:52Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 3148,
+        "remainingCostSol": "5.614",
+        "markSol": "0.3192",
+        "retainedTokens": "10025756.022464",
+        "solInput": "116.022963"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/Ar2Y6o1QmrRAskjii1cRfijeKugHH13ycxW5cd7rro1x/positions.json",
+        "asOf": "2026-12-11T09:48:16Z",
+        "amountRaw": "10025756022464",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 100,
+        "omitted": 669,
+        "sha256": "77404ae6b4581f4622c197e9c0e41b9afbdd159066d016334aa3341fd6d304d5"
+      }
+    },
+    {
+      "wallet": "4Xa8iToKz3bu5JXQHaQmignbdjLjahV1CC5Nbbi76mKK",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "8QB2YFkUY5VWF8Ti6nnG6b8RNqswmo3QPJi64cxBpump",
+        "buySolLamports": "3184953371",
+        "buyTokenRaw": "1294620862227",
+        "purchases": 3,
+        "firstSlot": 457390273,
+        "lastSlot": 457403757,
+        "markSlot": 457429403,
+        "markSolLamports": "9296398",
+        "markTokenRaw": "65159553152",
+        "historicalGapLamports": "3000248133"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/4Xa8iToKz3bu5JXQHaQmignbdjLjahV1CC5Nbbi76mKK/pnl.json?window=all",
+        "sha256": "d5ff45b93608deed5aef5b5b41c2d704d760ba8f6024d81eae4345016de47ba7",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "55RwtHpoNB81SgfiNvogeZTMfik2SfMGa5FaxKcXpump",
+        "firstTrade": "2026-11-24T17:57:03Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 501,
+        "remainingCostSol": "1.4092",
+        "markSol": "0.0164",
+        "retainedTokens": "998925.654583",
+        "solInput": "1.40925"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/4Xa8iToKz3bu5JXQHaQmignbdjLjahV1CC5Nbbi76mKK/positions.json",
+        "asOf": "2026-12-11T09:51:08Z",
+        "amountRaw": "998925654583",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 35,
+        "omitted": 0,
+        "sha256": "a91c236154f9c054e110259d54dc902fe99fe210340510e38f37a45fee28b5c5"
+      }
+    },
+    {
+      "wallet": "DrPcUZoZA8u2k8L29uKuDBi25Km7gjrZkPKCt78w9gy7",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://trawl.run/data/pumpfun/sample.zip",
+        "slot": 468300544,
+        "signature": "2Jdbx6FppdTokjGdT8zAefxJJzDJrS59gz9L2KUzsmFyuuQi4GxaxjmkNENokfXyJgJABxL554SrmTzn8em6WeWp",
+        "mint": "GMcBhExTD17vMMwStz9Nz4jCkV3sE3xH8gD2VxtLpump",
+        "solLamports": "488888888"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/DrPcUZoZA8u2k8L29uKuDBi25Km7gjrZkPKCt78w9gy7/pnl.json?window=all",
+        "sha256": "1780e1a814cc0baa9ed5466adcf2482f959ee6a03327084eed98f2bfb400adc3",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "A9AHYeqb7nQk7LZUraw7rBCzYRjy2DRvE6NqWfFHKRdH",
+        "firstTrade": "2026-09-15T07:36:40Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 1858,
+        "remainingCostSol": "28.1752",
+        "markSol": "3.9699",
+        "retainedTokens": "30779982.197704",
+        "solInput": "60.77334"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/DrPcUZoZA8u2k8L29uKuDBi25Km7gjrZkPKCt78w9gy7/positions.json",
+        "asOf": "2026-12-11T09:12:39Z",
+        "amountRaw": "30779982197704",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 46,
+        "omitted": 0,
+        "sha256": "ef4fe0a9ec241159a3f45645075ac48359e3ad15bfff2eaa74d2a129f8aa97b7"
+      }
+    },
+    {
+      "wallet": "72ZHXyJYkGTrBZohnuL5smyXdSeeFzR1UqRC4nWzNJpL",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "AsJQYwsNAAuTyoDHCPQH5EuKucsgSJiDmCR61Krfpump",
+        "buySolLamports": "2927842839",
+        "buyTokenRaw": "8426312992965",
+        "purchases": 7,
+        "firstSlot": 457412972,
+        "lastSlot": 457413348,
+        "markSlot": 457429183,
+        "markSolLamports": "8560566",
+        "markTokenRaw": "273431688741",
+        "historicalGapLamports": "2664032859"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/72ZHXyJYkGTrBZohnuL5smyXdSeeFzR1UqRC4nWzNJpL/pnl.json?window=all",
+        "sha256": "5027d98b7150e29ccaaa505ccb58656d88e9d9733c7df19565ec21b87c2cd10d",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "6mXFCoZ515w37YfmwXGJMPfQfiK5tr9WkihW3oN9pump",
+        "firstTrade": "2026-11-05T01:23:47Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 66,
+        "indexedTrades": 740,
+        "remainingCostSol": "48.6403",
+        "markSol": "2.7521",
+        "retainedTokens": "35283953.289082",
+        "solInput": "53.693544"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/72ZHXyJYkGTrBZohnuL5smyXdSeeFzR1UqRC4nWzNJpL/positions.json",
+        "asOf": "2026-12-11T09:53:48Z",
+        "amountRaw": "35283953289082",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 9,
+        "omitted": 0,
+        "sha256": "ce4acab49857f06b3e62262cec0147167f49cebdd85bd92b333648d95b785feb"
+      }
+    },
+    {
+      "wallet": "EgLADDcC65DdjJsvZVhyeVMvbrvHGHRkb28yVRR6wJpc",
+      "stratum": "screen-selected-exact",
+      "discovery": {
+        "url": "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/resolve/979139ed1d5b827ea0c137e979d522481b97dbe8/data/pumpdata-2026-10-15-00003-of-00004.parquet",
+        "historicalMarker": "3cGQBtWU54Gxp1PR9F6ZLVzV6YCMY6cSM7mXJPiYg1fj",
+        "buySolLamports": "3000000000",
+        "buyTokenRaw": "13309792520325",
+        "purchases": 1,
+        "firstSlot": 457386001,
+        "lastSlot": 457386001,
+        "markSlot": 457424991,
+        "markSolLamports": "20160843",
+        "markTokenRaw": "735141041955",
+        "historicalGapLamports": "2634986184"
+      },
+      "profile": {
+        "url": "https://pumpdata.fun/wallet/EgLADDcC65DdjJsvZVhyeVMvbrvHGHRkb28yVRR6wJpc/pnl.json?window=all",
+        "sha256": "db93f4902cf781fd06ef237cdbe34b2ddeb8418d7dc90b5d6867ff9cabfebd2d",
+        "vintage": "fetched"
+      },
+      "marker": {
+        "mint": "93FWFR63nwQcq5zuXNmTits5BYcKFjmUZzccMvhmpump",
+        "firstTrade": "2026-10-27T03:31:05Z",
+        "dataAsOf": "2026-12-10T21:33:15Z",
+        "indexedMints": 100,
+        "indexedTrades": 321,
+        "remainingCostSol": "6.051",
+        "markSol": "0.7502",
+        "retainedTokens": "15910319.261222",
+        "solInput": "6.051024"
+      },
+      "retainedPosition": {
+        "url": "https://pumpdata.fun/wallet/EgLADDcC65DdjJsvZVhyeVMvbrvHGHRkb28yVRR6wJpc/positions.json",
+        "asOf": "2026-12-11T09:54:13Z",
+        "amountRaw": "15910319261222",
+        "decimals": 6,
+        "tokenProgram": "token-2022",
+        "positionsListed": 81,
+        "omitted": 0,
+        "sha256": "ab385c33913c861561ed7f8f47605002f8ded3e3b147bf0c38b5b54226518b23"
+      }
+    }
+  ]
+}
