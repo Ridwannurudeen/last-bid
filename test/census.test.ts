@@ -38,6 +38,13 @@ test('cohort pin, wallet uniqueness, owner binding and formal gate membership pr
     const frozen=pinned(value);
     assert.throws(()=>readCensusCohort(frozen.bytes,frozen.pin,owner),/cohort|formal|wallet/i);
   }
+  const short={...manifest,publicWallets:publicWallets.slice(0,34)};
+  const undisclosed=pinned(short);
+  assert.throws(()=>readCensusCohort(undisclosed.bytes,undisclosed.pin,owner),/disclos/);
+  const disclosed=pinned({...short,shortfallDisclosure:'Selection stopped at 30 of 50 screen-selected wallets.'});
+  assert.equal(readCensusCohort(disclosed.bytes,disclosed.pin,owner).shortfallDisclosure,'Selection stopped at 30 of 50 screen-selected wallets.');
+  const tooSmall=pinned({...short,publicWallets:publicWallets.slice(0,29),shortfallDisclosure:'Too small.'});
+  assert.throws(()=>readCensusCohort(tooSmall.bytes,tooSmall.pin,owner),/30/);
   let requests=0;
   const transport:typeof fetch=async()=>{requests++;throw Error('unexpected network request');};
   await assert.rejects(collectCensus(bytes,pin,owner,{},transport),/Analyst/);

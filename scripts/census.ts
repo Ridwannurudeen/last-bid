@@ -35,8 +35,10 @@ export function readCensusCohort(bytes:Buffer,sha256:string,owner?:string){
     throw Error('Census cohort SHA-256 does not match the precommitted pin.');
   const cohort=record(JSON.parse(bytes.toString('utf8')));
   if(cohort.schema!=='last-bid-census-cohort/1'||typeof cohort.selectionRule!=='string'||!cohort.selectionRule.trim()||
-    !Array.isArray(cohort.publicWallets)||cohort.publicWallets.length<50)
-    throw Error('Expected a frozen census cohort with a selection rule and at least 50 public wallets.');
+    !Array.isArray(cohort.publicWallets)||cohort.publicWallets.length<30)
+    throw Error('Expected a frozen census cohort with a selection rule and at least 30 public wallets.');
+  const shortfallDisclosure=typeof cohort.shortfallDisclosure==='string'&&cohort.shortfallDisclosure.trim()?cohort.shortfallDisclosure:null;
+  if(cohort.publicWallets.length<50&&!shortfallDisclosure)throw Error('A cohort below 50 public wallets must disclose its shortfall.');
   if(!pubkey(owner)||cohort.ownerWalletHash!==hash(owner))throw Error('Provide the public owner wallet matching the cohort commitment.');
   const publicWallets=cohort.publicWallets.map((row:unknown)=>{
     const {wallet,marker,stratum}=record(row);
@@ -52,7 +54,7 @@ export function readCensusCohort(bytes:Buffer,sha256:string,owner?:string){
   if(!Array.isArray(formalWalletHashes)||formalWalletHashes.length!==5||new Set(formalWalletHashes).size!==5||
     !formalWalletHashes.includes(hash(owner))||formalWalletHashes.some(value=>!walletHashes.has(value)))
     throw Error('Expected five distinct formal cohort wallet commitments including the owner.');
-  return {publicWallets,formalWalletHashes:formalWalletHashes as string[],ownerWallet:owner};
+  return {publicWallets,formalWalletHashes:formalWalletHashes as string[],ownerWallet:owner,shortfallDisclosure};
 }
 
 function safeSources(values:unknown,mint:string,area:'pools'|'trades'){
@@ -293,7 +295,7 @@ export async function collectCensus(bytes:Buffer,pin:string,owner:string|undefin
     progress?.(wallets.length,order.length);
   }
   const results={schema:'last-bid-loss-census/1',cohortSha256:pin,startedAt,finishedAt:new Date().toISOString(),
-    attribution:'Data by CoinGecko API.',formalGate:censusGate(wallets,cohort.formalWalletHashes),
+    attribution:'Data by CoinGecko API.',...(cohort.shortfallDisclosure?{shortfallDisclosure:cohort.shortfallDisclosure}:{}),formalGate:censusGate(wallets,cohort.formalWalletHashes),
     buyerMetric:censusGate(wallets,cohort.formalWalletHashes,'true_no_route'),wallets};
   return {results,privateOwner};
 }
