@@ -1,6 +1,6 @@
 # Last Bid
 
-**A buyer for Solana tokens left behind.** Last Bid checks the exact account balance against Jupiter and CoinGecko before offering a nominal on-chain sale. A successful sale transfers the tokens into a public vault, closes the seller's empty token account and records a receipt. The app shows purchase price, account deposit returned, service fee and Solana network fee separately.
+**Open no-market evidence for Solana.** Last Bid checks the exact account balance against Jupiter and CoinGecko. The reference app can offer a nominal on-chain sale when the reviewed evidence supports it. A finalized sale transfers tokens into a public vault, closes the seller's empty token account and supplies a dated receipt with proceeds, returned deposits and fees in separate fields. Not tax advice.
 
 **Status:** deployed on Devnet at [`8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB`](https://explorer.solana.com/address/8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB?cluster=devnet), with initialized configuration, a funded treasury and three owner-held test mints. Unsigned legacy and two-sale v0 reviews passed. Human wallet approvals and their finalized sale receipts remain open. Mainnet is disabled: the authenticated five-wallet probe was inconclusive, with no fully eligible holdings. Fixture, local-validator, Devnet and Mainnet evidence are labeled independently. No tax treatment is promised.
 
@@ -25,6 +25,7 @@ Use `npm.cmd run setup` and `npm.cmd run dev:web` in Windows PowerShell if execu
 - [Windows and WSL setup](docs/windows-local.md) for platform-specific test commands.
 - [Architecture and API boundaries](docs/architecture.md) for program, evidence, client, exports, vault and Action responsibilities.
 - [On-chain build and tests](onchain/README.md) for compiling the local-only program and exercising settlement. Node-only smoke tests do not represent a validator rehearsal.
+- [Loss Census](census/REPORT.md), [attestation crate](crates/lastbid-attest/README.md) and [evidence specification and mint feed](docs/EVIDENCE_SPEC.md) for independent use.
 
 ## Judge paths
 
@@ -33,6 +34,27 @@ Use `npm.cmd run setup` and `npm.cmd run dev:web` in Windows PowerShell if execu
 3. **Mainnet, after go/no-go:** preview reads are always separate from sales. Mainnet sales require a confirmed five-wallet gate, authenticated fresh evidence, a distinct program and signer, a tested issuer wallet and treasury, and a durable evidence store. With a compatible v0 wallet and a verified frozen lookup table, one approval can settle two accounts atomically. Otherwise, each approval covers one account. Review any remaining source accounts after the current packet finalizes.
 
 For staging, follow the [protected VPS preview runbook](docs/vps-preview.md). Use a fresh signed-out browser to verify the approved origin. Check any external Blink client separately before listing it as supported.
+
+## Verification status
+
+| Check | Status |
+| --- | --- |
+| Exact local program build | Verified in Ubuntu WSL with the fixed fixture identity and a separate disposable ELF for the operator lifecycle. The suite exercised settlement, receipt parsing and hold behavior. |
+| Local evidence and read-only feed | Verified with the app over loopback. A wallet inventory fixture populated the mint feed, whose public observation hash recomputed. |
+| Five-wallet formal market gate | Historical authenticated replay verified. **INCONCLUSIVE** across 354 balances. The expanded census route results are **NOT VERIFIED**. |
+| Devnet wallet and Blink acceptance | The handoff records the deployed and initialized Devnet program and unsigned reviews. Finalized human-wallet sales in Phantom and Solflare and a named external Blink client are **NOT VERIFIED**. |
+| Hosted public preview and release | **NOT VERIFIED**. Mainnet sales remain disabled. |
+
+## Three-minute video script
+
+| Time | Show and say |
+| --- | --- |
+| 0:00–0:20 | Show retained Solana balances. Explain how Last Bid checks whether a full balance has an executable route and how a finalized sale can give the owner a dated record. |
+| 0:20–0:50 | Open the Loss Census report. Say five wallets, 354 balances, 38 positive sub-cent routes, zero corroborated true no-route and an inconclusive gate. Name the sample, venues and December 10 window. Update the figures only after a newer run is verified. |
+| 0:50–1:20 | Paste a public wallet into preview and expand a real refusal. Let the displayed reason and its time-stamped sources explain what the app decided. |
+| 1:20–2:10 | In labeled Devnet, expand the eligible fixture, show the reviewed amount and fee, then approve in Phantom. Wait for finalized status, verify the receipt hash and export CSV and PDF. Capture this scene only after the actual wallet run passes. |
+| 2:10–2:35 | Open the Rust verifier, evidence specification and read-only mint feed. Recompute a feed observation hash on screen. |
+| 2:35–3:00 | Close with the expanded census and the invitation for wallets and reporting tools to try the public components. Say “Data by CoinGecko API” and “Not tax advice.” |
 
 ## How CoinGecko API is used
 
@@ -68,6 +90,6 @@ For the program suite in Ubuntu WSL2, build the local-only ELF per the on-chain 
 
 Before making a repo public, run `gitleaks git --log-opts='--all' --redact=100 --no-banner .` against the exact repository and all refs to be shared. Configure the local hook after every fresh clone; the hook blocks known key patterns in staged files, but is not a substitute for checking Git history.
 
-[On-chain build and tests](onchain/README.md) · [Five-wallet probe and gate](docs/market-probe.md) · [Report method](docs/reporting.md) · [Release runbook](docs/launch-checklist.md) · [Submission draft](docs/submission-draft.md)
+[On-chain build and tests](onchain/README.md) · [Five-wallet probe and gate](docs/market-probe.md) · [Report method](docs/reporting.md) · [Release runbook](docs/launch-checklist.md) · [Submission draft](docs/SUBMISSION.md)
 
 Use the [Consumer Apps rules](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data) and keep keys outside Git. Never use the included emulator program identity for a remote deployment. No real deployment, funding, wallet approval, public push or submission is performed by the test commands.
