@@ -19,7 +19,9 @@ const requireSafe=(ok:unknown,message='The transaction could not be verified. No
 // Explicit annotation preserves TypeScript narrowing in this client guard.
 const ensure:typeof requireSafe=requireSafe;
 export const pinnedProgram=(cluster:Cluster)=>cluster==='devnet'?process.env.NEXT_PUBLIC_LAST_BID_DEVNET_PROGRAM_ID:process.env.NEXT_PUBLIC_LAST_BID_MAINNET_PROGRAM_ID;
-export const connectChain=(cluster:Cluster,fetch?:typeof globalThis.fetch)=>new Connection(clusterApiUrl(cluster),{commitment:'confirmed',disableRetryOnRateLimit:true,fetch});
+// The public mainnet RPC refuses browser origins, so mainnet calls go through this app's allowlisted proxy.
+const endpoint=(cluster:Cluster)=>cluster==='mainnet-beta'&&typeof location!=='undefined'?new URL('/api/rpc',location.origin).href:clusterApiUrl(cluster);
+export const connectChain=(cluster:Cluster,fetch?:typeof globalThis.fetch)=>new Connection(endpoint(cluster),{commitment:'confirmed',disableRetryOnRateLimit:true,fetch});
 export async function sendReviewed(rpc:Connection,encoded:Uint8Array,signature:string){
   const sent=await rpc.sendRawTransaction(encoded,{skipPreflight:false,preflightCommitment:'confirmed'});
   if(sent!==signature)throw Error('RPC returned an unexpected signature.');
