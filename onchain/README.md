@@ -4,15 +4,13 @@ An experimental Anchor program for voluntary, whole-token-account purchases on S
 
 ## Reproduce locally
 
-The corrected runtime verification used SBPFv3, Anchor Rust crates 0.31.3, Agave 4.4.2 (packaged cargo-build-sbf 4.5.0), platform-tools 1.57, Node 24, and LiteSVM 1.6.3. Use a disposable export of the committed source for the framework compatibility pins. The commands below are for Linux, from this directory, with those tools installed:
+The December 11 fixed-ID build used the repository's locked Anchor Rust crates 0.31.1, Agave 4.4.2 (packaged cargo-build-sbf 4.5.0), platform-tools 1.57, Node 24, and LiteSVM 1.6.3. The commands below are for Ubuntu WSL or Linux, from this directory, with those tools installed:
 
 ```sh
 isolated=$(mktemp -d)
-git -C .. archive HEAD onchain | tar -xf - -C "$isolated"
+git -C .. archive HEAD onchain crates/lastbid-attest | tar -xf - -C "$isolated"
 (
   cd "$isolated/onchain"
-  sed -i 's/0\.31\.1/0.31.3/g' Anchor.toml programs/last-bid/Cargo.toml
-  cargo update -p anchor-lang -p anchor-spl
   cargo fetch --locked
   cargo test --locked --lib
   cargo build-sbf --arch v3 --tools-version v1.57 --sbf-out-dir "$isolated/artifacts" \
@@ -25,7 +23,7 @@ npm ci --ignore-scripts
 LAST_BID_TEST_ELF="$isolated/artifacts/last_bid.so" npm test
 ```
 
-The default test run uses the fixed local address and skips the operator lifecycle when its fixture is absent. For a release, run the following command from `onchain/` with the public program ID, the matching SBPFv3 ELF and its independently reviewed SHA-256 digest.
+The default test run uses the fixed local address and skips the operator lifecycle when its fixture is absent. To include it while preserving the fixed-ID binary for all other cases, compile a second disposable ELF differing only in `declare_id!` and supply its public ID and binary through `LAST_BID_OPERATOR_TEST_PROGRAM` and `LAST_BID_OPERATOR_TEST_ELF`. For a release, run the following command from `onchain/` with the public program ID, the matching SBPFv3 ELF and its independently reviewed SHA-256 digest.
 
 ```sh
 node scripts/check-release-elf.mjs PROGRAM_ID EXACT_ELF EXPECTED_SHA256
@@ -48,7 +46,7 @@ The config, treasury, and vault-authority PDAs use `config`, `treasury`, and `va
 
 ### Evidence approval v3
 
-The backend attestor signs the 32-byte SHA-256 digest of the canonical 216-byte envelope with Ed25519. The Solana transaction must put a self-contained native Ed25519 verify instruction immediately before Last Bid’s direct top-level `sell`. The client must use that exact structure (one signature, key at 16, signature at 48, message at 112; instruction indices all `u16::MAX`). The wallet builder can use `Ed25519Program.createInstructionWithPublicKey` in web3.js for the detached signature.
+The backend attestor signs the 32-byte SHA-256 digest of the canonical 216-byte envelope with Ed25519. The Solana transaction must put a self-contained native Ed25519 verify instruction immediately before Last Bid’s direct top-level `sell`. The client must use that exact structure (one signature, key at 16, signature at 48, message at 112, and all instruction indices `u16::MAX`). The wallet builder can use `Ed25519Program.createInstructionWithPublicKey` in web3.js for the detached signature. The program delegates this native-instruction check to [lastbid-attest](../crates/lastbid-attest/README.md) and keeps the sale envelope, expiry and replay policy here.
 
 | Offset | Field | Encoding |
 | ---: | --- | --- |

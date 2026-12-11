@@ -1,0 +1,11 @@
+[package]
+name = "lastbid-attest"
+version = "0.1.0"
+edition = "2021"
+description = "Verify the canonical Ed25519 attestation preceding a Solana program instruction"
+license = "Apache-2.0"
+readme = "README.md"
+keywords = ["solana", "ed25519", "attestation"]
+
+[dependencies]
+solana-program = { version = "=2.3.0", default-features = false }

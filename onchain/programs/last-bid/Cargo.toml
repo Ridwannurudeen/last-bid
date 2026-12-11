@@ -23,6 +23,7 @@ idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 [dependencies]
 anchor-lang = { version = "=0.31.1", features = ["event-cpi"] }
 anchor-spl = { version = "=0.31.1", default-features = false, features = ["associated_token", "token", "token_2022", "token_2022_extensions"] }
+lastbid-attest = { version = "0.1.0", path = "../../../crates/lastbid-attest" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
