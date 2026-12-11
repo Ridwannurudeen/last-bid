@@ -64,6 +64,19 @@ test('requires a valid reserve and terminal pool page before publishing stale ac
   assert.equal(reserve?.pools.verdict,'live');
 });
 
+test('prices positive SOL routes exactly, including rounded micros and the one-cent boundary',()=>{
+  const scoped=evidence();
+  const price={url:'https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true',
+    at:scoped.checkedAt,micros:'100000000'};
+  const quote={...scoped.quote,status:200,price};
+  const observe=(kind:string,outLamports:string,outMicros:string)=>
+    projectMintObservation({...scoped,quote:{...quote,kind,outLamports,outMicros}});
+  assert.equal(observe('dust','1','0')?.route.verdict,'sub_cent_route');
+  assert.equal(observe('sellable','100000','10000')?.route.verdict,'sellable');
+  assert.equal(observe('dust','100000','10000')?.route.verdict,'unknown');
+  assert.equal(observe('sellable','100000','10001')?.route.verdict,'unknown');
+});
+
 test('GET returns the newest scoped observation, expires it, and limits the public process budget',async t=>{
   let timestamp=now;
   t.mock.method(Date,'now',()=>timestamp);
