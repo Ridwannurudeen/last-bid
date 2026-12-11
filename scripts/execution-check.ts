@@ -128,10 +128,8 @@ async function main() {
     }
     throw Error("RPC " + method + " unavailable");
   };
-  const source = new URL(
-    "../census/historical-gate-2026-12-10.json",
-    import.meta.url,
-  );
+  const [source = "census/historical-gate-2026-12-10.json", out = "census/execution-check-2026-12-11.json"] =
+    process.argv.slice(2);
   const gate = JSON.parse(await readFile(source, "utf8"));
   const targets = gate.wallets.flatMap((w: any) =>
     w.wallet
@@ -191,6 +189,7 @@ async function main() {
       amount: r.amount,
       classification: r.classification,
       costKnown: r.costMicros !== null,
+      poolCoverage: r.poolCoverage ?? null,
       quotedOutLamports: r.outLamports,
       result,
       rowHash: r.rowHash,
@@ -203,7 +202,7 @@ async function main() {
   }
   const report = {
     schema: "last-bid-execution-check/1",
-    source: "census/historical-gate-2026-12-10.json",
+    source,
     method:
       "Jupiter swap/v2/order with the holder as taker, then mainnet simulateTransaction (sigVerify:false, replaced blockhash). Read-only: nothing signed or sent.",
     rpcOrigin: new URL(rpcUrl).origin,
@@ -211,10 +210,6 @@ async function main() {
     summary: summarizeExecution(rows),
     rows,
   };
-  const out = new URL(
-    "../census/execution-check-2026-12-11.json",
-    import.meta.url,
-  );
   await writeFile(out, JSON.stringify(report, null, 2) + "\n");
   console.log(JSON.stringify(report.summary, null, 2));
 }

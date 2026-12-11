@@ -151,6 +151,8 @@ test('row commitments distinguish market states with exact micros and exclude pa
   const result=projectCensusWallet(report(wallet,rows),false);
   assert.deepEqual(result.rows.map(row=>row.classification),['sellable','sub_cent_route','true_no_route','unknown','unknown','blocked','unknown','unknown']);
   assert.deepEqual(result.rows.map(row=>row.costMicros),['35000','50000','75000','110000','90000','125000',null,null]);
+  assert.equal(result.rows[2].poolCoverage,'all_below_100_usd');
+  assert.ok(result.rows.every(row=>['all_below_100_usd','live','unknown'].includes(row.poolCoverage)));
   assert.deepEqual(result.counts,{sellable:1,sub_cent_route:1,true_no_route:1,blocked:1,unknown:4});
   assert.equal(result.knownCostDownsideProxyMicros,'475000');
   assert.deepEqual(result.downsideProxyMicros,{sellable:'25000',sub_cent_route:'50000',true_no_route:'75000',blocked:'125000',unknown:'200000'});

@@ -120,6 +120,7 @@ function classifyBalance(row:WalletScan['rows'][number],wallet:string){
     outMicros,outLamports:outMicros===null?null:q.outLamports as string,
     downsideProxyMicros:gap===null?null:String(gap>0n?gap:0n),
     checkedAt:isTime(e.checkedAt)&&verified?e.checkedAt:null,quoteObservedAt:validQuote?q.at:null,
+    poolCoverage:poolLow?'all_below_100_usd':p.kind==='live'&&isTime(p.at)?'live':'unknown',
     poolsObservedAt:isTime(p.at)?p.at:null,activityObservedAt:isTime(t.at)?t.at:null,
     sourceUrls:[...sources].sort(),sourceEvidenceHash:verified?row.evidenceHash:null};
   return {...item,rowHash:hash(item)};
