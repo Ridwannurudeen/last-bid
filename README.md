@@ -2,7 +2,7 @@
 
 **A buyer for Solana tokens left behind.** Last Bid checks the exact account balance against Jupiter and CoinGecko before offering a nominal on-chain sale. A successful sale transfers the tokens into a public vault, closes the seller's empty token account and records a receipt. The app shows purchase price, account deposit returned, service fee and Solana network fee separately.
 
-**Status:** verified local build. Mainnet is disabled; the owner is reviewing the market gate separately. Fixture, local-validator, Devnet and Mainnet evidence must be labeled independently. No tax treatment is promised.
+**Status:** deployed on Devnet at [`8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB`](https://explorer.solana.com/address/8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB?cluster=devnet), with initialized configuration, a funded treasury and three owner-held test mints. Unsigned legacy and two-sale v0 reviews passed. Human wallet approvals and their finalized sale receipts remain open. Mainnet is disabled: the authenticated five-wallet probe was inconclusive, with no fully eligible holdings. Fixture, local-validator, Devnet and Mainnet evidence are labeled independently. No tax treatment is promised.
 
 ## Run without a wallet
 
@@ -21,17 +21,18 @@ Use `npm.cmd run setup` and `npm.cmd run dev:web` in Windows PowerShell if execu
 
 ## Developer paths
 
-- [Windows and WSL setup](docs/windows-local.md) for running checks on the same PC.
+- [Local validator and web stack](docs/local-stack.md) to reproduce an entire sale on the same PC.
+- [Windows and WSL setup](docs/windows-local.md) for platform-specific test commands.
 - [Architecture and API boundaries](docs/architecture.md) for program, evidence, client, exports, vault and Action responsibilities.
 - [On-chain build and tests](onchain/README.md) for compiling the local-only program and exercising settlement. Node-only smoke tests do not represent a validator rehearsal.
 
 ## Judge paths
 
 1. **No wallet:** labeled example and real read-only RPC scan. Run `node scripts/market-smoke.ts` for a wallet-free live quote and indexed-pool control.
-2. **Devnet, when commissioned:** use the approved public test-mint fixture in Phantom or Solflare. The operator dry-run and authorized setup commands are in [the launch runbook](docs/launch-checklist.md). Test tokens intentionally skip purchase and market checks. Submit only via the browser's separate user approval. Wait for the receipt, open custody, download CSV/PDF and self-contained JSON. Never treat a devnet output as fiat proceeds or traction.
-3. **Mainnet, after go/no-go:** preview reads are always separate from sales. Mainnet sales require a confirmed five-wallet gate, authenticated fresh evidence, a distinct program and signer, a tested issuer wallet and treasury, and a durable evidence store. A sale batches reviewed account closures into ordered single-sale packets. A compatible wallet can sign in one approval; the browser sends them one at a time, while the next sequence is valid, and stops at a mismatch or unresolved confirmation. This is not an atomic multi-transaction batch. Record actual outcomes, not intended ones.
+2. **Devnet wallet commissioning:** use the approved public test-mint fixture in Phantom or Solflare. The operator dry-run and authorized setup commands are in [the launch runbook](docs/launch-checklist.md). Test tokens intentionally skip purchase and market checks. Submit only via the browser's separate user approval. Wait for the receipt, open custody, download CSV/PDF and self-contained JSON. Never treat a devnet output as fiat proceeds or traction.
+3. **Mainnet, after go/no-go:** preview reads are always separate from sales. Mainnet sales require a confirmed five-wallet gate, authenticated fresh evidence, a distinct program and signer, a tested issuer wallet and treasury, and a durable evidence store. With a compatible v0 wallet and a verified frozen lookup table, one approval can settle two accounts atomically. Otherwise, each approval covers one account. Review any remaining source accounts after the current packet finalizes.
 
-For the hosted judge link, see the [Vercel preview checklist](docs/preview-deploy.md). The repo can stay private during a protected preview build. Test the final judge URL from a fresh signed-out browser; a working protected preview does not certify external Blink access.
+For staging, follow the [protected VPS preview runbook](docs/vps-preview.md). Use a fresh signed-out browser to verify the approved origin. Check any external Blink client separately before listing it as supported.
 
 ## How CoinGecko API is used
 
@@ -49,7 +50,7 @@ Jupiter requests quote the full balance to SOL, without a taker. A validated rou
 ## How Solana is used
 
 - Reads both token program inventories, protects against frozen/delegated/unsupported accounts, and matches precise mint and account identity. Jupiter is quote-only; Last Bid never sends a Jupiter swap.
-- The Anchor program verifies a short-lived signed market decision tied to seller, source, full balance, program, evidence hash, expiry, approved terms and monotonic sequence. Devnet and mainnet keys are separate. The attestor is not a second wallet signer and never sees your key.
+- The Anchor program verifies a short-lived signed market decision tied to the seller, source, full balance, program, evidence hash, expiry, approved terms and current configuration version. Devnet and Mainnet use separate attestors. The seller is the sole transaction signer.
 - The same sale transfers tokens into a program-controlled vault and closes the empty source account. The public vault supports a separate reviewed resale with exact inventory and expected price bound to the instruction. No token is burned; no seller is promised a buyback.
 - A Solana Action offers one reviewed transaction for the selected supported mint. The endpoint and Action metadata are implemented; wallet/registry/client acceptance must be verified separately before claiming a live Blink.
 - The finalized on-chain CPI event is the receipt. Exported JSON carries the same hash-checked evidence; PDF and CSV preserve prices/fee/rent distinctions and unknown basis. CSV columns are mapped for personal review, not a filing-ready tax form.

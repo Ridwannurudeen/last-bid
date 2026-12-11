@@ -13,7 +13,7 @@
 
 | Boundary | Gate before claiming complete |
 |---|---|
-| Wallet screen, purchase coverage and liquidity | Real five-wallet probe with the demo owner wallet and live Analyst credentials; reproduce and retain raw provenance privately. |
+| Purchase coverage and liquidity threshold | The owner-inclusive Analyst probe completed with an inconclusive result. The launch requires a qualifying run with verifiable purchase coverage and priced evidence. [Market probe](market-probe.md) |
 | Phantom/Solflare and real devnet sale | Commission only an approved isolated devnet program; witness actual reviewed approvals, sale/receipt/export, vault resale and test on mobile/desktop as appropriate. |
 | Hosted app and Blink | Verify durable evidence retrieval after restart and signed-out access to the exact hosted release. Verify the actual supported Blink client; Action endpoint tests are not third-party compatibility proof. |
 | Mainnet | Independent release review, explicit treasury/deployment approval, reviewed fee limits, valid release gate and separately approved wallet signature. Re-query rent because it changed even between two live reads. |

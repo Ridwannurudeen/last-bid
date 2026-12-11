@@ -5,11 +5,15 @@ Keep the local build moving while evidence or an approval is pending. Record the
 | Gate | Evidence before release |
 |---|---|
 | Local reproducibility | Commit, locked install, data and web tests, typecheck, production build and localhost HTTP smoke; independent Rust and executable program tests |
+| Packed SDK | Locked install, local tarball installed outside the repository, strict consumer TypeScript and Node ESM; named browser and live RPC acceptance remain separately recorded |
+| Exact release ELF | `node onchain/scripts/check-release-elf.mjs PROGRAM_ID EXACT_ELF EXPECTED_SHA256`; verifies the pinned SBPFv3 bytes and runs the entire executable suite, including operator lifecycle, with zero skipped tests |
 | Local settlement | Isolated local validator, exact program dump, ordered sales, receipt and evidence, report exports, one-mint Action, resale and empty-vault close |
 | Market viability | Owner-reviewed five-wallet threshold; authenticated bounded coverage; recognizable V2 no-route or dust results separated from unknown errors; paid purchase proof; disclosed test/reference pricing |
 | Devnet pilot | Separate disposable keys, verified Devnet cluster/deployment, free test funds only, exact binary and finality, real wallet review without blocking warnings |
-| Hosting | Authorized existing project, scoped provider and attestor secrets, preview and signed-out judge path, tested external access; Mainnet remains disabled |
-| Public readiness | Independent program review, provider/rate/treasury monitoring, pause and evidence-recovery procedure, measured rather than assumed claims |
+| Hosting | Authorized VPS origin and reviewer access, exact Next build, verified Nginx ingress and TLS, scoped server credentials and a signed-out browser check. Mainnet remains disabled during staging. [VPS preview](vps-preview.md) |
+| Public readiness | Independent program review, approved admin recovery and treasury caps, provider monitoring, pause and evidence recovery, and a zero on-chain resale price during the sales-only pilot |
+
+The Linux CI job also runs the disposable Nginx ingress check. The ELF gate is a separate release check against the explicitly selected binary; host Rust CI does not replace it. Internal source review and executable tests do not constitute an external audit.
 
 ## Request together when ready
 

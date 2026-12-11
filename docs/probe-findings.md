@@ -1,5 +1,7 @@
 # Last Bid Day 1: five-public-wallet probe (private working note)
 
+The later [authenticated owner-inclusive market probe](market-probe.md) completed at 11:28 Lagos time on December 10. It found zero fully eligible holdings across 354 accounts and returned `INCONCLUSIVE`. The earlier diagnostic below used a different cohort and remains a separate observation.
+
 **Decision: INCONCLUSIVE.** Five active public Pump.fun addresses were observed and a read-only scan ran. This was an owner-less, unauthenticated diagnostic. It did **not** create a commissioning receipt, confirm the official three-wallet / 20% cost-basis threshold, qualify a sale, or access the owner's wallet. The 3-of-5 threshold has neither passed nor failed. Do not market these numbers as customer demand, tax losses, or all of Pump.fun.
 
 ## Sample and replay
