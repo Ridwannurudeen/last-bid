@@ -10,6 +10,8 @@ type Mode='example'|'address'|'mainnet'|'devnet';
 type BrowserWallets=Window & {phantom?:{solana?:Wallet};solflare?:Wallet;backpack?:{solana?:Wallet}|Wallet};
 type Review={kind:'sale';rows:Row[];draft:Draft;offered:Offer[];included:Row[];remaining:Row[]}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
 type PendingSale={kind:'sale';signature:string;wallet:string;cluster:Cluster;lastValidBlockHeight:number;items:{row:Row;summary:Offer['summary'];evidenceHash:string}[];remaining:Row[]};
+type ExitOrder={evidenceHash:string;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
+type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string};
 type Pending=PendingSale|{kind:'resale';signature:string;cluster:Cluster;lastValidBlockHeight:number};
 
 const modeCluster=(mode:Mode):Cluster|null=>mode==='mainnet'?'mainnet-beta':mode==='devnet'?'devnet':null;
@@ -69,7 +71,7 @@ export default function Page(){
   const [foundReport,setFoundReport]=useState<{signature:string;cluster:Cluster}|null>(null),[reportError,setReportError]=useState(''),[reportBusy,setReportBusy]=useState(false);
   const [yearEnd,setYearEnd]=useState<number|null>(null),[copiedAction,setCopiedAction]=useState<string|null>(null);
   const [vault,setVault]=useState<Vault|null>(null),[vaultError,setVaultError]=useState(''),[vaultBusy,setVaultBusy]=useState(false);
-  const [vaultClock,setVaultClock]=useState(0);
+  const [vaultClock,setVaultClock]=useState(0),[exit,setExit]=useState<Exit|null>(null);
   const resaleClosed=vault?.resalePriceLamports==='0';
   const nextUnlock=vault?.vault.reduce<number|null>((next,row)=>{
     const release=resaleAvailableTime(row.resaleAvailableAt);
@@ -128,7 +130,7 @@ export default function Page(){
     if(saleLock.current||m===mode){if(scroll)desk.current?.scrollIntoView();return;}
     generation.current++; activeScan.current?.abort();
     if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');setUnreviewed(null);}
-    setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
+    setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setExit(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
     if(scroll)requestAnimationFrame(()=>{desk.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(m==='address')addressBox.current?.focus({preventScroll:true});});
   }
   async function fetchScan(w:string, dev:boolean,cursor?:string){
@@ -153,7 +155,7 @@ export default function Page(){
     finally{if(generation.current===t)setBusy(false);}
   }
   async function connect(which:WalletBrand){
-    if(!cluster||!config?.enabled||busy||saleLock.current)return;
+    if(!cluster||(cluster==='devnet'&&!config?.enabled)||busy||saleLock.current)return;
     setError('');
     const w=window as BrowserWallets;
     const bp=w.backpack;
@@ -194,6 +196,60 @@ export default function Page(){
       if(generation.current===t)setReview({kind:'sale',rows,draft:data,offered:verified.pairs.map(p=>p.offered),included:verified.included,remaining:verified.remaining});
     }catch(e){if(generation.current===t)setError(fromErrors(e));}
     finally{if(generation.current===t)setBusy(false);}
+  }
+  async function prepareExit(row:Row){
+    if(cluster!=='mainnet-beta'||!wallet||!walletProvider.current||busy||saleLock.current||pending)return;
+    setBusy(true);setError('');setExit(null);
+    try{
+      const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'order',wallet,source:row.address})});
+      const data=await r.json().catch(()=>null);
+      if(!r.ok)throw Error(apiMessage(data,'No sale could be prepared for this balance.'));
+      const {inspectExitSwap}=await import('../ui/wallet');
+      inspectExitSwap(data.transaction,wallet);
+      setExit({row,order:data});
+    }catch(e){setError(fromErrors(e));}
+    finally{setBusy(false);}
+  }
+  async function runExit(){
+    if(!exit||!wallet||cluster!=='mainnet-beta'||!walletProvider.current||saleLock.current)return;
+    const provider=walletProvider.current,{row,order}=exit;
+    saleLock.current=true;setBusy(true);setError('');
+    let swapSignature=exit.swapSignature;
+    try{
+      const {inspectExitSwap,inspectExitReceipt,checkSigned,checkSignedV0,signatureId,simulate,connectChain,sendReviewed}=await import('../ui/wallet');
+      const rpc=connectChain('mainnet-beta');
+      const landed=async(signature:string)=>{
+        for(let i=0;i<60;i++){
+          const s=(await rpc.getSignatureStatuses([signature])).value[0];
+          if(s?.err)throw Error('The transaction failed on chain.');
+          if(s?.confirmationStatus==='confirmed'||s?.confirmationStatus==='finalized')return;
+          await new Promise(r=>setTimeout(r,1500));
+        }
+        throw Error('The transaction was not confirmed in time. Check it on Solana Explorer before retrying.');
+      };
+      if(!swapSignature){
+        if(!provider.signVersionedTransaction)throw Error('This wallet cannot sign versioned transactions.');
+        const tx=inspectExitSwap(order.transaction,wallet);
+        await simulate(rpc,tx);
+        const message=tx.message.serialize(),signed=await provider.signVersionedTransaction(tx);
+        await checkSignedV0(message,signed,wallet);
+        const signature=signatureId(signed.signatures[0]);
+        await sendReviewed(rpc,signed.serialize(),signature);
+        swapSignature=signature;setExit({row,order,swapSignature});
+        await landed(signature);
+      }
+      const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'receipt',wallet,source:row.address,evidenceHash:order.evidenceHash,swapSignature})});
+      const data=await r.json().catch(()=>null);
+      if(!r.ok)throw Error(apiMessage(data,'The receipt could not be prepared.'));
+      const receiptTx=inspectExitReceipt(data.base64,wallet,row.address,order.evidenceHash,swapSignature);
+      const message=receiptTx.serializeMessage(),signed=await provider.signTransaction(receiptTx);
+      checkSigned(message,signed,wallet);
+      const receiptSignature=signatureId(signed.signatures[0].signature!);
+      await sendReviewed(rpc,signed.serialize(),receiptSignature);
+      await landed(receiptSignature);
+      setExit({row,order,swapSignature,receiptSignature});
+    }catch(e){setError((swapSignature?'The sale was sent. ':'')+fromErrors(e));}
+    finally{saleLock.current=false;setBusy(false);}
   }
   async function prepareResale(row:VaultRow){
     if(!cluster||!config?.enabled||!vault||vault.mode!==cluster||vault.paused||resaleClosed||!wallet||!walletProvider.current||busy||saleLock.current||pending)return;
@@ -412,8 +468,8 @@ export default function Page(){
         {cluster&&<div className="control-panel wallet-panel">
           <div><span className={'chain-chip '+(cluster==='mainnet-beta'?'live':'test')}>{cluster==='mainnet-beta'?'REAL FUNDS / MAINNET':'TEST FIXTURES / DEVNET'}</span><h3>{clusterName(cluster)} wallet</h3></div>
           <p>{cluster==='mainnet-beta'?'Mainnet uses real tokens and SOL. Review exactly which accounts will close, the payout, and fees before authorizing anything in your wallet.':'Allowlisted test tokens only. Market and purchase checks are deliberately skipped. No mainnet funds move here.'}</p>
-          {configurationBusy?<p role="status">Checking transaction availability…</p>:!config?.enabled&&<p className="wallet-warning" role="status">This network is not configured for Last Bid transactions. You can still use the read-only vault or scan an address.</p>}
-          <div className="connect-controls">{wallet?<><span className="wallet-label"><Icon name="wallet"/> {brand} · {cut(wallet)}</span><button type="button" className="secondary" disabled={busy||!!review} onClick={()=>void fetchScan(wallet,cluster==='devnet')}><Icon name="refresh" size={15}/> {cluster==='devnet'?'Check test tokens':'Check holdings'}</button><button type="button" className="text-button on-light" disabled={busy||!!review} onClick={()=>void endWallet()}>Disconnect</button></>:<><button type="button" className="primary" disabled={busy||!config?.enabled} onClick={()=>void connect('Phantom')}><Icon name="wallet" size={16}/> Phantom</button><button type="button" className="secondary" disabled={busy||!config?.enabled} onClick={()=>void connect('Solflare')}><Icon name="wallet" size={16}/> Solflare</button><button type="button" className="secondary" disabled={busy||!config?.enabled} onClick={()=>void connect('Backpack')}><Icon name="wallet" size={16}/> Backpack</button></>}</div>
+          {configurationBusy?<p role="status">Checking transaction availability…</p>:!config?.enabled&&<p className="wallet-warning" role="status">{cluster==='mainnet-beta'?'Last Bid program sales are not live on mainnet. You can still sell a routable balance through Jupiter and close the account with an on-chain receipt.':'This network is not configured for Last Bid transactions. You can still use the read-only vault or scan an address.'}</p>}
+          <div className="connect-controls">{wallet?<><span className="wallet-label"><Icon name="wallet"/> {brand} · {cut(wallet)}</span><button type="button" className="secondary" disabled={busy||!!review} onClick={()=>void fetchScan(wallet,cluster==='devnet')}><Icon name="refresh" size={15}/> {cluster==='devnet'?'Check test tokens':'Check holdings'}</button><button type="button" className="text-button on-light" disabled={busy||!!review} onClick={()=>void endWallet()}>Disconnect</button></>:<><button type="button" className="primary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Phantom')}><Icon name="wallet" size={16}/> Phantom</button><button type="button" className="secondary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Solflare')}><Icon name="wallet" size={16}/> Solflare</button><button type="button" className="secondary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Backpack')}><Icon name="wallet" size={16}/> Backpack</button></>}</div>
         </div>}
         {cluster&&<p className="transaction-note">A burn does not create a Last Bid receipt. A finalized sale does. <a href="#report">Records are not tax advice.</a></p>}
         {error&&<div className="notice warning" role="alert"><Icon name="info" size={17}/><span>{error}</span></div>}
@@ -440,7 +496,15 @@ export default function Page(){
                   <span className="quantity">{units(row.amount,row.decimals)}</span><span className="quantity cost">{money(row.costMicros)}</span>
                   <span className={'pill '+row.status}><i/> {mode==='devnet'&&row.status==='eligible'?'Test fixture':statusLabel[row.status]}</span><span className={expanded?'rotate toggle':'toggle'}><Icon name="chevron" size={15}/></span>
                 </button>
-                {expanded&&<div><Evidence row={row} mode={mode} history={scan?.history?.sources}/>{mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}{cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">
+                {expanded&&<div><Evidence row={row} mode={mode} history={scan?.history?.sources}/>{mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}
+                  {mode==='mainnet'&&wallet&&(row.quote.kind==='sellable'||row.quote.kind==='dust')&&exit?.row.address!==row.address&&<div className="row-actions"><button type="button" className="primary" disabled={busy||!!review||!!pending||!!exit?.swapSignature} onClick={()=>void prepareExit(row)}>Check the last bid <Icon name="arrow" size={17}/></button></div>}
+                  {exit?.row.address===row.address&&<div className="review-packet">{(()=>{const gain=BigInt(exit.order.outLamports)-BigInt(exit.order.networkFeeLamports);return <>
+                    <p><strong>Live Jupiter bid for the full balance.</strong> Selling sends this balance through Jupiter, then closes the emptied account with a memo that anchors the <a href={'/api/evidence/'+exit.order.evidenceHash} target="_blank" rel="noreferrer">evidence hash</a>.</p>
+                    <dl><div><dt>Quoted proceeds</dt><dd>{sols(exit.order.outLamports)}</dd></div><div><dt>Sale network fees</dt><dd>{sols(exit.order.networkFeeLamports)}</dd></div><div><dt>Account deposit back on close</dt><dd>{sols(exit.order.accountDepositLamports)}</dd></div><div className="net"><dt>Compared with burning</dt><dd>{gain>=0n?'+'+sols(gain):'-'+sols(-gain)}</dd></div></dl>
+                    <p>{gain>=0n?'Selling beats burning and leaves a sale record.':'The fees exceed the bid. Selling still leaves a sale record, burning does not.'} Burning returns the same account deposit but no proceeds.</p>
+                    {exit.receiptSignature?<p role="status"><Icon name="check" size={15}/> Sold and closed. <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a></p>:
+                    <div className="row-actions"><button type="button" className="primary" disabled={busy} onClick={()=>void runExit()}>{exit.swapSignature?'Sign the closing receipt':'Sell in wallet, then sign the receipt'} <Icon name="arrow" size={17}/></button>{!exit.swapSignature&&<button type="button" className="text-button on-light" disabled={busy} onClick={()=>setExit(null)}>Cancel</button>}</div>}
+                  </>;})()}</div>}{cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">
                   <button type="button" disabled={busy||!wallet||!!review||!!pending} className="primary" onClick={()=>void prepare([row])}>Review this sale <Icon name="arrow" size={17}/></button>
                   <label className="select-row"><input aria-label={'Select holding '+cut(row.mint)} type="checkbox" checked={picks.includes(row.address)} disabled={busy||!wallet||!!review||!!pending||(!picks.includes(row.address)&&picks.length>=maxAssets)} onChange={()=>select(row)}/> Select for batch</label>
                   <button type="button" className="text-button on-light" onClick={()=>void copyAction(row,cluster)}>Copy Action link</button>

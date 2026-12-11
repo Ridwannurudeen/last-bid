@@ -217,3 +217,24 @@ export async function checkSignedV0(original:Uint8Array,signed:VersionedTransact
   const key=await crypto.subtle.importKey('raw',Uint8Array.from(payer.toBytes()),{name:'Ed25519'},false,['verify']);
   ensure(await crypto.subtle.verify('Ed25519',key,Uint8Array.from(sig),Uint8Array.from(message)),'Wallet signature verification failed. Nothing sent.');
 }
+const MEMO='MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
+export function inspectExitSwap(base64:string,wallet:string){
+  ensure(typeof base64==='string'&&base64.length>0&&base64.length<=1644);
+  const tx=VersionedTransaction.deserialize(Buffer.from(base64,'base64'));
+  ensure(tx.message.header.numRequiredSignatures===1&&tx.message.staticAccountKeys[0]?.equals(new PublicKey(wallet))&&tx.signatures.length===1&&tx.signatures[0].every(n=>n===0),
+    'The sale transaction must be paid and signed only by the connected wallet. No signature requested.');
+  return tx;
+}
+export function inspectExitReceipt(base64:string,wallet:string,source:string,evidenceHash:string,swapSignature:string){
+  const tx=Transaction.from(Buffer.from(base64,'base64'));
+  const owner=new PublicKey(wallet),account=new PublicKey(source);
+  ensure(tx.feePayer?.equals(owner)&&tx.signatures.length===1&&tx.signatures[0].publicKey.equals(owner)&&tx.signatures[0].signature===null&&tx.instructions.length===2);
+  const [close,memo]=tx.instructions;
+  ensure([TOKEN,TOKEN22].includes(close.programId.toBase58())&&eq(close.data,Uint8Array.of(9))&&close.keys.length===3&&
+    close.keys[0].pubkey.equals(account)&&close.keys[0].isWritable&&!close.keys[0].isSigner&&
+    close.keys[1].pubkey.equals(owner)&&close.keys[1].isWritable&&close.keys[2].pubkey.equals(owner)&&close.keys[2].isSigner,
+    'The receipt may only close the sold account back to this wallet. No signature requested.');
+  ensure(memo.programId.toBase58()===MEMO&&memo.keys.length===1&&memo.keys[0].pubkey.equals(owner)&&
+    eq(memo.data,bytes('last-bid:exit:v1:'+evidenceHash+':'+swapSignature)),'The receipt memo does not match the reviewed evidence. No signature requested.');
+  return tx;
+}
