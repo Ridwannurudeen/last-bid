@@ -1,0 +1,24 @@
+{
+  "name": "@last-bid/sdk",
+  "version": "0.1.0",
+  "description": "Read Last Bid wallet scans and finalized receipts and verify unsigned sale reviews.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.10.0" },
+  "exports": {
+    ".": {
+      "types": "./dist/sdk/index.d.ts",
+      "import": "./dist/sdk/index.js"
+    }
+  },
+  "files": ["dist/"],
+  "scripts": {
+    "build": "node ../web/node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@solana/web3.js": "1.98.4",
+    "buffer": "6.0.3"
+  }
+}

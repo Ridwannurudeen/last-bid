@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "NodeNext",
+    "rootDir": "..",
+    "outDir": "dist",
+    "declaration": true,
+    "strict": true,
+    "noEmitOnError": true,
+    "rewriteRelativeImportExtensions": true,
+    "skipLibCheck": true,
+    "typeRoots": ["../web/node_modules/@types"]
+  },
+  "files": ["index.ts"]
+}
