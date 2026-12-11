@@ -29,6 +29,26 @@ jobs:
       - run: python scripts/check-secrets.py
       - run: npm run setup
       - run: npm run test:ci
+      - name: Verify the preview ingress with disposable loopback services
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v nginx >/dev/null || ! command -v openssl >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y nginx openssl
+          fi
+          python deploy/check-ingress.py
+      - name: Verify shared Redis state on an isolated local server
+        if: runner.os == 'Linux'
+        env:
+          LAST_BID_TEST_REDIS: '1'
+        run: |
+          if ! command -v redis-server >/dev/null || ! command -v redis-cli >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y redis-server redis-tools
+          fi
+          npm --prefix web test
+      - run: npm --prefix sdk ci --ignore-scripts
+      - run: npm --prefix sdk test
   program-unit:
     runs-on: ubuntu-latest
     timeout-minutes: 18

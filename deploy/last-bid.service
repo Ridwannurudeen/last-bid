@@ -1,0 +1,28 @@
+[Unit]
+Description=Last Bid protected preview
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=last-bid
+Group=last-bid
+WorkingDirectory=/opt/last-bid/current/web
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+Environment=LAST_BID_PUBLIC_ORIGIN=https://last-bid.example.invalid
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3210
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=100
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
