@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {PublicKey,Transaction} from '@solana/web3.js';
 import {exitOrder,exitReceipt,MEMO_PROGRAM} from '../lib/server/exit.ts';
+import {archiveEvidence,getEvidence} from '../lib/server/evidence-store.ts';
 import {hash,SOL,TOKEN} from '../../src/core.ts';
 
 // Synthetic addresses only; nothing is signed or sent.
@@ -35,22 +36,30 @@ test('an exit order is only offered for the holder\'s own transferable account a
   assert.equal(r.networkFeeLamports,'5029');
   assert.equal(r.evidenceHash,hash(r.evidence));
   assert.equal(r.evidence.schema,'last-bid-exit/1');
+  assert.equal(r.evidence.mode,'mainnet-readonly');
   assert.equal(r.evidence.burnAlternative.proceedsLamports,'0');
   assert.match(calls.find(c=>c.startsWith('https://api.jup.ag'))!,new RegExp('taker='+wallet));
+  assert.match(calls.find(c=>c.startsWith('https://api.jup.ag'))!,/excludeRouters=jupiterz/);
   for(const [label,src] of [['owner',account({owner:other})],['frozen',account({state:'frozen'})],['delegate',account({delegate:other})],
     ['empty',account({tokenAmount:{amount:'0'}})],['close authority',account({closeAuthority:other})]] as const)
     await assert.rejects(exitOrder({wallet,source},deps({source:src}).deps),Error,label);
-  for(const bad of [{inAmount:'999'},{outputMint:mint},{taker:other},{transaction:null},{outAmount:'-1'}])
+  for(const bad of [{inAmount:'999'},{outputMint:mint},{taker:other},{transaction:null},{outAmount:'-1'},{signatureFeePayer:other}])
     await assert.rejects(exitOrder({wallet,source},deps({quote:order(bad)}).deps));
   await assert.rejects(exitOrder({wallet,source},deps({quote:{status:200,payload:{errorCode:'NO_ROUTES_FOUND'}}}).deps),/No sale route/);
   await assert.rejects(exitOrder({wallet:'bad',source},ok),/address/);
 });
 
-test('the receipt closes the emptied account and anchors the evidence hash only after the holder\'s swap landed',async()=>{
-  const evidenceHash='ab'.repeat(32);
-  const landed={meta:{err:null},transaction:{message:{accountKeys:[wallet,source]}}};
-  const r=await exitReceipt({wallet,source,evidenceHash,swapSignature},deps({tx:landed,source:account({tokenAmount:{amount:'0'}})}).deps);
+test('the receipt closes the emptied account and anchors the evidence only after the holder\'s swap sold that exact balance',async()=>{
+  const {deps:o}=deps();
+  const {evidence}=await exitOrder({wallet,source},o);
+  const evidenceHash=hash(evidence);
+  const tb=(amount:string,index=2)=>({accountIndex:index,mint,owner:wallet,uiTokenAmount:{amount}});
+  const landed=(extra:Record<string,unknown>={})=>({meta:{err:null,loadedAddresses:{writable:[source],readonly:[]},preTokenBalances:[tb('1000')],postTokenBalances:[tb('0')],...extra},transaction:{message:{accountKeys:[wallet,other]}}});
+  const empty=account({tokenAmount:{amount:'0'}});
+  const run=(tx:unknown,src=empty,ev:unknown=evidence)=>exitReceipt({wallet,source,evidence:ev,swapSignature},deps({tx,source:src}).deps);
+  const r=await run(landed());
   const tx=Transaction.from(Buffer.from(r.base64,'base64'));
+  assert.equal(r.evidenceHash,evidenceHash);
   assert.equal(tx.feePayer?.toBase58(),wallet);
   assert.equal(tx.recentBlockhash,blockhash);
   assert.equal(tx.instructions.length,2);
@@ -60,10 +69,27 @@ test('the receipt closes the emptied account and anchors the evidence hash only 
   assert.deepEqual(close.keys.map(k=>k.pubkey.toBase58()),[source,wallet,wallet]);
   assert.equal(memo.programId.toBase58(),MEMO_PROGRAM);
   assert.equal(memo.data.toString('utf8'),'last-bid:exit:v1:'+evidenceHash+':'+swapSignature);
-  const empty=account({tokenAmount:{amount:'0'}});
-  await assert.rejects(exitReceipt({wallet,source,evidenceHash,swapSignature},deps({tx:null,source:empty}).deps),/not found/);
-  await assert.rejects(exitReceipt({wallet,source,evidenceHash,swapSignature},deps({tx:{...landed,meta:{err:{x:1}}},source:empty}).deps),/failed/);
-  await assert.rejects(exitReceipt({wallet,source,evidenceHash,swapSignature},deps({tx:{...landed,transaction:{message:{accountKeys:[other]}}},source:empty}).deps),/signed/);
-  await assert.rejects(exitReceipt({wallet,source,evidenceHash,swapSignature},deps({tx:landed,source:account()}).deps),/still holds/);
-  await assert.rejects(exitReceipt({wallet,source,evidenceHash:'xyz',swapSignature},deps({tx:landed,source:empty}).deps),/evidence/);
+  await assert.rejects(run(null),/not found/);
+  await assert.rejects(run(landed({err:{x:1}})),/failed/);
+  await assert.rejects(run({...landed(),transaction:{message:{accountKeys:[other]}}}),/signed/);
+  await assert.rejects(run(landed({preTokenBalances:[tb('999')]})),/exact balance/);
+  await assert.rejects(run(landed({postTokenBalances:[tb('1')]})),/exact balance/);
+  await assert.rejects(run(landed({preTokenBalances:[]})),/exact balance/);
+  await assert.rejects(run(landed(),account()),/still holds/);
+  await assert.rejects(run(landed(),empty,{...evidence,source:other}),/evidence/);
+  await assert.rejects(run(landed(),empty,{...evidence,schema:'other'}),/evidence/);
+});
+
+test('exit evidence archives to the durable store so its anchored hash can be read back',async()=>{
+  const {evidence}=await exitOrder({wallet,source},deps().deps);
+  const store=new Map<string,string>();
+  const redis=(async (_:unknown,init:{body:string})=>{
+    const [cmd,key,value]=JSON.parse(init.body);
+    if(cmd==='SET'){store.set(key,value);return Response.json({result:'OK'});}
+    return Response.json({result:store.get(key)??null});
+  }) as unknown as typeof fetch;
+  const env={LAST_BID_KV_REST_URL:'https://exit-fixture.upstash.io',LAST_BID_KV_REST_TOKEN:'fixture-token'};
+  const id=await archiveEvidence(evidence,'mainnet-beta',env,redis);
+  assert.equal(id,hash(evidence));
+  assert.deepEqual(await getEvidence(id,env,redis),evidence);
 });

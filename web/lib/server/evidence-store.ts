@@ -38,7 +38,7 @@ function decode(data:unknown,id:string) {
   }catch{return null;}
 }
 export async function archiveEvidence(evidence:any,cluster:Cluster,env:Env=process.env,transport=fetch){
-  if(evidence?.schema!=='last-bid-evidence/1'||evidence.mode!==mode(cluster))throw Error('Evidence belongs to another cluster');
+  if(!['last-bid-evidence/1','last-bid-exit/1'].includes(evidence?.schema)||evidence.mode!==mode(cluster))throw Error('Evidence belongs to another cluster');
   const data=stable(evidence);
   if(Buffer.byteLength(data)>MAX_BYTES)throw Error('Evidence exceeds persistence limit');
   const id=hash(evidence);

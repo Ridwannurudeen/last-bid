@@ -3,6 +3,7 @@ import {Buffer} from 'buffer';
 import type {TransactionInstruction} from '@solana/web3.js';
 import {allocatePacketFee,verifiedStaticTable} from '../lib/static-lookup.ts';
 import {APPROVAL_DOMAIN,CONFIG_PAUSED_OFFSET,CONFIG_SIZE,CONFIG_VERSION_OFFSET} from '../../src/chain-layout.ts';
+import {stable} from '../../src/canonical-json.ts';
 import {isUInt,net} from './model.ts';
 import type {Cluster,Draft,Offer,ResaleOffer,Row,SalePacket,VaultRow} from './model.ts';
 
@@ -237,4 +238,8 @@ export function inspectExitReceipt(base64:string,wallet:string,source:string,evi
   ensure(memo.programId.toBase58()===MEMO&&memo.keys.length===1&&memo.keys[0].pubkey.equals(owner)&&
     eq(memo.data,bytes('last-bid:exit:v1:'+evidenceHash+':'+swapSignature)),'The receipt memo does not match the reviewed evidence. No signature requested.');
   return tx;
+}
+export async function exitEvidenceHash(evidence:unknown){
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(stable(evidence)));
+  return Buffer.from(digest).toString('hex');
 }

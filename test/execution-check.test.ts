@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   classifyExecution,
   summarizeExecution,
+  txSigners,
 } from "../scripts/execution-check.ts";
 
 const order = (extra: Record<string, unknown> = {}) => ({
@@ -107,6 +108,8 @@ test("the summary keeps execution outcomes and net SOL separate from quotes", ()
     executes: 1,
     simulation_failed: 1,
     payer_unfunded: 0,
+    needs_cosigner: 0,
+    source_not_emptied: 0,
     no_route_now: 0,
     unknown: 0,
     balance_changed: 0,
@@ -117,9 +120,27 @@ test("the summary keeps execution outcomes and net SOL separate from quotes", ()
     executes: 1,
     simulation_failed: 0,
     payer_unfunded: 0,
+    needs_cosigner: 0,
+    source_not_emptied: 0,
     no_route_now: 0,
     unknown: 0,
     balance_changed: 1,
     netNegative: 0,
   });
+});
+
+test("only a transaction the holder alone can sign and that empties the account counts as executable", () => {
+  const key = Buffer.alloc(32);
+  const tx = (versioned: boolean, required: number) =>
+    Buffer.concat([Buffer.from([required]), Buffer.alloc(64 * required), Buffer.from(versioned ? [0x80, required, 0, 1, 2] : [required, 0, 1, 2]), key, Buffer.alloc(32, 7)]).toString("base64");
+  assert.deepEqual(txSigners(tx(true, 1)), { required: 1, payer: "1".repeat(32) });
+  assert.deepEqual(txSigners(tx(false, 2)), { required: 2, payer: "1".repeat(32) });
+  const ok = { balanceMatches: true, order: { status: 200, payload: { inAmount: "5", outAmount: "40", transaction: "AQ==", signatureFeeLamports: 5000 } }, simulationError: null };
+  const solo = { required: 1, payerIsTaker: true };
+  assert.equal(classifyExecution({ ...ok, signers: solo, sourceAfter: "0" }).kind, "executes");
+  assert.equal(classifyExecution({ ...ok, signers: solo, sourceAfter: "closed" }).kind, "executes");
+  assert.equal(classifyExecution({ ...ok, signers: { required: 2, payerIsTaker: true }, sourceAfter: "0" }).kind, "needs_cosigner");
+  assert.equal(classifyExecution({ ...ok, signers: { required: 1, payerIsTaker: false }, sourceAfter: "0" }).kind, "needs_cosigner");
+  assert.equal(classifyExecution({ ...ok, signers: solo, sourceAfter: "3" }).kind, "source_not_emptied");
+  assert.equal(classifyExecution({ ...ok, signers: solo, sourceAfter: null }).kind, "source_not_emptied");
 });

@@ -10,6 +10,8 @@ type Kind =
   | "executes"
   | "simulation_failed"
   | "payer_unfunded"
+  | "needs_cosigner"
+  | "source_not_emptied"
   | "no_route_now"
   | "balance_changed"
   | "unknown";
@@ -34,19 +36,59 @@ const KINDS: Kind[] = [
   "executes",
   "simulation_failed",
   "payer_unfunded",
+  "needs_cosigner",
+  "source_not_emptied",
   "no_route_now",
   "balance_changed",
   "unknown",
 ];
 
+const ABC = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function base58(bytes: Uint8Array) {
+  let n = 0n;
+  for (const b of bytes) n = n * 256n + BigInt(b);
+  let s = "";
+  for (; n > 0n; n /= 58n) s = ABC[Number(n % 58n)] + s;
+  for (const b of bytes) {
+    if (b !== 0) break;
+    s = "1" + s;
+  }
+  return s;
+}
+function compactU16(b: Buffer, at: number) {
+  let value = 0,
+    size = 0;
+  for (;;) {
+    const byte = b[at + size];
+    value |= (byte & 0x7f) << (7 * size++);
+    if (!(byte & 0x80)) return { value, size };
+  }
+}
+
+// Reads the signer count and fee payer from a serialized legacy or v0 transaction.
+export function txSigners(base64: string) {
+  const b = Buffer.from(base64, "base64");
+  const sigs = compactU16(b, 0);
+  let at = sigs.size + 64 * sigs.value;
+  if (b[at] & 0x80) at++;
+  const required = b[at];
+  const keys = compactU16(b, at + 3);
+  const start = at + 3 + keys.size;
+  return { required, payer: base58(b.subarray(start, start + 32)) };
+}
+
 export function classifyExecution({
   balanceMatches,
   order,
   simulationError,
+  signers,
+  sourceAfter,
 }: {
   balanceMatches: boolean;
   order: Order;
   simulationError: unknown;
+  signers?: { required: number; payerIsTaker: boolean };
+  sourceAfter?: string | null;
 }): Execution {
   if (!balanceMatches) return { kind: "balance_changed" };
   const p = order.payload;
@@ -76,8 +118,13 @@ export function classifyExecution({
   );
   const outLamports = p.outAmount as string,
     netLamports = String(BigInt(outLamports) - fees);
-  if (simulationError === null)
+  if (simulationError === null) {
+    if (signers && (signers.required !== 1 || !signers.payerIsTaker))
+      return { kind: "needs_cosigner", outLamports, netLamports };
+    if (sourceAfter !== undefined && sourceAfter !== "0" && sourceAfter !== "closed")
+      return { kind: "source_not_emptied", outLamports, netLamports };
     return { kind: "executes", outLamports, netLamports };
+  }
   if (
     typeof simulationError === "string" &&
     PAYER_ERRORS.includes(simulationError)
@@ -148,7 +195,9 @@ async function main() {
     ]).catch(() => null);
     const balanceMatches = bal?.value?.amount === r.amount;
     let order: Order = { status: 0, payload: null },
-      simulationError: unknown = null;
+      simulationError: unknown = null,
+      signers: { required: number; payerIsTaker: boolean } | undefined,
+      sourceAfter: string | null | undefined;
     if (balanceMatches) {
       order = await json(
         "https://api.jup.ag/swap/v2/order?" +
@@ -157,6 +206,7 @@ async function main() {
             outputMint: SOL,
             amount: r.amount,
             taker: r.wallet,
+            excludeRouters: "jupiterz",
           }),
         { headers: jup },
       );
@@ -172,15 +222,25 @@ async function main() {
             sigVerify: false,
             replaceRecentBlockhash: true,
             commitment: "confirmed",
+            accounts: { encoding: "jsonParsed", addresses: [r.address] },
           },
         ]).catch(() => ({ value: { err: "RpcUnavailable" } }));
         simulationError = sim?.value?.err ?? null;
+        const after = sim?.value?.accounts?.[0];
+        sourceAfter =
+          after === null
+            ? "closed"
+            : (after?.data?.parsed?.info?.tokenAmount?.amount ?? null);
+        const t = txSigners(order.payload.transaction);
+        signers = { required: t.required, payerIsTaker: t.payer === r.wallet };
       }
     }
     const result = classifyExecution({
       balanceMatches,
       order,
       simulationError,
+      signers,
+      sourceAfter,
     });
     rows.push({
       walletHash: r.walletHash,
@@ -191,6 +251,11 @@ async function main() {
       costKnown: r.costMicros !== null,
       poolCoverage: r.poolCoverage ?? null,
       quotedOutLamports: r.outLamports,
+      router: typeof order.payload?.router === "string" ? order.payload.router : null,
+      signatureFeePayer:
+        typeof order.payload?.signatureFeePayer === "string"
+          ? order.payload.signatureFeePayer
+          : null,
       result,
       rowHash: r.rowHash,
       checkedAt: new Date().toISOString(),
@@ -204,7 +269,7 @@ async function main() {
     schema: "last-bid-execution-check/1",
     source,
     method:
-      "Jupiter swap/v2/order with the holder as taker, then mainnet simulateTransaction (sigVerify:false, replaced blockhash). Read-only: nothing signed or sent.",
+      "Jupiter swap/v2/order with the holder as taker and JupiterZ excluded, then mainnet simulateTransaction (sigVerify:false, replaced blockhash) reading the source account afterwards. Executes means the simulation succeeded, the holder is the only required signer and fee payer, and the source account ends empty or closed. Read-only: nothing signed or sent.",
     rpcOrigin: new URL(rpcUrl).origin,
     checkedAt: new Date().toISOString(),
     summary: summarizeExecution(rows),

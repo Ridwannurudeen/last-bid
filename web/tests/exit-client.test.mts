@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {PublicKey,SystemProgram,Transaction,TransactionInstruction,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
-import {inspectExitSwap,inspectExitReceipt} from '../ui/wallet.ts';
+import {inspectExitSwap,inspectExitReceipt,exitEvidenceHash} from '../ui/wallet.ts';
+import {hash} from '../../src/core.ts';
 
 // Structural fixtures only; no keys, signatures or network.
 const pk=(s:string)=>new PublicKey(createHash('sha256').update('exit-client '+s).digest());
@@ -38,4 +39,9 @@ test('the receipt may only close the sold account back to the wallet and write t
   assert.throws(()=>inspectExitReceipt(receipt((c,m)=>{m.data=Buffer.from('last-bid:exit:v1:'+'00'.repeat(32)+':'+swapSignature);}),...args));
   assert.throws(()=>inspectExitReceipt(receipt((c,m,t)=>{t.feePayer=other;}),...args));
   assert.throws(()=>inspectExitReceipt(receipt(),wallet.toBase58(),other.toBase58(),evidenceHash,swapSignature));
+});
+
+test('the browser recomputes the evidence hash it will anchor',async()=>{
+  const evidence={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:wallet.toBase58(),source:source.toBase58(),quote:{outLamports:'40',at:'2026-12-11T00:00:00Z'}};
+  assert.equal(await exitEvidenceHash(evidence),hash(evidence));
 });

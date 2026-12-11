@@ -2,7 +2,7 @@
 
 **Check the last bid before you burn it.** Wallet cleaners decide a Solana token is dead from its price, value or pool reserves, then burn it. Last Bid first asks Jupiter for the exact full balance with your wallet as the taker and simulates that sale. It then shows what selling returns compared with burning. If you sell, you sign the Jupiter swap, then a second transaction that closes the emptied account with a memo anchoring the evidence hash. The server never signs. Not tax advice.
 
-**Why it matters:** 222 of 225 unchanged balances from the December 10 probe produced a taker transaction that simulated cleanly on mainnet. Sixteen of 30 sub-cent balances that executed, and 26 executable balances quoted under $0.10, still returned more SOL than Jupiter's reported fees. [Execution check](census/EXECUTION.md) · [How other cleaners decide to burn](docs/BURN_RULES.md)
+**Why it matters:** 222 of 225 unchanged balances from the December 10 probe produced a taker transaction that simulated cleanly on mainnet. Twenty-six executable balances quoted under $0.10 still returned more SOL than Jupiter's reported fees: 0.0103 SOL in total. The money is small. The point is that a sale leaves a record and a burn does not. [Execution check](census/EXECUTION.md) · [How other cleaners decide to burn](docs/BURN_RULES.md)
 
 **Status:** the Jupiter sell-and-close path is built and tested against fixtures. A real mainnet sale has not been signed yet. The earlier vault program is deployed on Devnet at [`8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB`](https://explorer.solana.com/address/8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB?cluster=devnet) for test fixtures only. It is not deployed on mainnet.
 

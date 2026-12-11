@@ -2,6 +2,10 @@ import { exitOrder, exitReceipt } from "../../../lib/server/exit";
 import type { ExitDeps } from "../../../lib/server/exit";
 import { allowance } from "../../../lib/server/devnet";
 import { boundedBody, unavailable } from "../../../lib/server/market";
+import {
+  archiveEvidence,
+  hasDurableEvidence,
+} from "../../../lib/server/evidence-store";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 const headers = { "cache-control": "no-store" };
@@ -45,14 +49,16 @@ export async function POST(req: Request) {
   if (!allowance({ cluster: "mainnet-beta", wallet: j.wallet }))
     return unavailable("Try again in a few seconds.", 429);
   try {
-    if (j.step === "order")
-      return Response.json(
-        await exitOrder({ wallet: j.wallet, source: j.source }, deps),
-        { headers },
-      );
+    if (j.step === "order") {
+      const order = await exitOrder({ wallet: j.wallet, source: j.source }, deps);
+      const archived = hasDurableEvidence();
+      if (archived) await archiveEvidence(order.evidence, "mainnet-beta");
+      return Response.json({ ...order, archived }, { headers });
+    }
     if (
       j.step === "receipt" &&
-      typeof j.evidenceHash === "string" &&
+      j.evidence &&
+      typeof j.evidence === "object" &&
       typeof j.swapSignature === "string"
     )
       return Response.json(
@@ -60,7 +66,7 @@ export async function POST(req: Request) {
           {
             wallet: j.wallet,
             source: j.source,
-            evidenceHash: j.evidenceHash,
+            evidence: j.evidence,
             swapSignature: j.swapSignature,
           },
           deps,

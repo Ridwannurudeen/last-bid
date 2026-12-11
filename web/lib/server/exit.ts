@@ -64,6 +64,7 @@ export async function exitOrder(
     throw Error("Enter a valid wallet and token account address.");
   const h = await holding(deps, wallet, source);
   if (h.amount === "0") throw Error("This token account is empty.");
+  // JupiterZ quotes need a market maker's co-signature, so the holder could not sign them alone.
   const url =
     "https://api.jup.ag/swap/v2/order?" +
     new URLSearchParams({
@@ -71,6 +72,7 @@ export async function exitOrder(
       outputMint: SOL,
       amount: h.amount,
       taker: wallet,
+      excludeRouters: "jupiterz",
     });
   const { status, payload: p } = await deps.fetchJson(
     url,
@@ -84,6 +86,7 @@ export async function exitOrder(
     p?.outputMint !== SOL ||
     p?.inAmount !== h.amount ||
     p?.taker !== wallet ||
+    (p?.signatureFeePayer !== undefined && p.signatureFeePayer !== wallet) ||
     typeof p?.transaction !== "string" ||
     !p.transaction ||
     !raw(p?.outAmount)
@@ -96,6 +99,7 @@ export async function exitOrder(
   );
   const evidence = {
     schema: "last-bid-exit/1",
+    mode: "mainnet-readonly",
     wallet,
     source,
     mint: h.mint,
@@ -117,35 +121,57 @@ export async function exitOrder(
     evidence,
     evidenceHash: hash(evidence),
     transaction: p.transaction as string,
-    lastValidBlockHeight:
-      typeof p.lastValidBlockHeight === "string" ||
-      typeof p.lastValidBlockHeight === "number"
-        ? String(p.lastValidBlockHeight)
-        : null,
     outLamports: p.outAmount as string,
     networkFeeLamports,
     accountDepositLamports: h.lamports,
   };
 }
 
+function soldExactBalance(
+  tx: any,
+  source: string,
+  mint: string,
+  amount: string,
+) {
+  const keys = [
+    ...(tx.transaction?.message?.accountKeys ?? []),
+    ...(tx.meta?.loadedAddresses?.writable ?? []),
+    ...(tx.meta?.loadedAddresses?.readonly ?? []),
+  ];
+  const index = keys.indexOf(source);
+  const find = (list: unknown) =>
+    Array.isArray(list)
+      ? list.find((b: any) => b?.accountIndex === index && b?.mint === mint)
+      : undefined;
+  const before = find(tx.meta?.preTokenBalances),
+    after = find(tx.meta?.postTokenBalances);
+  return (
+    index >= 0 &&
+    before?.uiTokenAmount?.amount === amount &&
+    (after === undefined || after?.uiTokenAmount?.amount === "0")
+  );
+}
+
 export async function exitReceipt(
   {
     wallet,
     source,
-    evidenceHash,
+    evidence,
     swapSignature,
-  }: {
-    wallet: string;
-    source: string;
-    evidenceHash: string;
-    swapSignature: string;
-  },
+  }: { wallet: string; source: string; evidence: any; swapSignature: string },
   deps: ExitDeps,
 ) {
   if (!pubkey(wallet) || !pubkey(source))
     throw Error("Enter a valid wallet and token account address.");
-  if (!/^[a-f0-9]{64}$/.test(evidenceHash))
-    throw Error("Invalid evidence hash.");
+  if (
+    evidence?.schema !== "last-bid-exit/1" ||
+    evidence.mode !== "mainnet-readonly" ||
+    evidence.wallet !== wallet ||
+    evidence.source !== source ||
+    !pubkey(evidence.mint) ||
+    !raw(evidence.amount)
+  )
+    throw Error("The sale evidence does not match this wallet and account.");
   if (!SIGNATURE.test(swapSignature)) throw Error("Invalid sale signature.");
   const tx = await deps.rpc("getTransaction", [
     swapSignature,
@@ -163,6 +189,10 @@ export async function exitReceipt(
     throw Error("The sale transaction failed on chain.");
   if (tx.transaction?.message?.accountKeys?.[0] !== wallet)
     throw Error("The sale transaction was not signed by this wallet.");
+  if (!soldExactBalance(tx, source, evidence.mint, evidence.amount))
+    throw Error(
+      "The sale transaction did not sell the exact balance in the evidence.",
+    );
   const h = await holding(deps, wallet, source);
   if (h.amount !== "0")
     throw Error(
@@ -176,6 +206,7 @@ export async function exitReceipt(
     !Number.isSafeInteger(latest?.lastValidBlockHeight)
   )
     throw Error("Recent blockhash unavailable.");
+  const evidenceHash = hash(evidence);
   const owner = new PublicKey(wallet),
     account = new PublicKey(source);
   const close = new TransactionInstruction({
@@ -204,6 +235,7 @@ export async function exitReceipt(
     base64: receipt
       .serialize({ requireAllSignatures: false, verifySignatures: false })
       .toString("base64"),
+    evidenceHash,
     blockhash: latest.blockhash as string,
     lastValidBlockHeight: latest.lastValidBlockHeight as number,
     tokenProgram: h.tokenProgram,

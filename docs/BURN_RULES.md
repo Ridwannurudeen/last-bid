@@ -11,7 +11,7 @@ Checked December 11, 2026, against code at the pinned commits below. Both open-s
 
 Last Bid inverts that order. It asks Jupiter for the exact full balance with the holder as taker and simulates the transaction first. Only then does it show selling against burning. The [execution check](../census/EXECUTION.md) found the gap is real:
 - 222 of 225 unchanged balances executed in simulation.
-- 26 executable balances quoted under $0.10 still returned more SOL than the swap's reported fees.
+- 26 executable balances quoted under $0.10 still returned more SOL than the swap's reported fees, 0.0103 SOL in total.
 
 If a cleaner's value estimate matched the quote, a value-under-$0.10 rule would burn those 26 balances. Reported swap fees started at 5,048 lamports.
 

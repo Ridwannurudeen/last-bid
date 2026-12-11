@@ -10,7 +10,7 @@ type Mode='example'|'address'|'mainnet'|'devnet';
 type BrowserWallets=Window & {phantom?:{solana?:Wallet};solflare?:Wallet;backpack?:{solana?:Wallet}|Wallet};
 type Review={kind:'sale';rows:Row[];draft:Draft;offered:Offer[];included:Row[];remaining:Row[]}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
 type PendingSale={kind:'sale';signature:string;wallet:string;cluster:Cluster;lastValidBlockHeight:number;items:{row:Row;summary:Offer['summary'];evidenceHash:string}[];remaining:Row[]};
-type ExitOrder={evidenceHash:string;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
+type ExitOrder={evidence:Record<string,unknown>;evidenceHash:string;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
 type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string};
 type Pending=PendingSale|{kind:'resale';signature:string;cluster:Cluster;lastValidBlockHeight:number};
 
@@ -204,8 +204,10 @@ export default function Page(){
       const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'order',wallet,source:row.address})});
       const data=await r.json().catch(()=>null);
       if(!r.ok)throw Error(apiMessage(data,'No sale could be prepared for this balance.'));
-      const {inspectExitSwap}=await import('../ui/wallet');
+      const {inspectExitSwap,exitEvidenceHash}=await import('../ui/wallet');
       inspectExitSwap(data.transaction,wallet);
+      if(data.evidence?.wallet!==wallet||data.evidence?.source!==row.address||await exitEvidenceHash(data.evidence)!==data.evidenceHash)
+        throw Error('The sale evidence could not be verified. No signature requested.');
       setExit({row,order:data});
     }catch(e){setError(fromErrors(e));}
     finally{setBusy(false);}
@@ -214,14 +216,14 @@ export default function Page(){
     if(!exit||!wallet||cluster!=='mainnet-beta'||!walletProvider.current||saleLock.current)return;
     const provider=walletProvider.current,{row,order}=exit;
     saleLock.current=true;setBusy(true);setError('');
-    let swapSignature=exit.swapSignature;
+    let swapSignature=exit.swapSignature,failedOnChain=false;
     try{
       const {inspectExitSwap,inspectExitReceipt,checkSigned,checkSignedV0,signatureId,simulate,connectChain,sendReviewed}=await import('../ui/wallet');
       const rpc=connectChain('mainnet-beta');
       const landed=async(signature:string)=>{
         for(let i=0;i<60;i++){
           const s=(await rpc.getSignatureStatuses([signature])).value[0];
-          if(s?.err)throw Error('The transaction failed on chain.');
+          if(s?.err){failedOnChain=true;throw Error('The transaction failed on chain.');}
           if(s?.confirmationStatus==='confirmed'||s?.confirmationStatus==='finalized')return;
           await new Promise(r=>setTimeout(r,1500));
         }
@@ -236,11 +238,12 @@ export default function Page(){
         const signature=signatureId(signed.signatures[0]);
         await sendReviewed(rpc,signed.serialize(),signature);
         swapSignature=signature;setExit({row,order,swapSignature});
-        await landed(signature);
+        await landed(signature).catch(e=>{if(failedOnChain){swapSignature=undefined;setExit({row,order});}throw e;});
       }
-      const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'receipt',wallet,source:row.address,evidenceHash:order.evidenceHash,swapSignature})});
+      const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'receipt',wallet,source:row.address,evidence:order.evidence,swapSignature})});
       const data=await r.json().catch(()=>null);
       if(!r.ok)throw Error(apiMessage(data,'The receipt could not be prepared.'));
+      if(data.evidenceHash!==order.evidenceHash)throw Error('The receipt evidence changed. No signature requested.');
       const receiptTx=inspectExitReceipt(data.base64,wallet,row.address,order.evidenceHash,swapSignature);
       const message=receiptTx.serializeMessage(),signed=await provider.signTransaction(receiptTx);
       checkSigned(message,signed,wallet);
@@ -248,7 +251,7 @@ export default function Page(){
       await sendReviewed(rpc,signed.serialize(),receiptSignature);
       await landed(receiptSignature);
       setExit({row,order,swapSignature,receiptSignature});
-    }catch(e){setError((swapSignature?'The sale was sent. ':'')+fromErrors(e));}
+    }catch(e){setError((swapSignature?'The sale was sent. Check it on Solana Explorer, then retry the receipt. ':failedOnChain?'Nothing was sold. Check the last bid again for a fresh quote. ':'')+fromErrors(e));}
     finally{saleLock.current=false;setBusy(false);}
   }
   async function prepareResale(row:VaultRow){
@@ -497,13 +500,14 @@ export default function Page(){
                   <span className={'pill '+row.status}><i/> {mode==='devnet'&&row.status==='eligible'?'Test fixture':statusLabel[row.status]}</span><span className={expanded?'rotate toggle':'toggle'}><Icon name="chevron" size={15}/></span>
                 </button>
                 {expanded&&<div><Evidence row={row} mode={mode} history={scan?.history?.sources}/>{mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}
-                  {mode==='mainnet'&&wallet&&(row.quote.kind==='sellable'||row.quote.kind==='dust')&&exit?.row.address!==row.address&&<div className="row-actions"><button type="button" className="primary" disabled={busy||!!review||!!pending||!!exit?.swapSignature} onClick={()=>void prepareExit(row)}>Check the last bid <Icon name="arrow" size={17}/></button></div>}
+                  {mode==='mainnet'&&wallet&&(row.quote.kind==='sellable'||row.quote.kind==='dust')&&exit?.row.address!==row.address&&<div className="row-actions"><button type="button" className="primary" disabled={busy||!!review||!!pending||(!!exit?.swapSignature&&!exit.receiptSignature)} onClick={()=>void prepareExit(row)}>Check the last bid <Icon name="arrow" size={17}/></button></div>}
                   {exit?.row.address===row.address&&<div className="review-packet">{(()=>{const gain=BigInt(exit.order.outLamports)-BigInt(exit.order.networkFeeLamports);return <>
-                    <p><strong>Live Jupiter bid for the full balance.</strong> Selling sends this balance through Jupiter, then closes the emptied account with a memo that anchors the <a href={'/api/evidence/'+exit.order.evidenceHash} target="_blank" rel="noreferrer">evidence hash</a>.</p>
+                    <p><strong>Live Jupiter bid for the full balance.</strong> Selling sends this balance through Jupiter, then closes the emptied account with a memo that anchors the evidence hash. {exit.order.archived&&<a href={'/api/evidence/'+exit.order.evidenceHash} target="_blank" rel="noreferrer">Read the stored evidence</a>} <a download={'last-bid-exit-'+exit.order.evidenceHash+'.json'} href={'data:application/json,'+encodeURIComponent(JSON.stringify(exit.order.evidence,null,2))}>Download the evidence JSON</a></p>
                     <dl><div><dt>Quoted proceeds</dt><dd>{sols(exit.order.outLamports)}</dd></div><div><dt>Sale network fees</dt><dd>{sols(exit.order.networkFeeLamports)}</dd></div><div><dt>Account deposit back on close</dt><dd>{sols(exit.order.accountDepositLamports)}</dd></div><div className="net"><dt>Compared with burning</dt><dd>{gain>=0n?'+'+sols(gain):'-'+sols(-gain)}</dd></div></dl>
                     <p>{gain>=0n?'Selling beats burning and leaves a sale record.':'The fees exceed the bid. Selling still leaves a sale record, burning does not.'} Burning returns the same account deposit but no proceeds.</p>
+                    {exit.swapSignature&&!exit.receiptSignature&&<p><a href={explorer('tx',exit.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a> sent.</p>}
                     {exit.receiptSignature?<p role="status"><Icon name="check" size={15}/> Sold and closed. <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a></p>:
-                    <div className="row-actions"><button type="button" className="primary" disabled={busy} onClick={()=>void runExit()}>{exit.swapSignature?'Sign the closing receipt':'Sell in wallet, then sign the receipt'} <Icon name="arrow" size={17}/></button>{!exit.swapSignature&&<button type="button" className="text-button on-light" disabled={busy} onClick={()=>setExit(null)}>Cancel</button>}</div>}
+                    <div className="row-actions"><button type="button" className="primary" disabled={busy} onClick={()=>void runExit()}>{exit.swapSignature?'Sign the closing receipt':'Sell in wallet, then sign the receipt'} <Icon name="arrow" size={17}/></button><button type="button" className="text-button on-light" disabled={busy} onClick={()=>setExit(null)}>{exit.swapSignature?'Close':'Cancel'}</button></div>}
                   </>;})()}</div>}{cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">
                   <button type="button" disabled={busy||!wallet||!!review||!!pending} className="primary" onClick={()=>void prepare([row])}>Review this sale <Icon name="arrow" size={17}/></button>
                   <label className="select-row"><input aria-label={'Select holding '+cut(row.mint)} type="checkbox" checked={picks.includes(row.address)} disabled={busy||!wallet||!!review||!!pending||(!picks.includes(row.address)&&picks.length>=maxAssets)} onChange={()=>select(row)}/> Select for batch</label>

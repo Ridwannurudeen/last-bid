@@ -10,7 +10,7 @@ The open-source cleaners we read decide "dead" from price, value or reserves. Un
 
 **3/5**
 
-We asked. We took every sellable and sub-cent public balance from our December 10 probe and requested a Jupiter order with the holder as taker. Then we simulated it on mainnet. 222 of 225 unchanged balances executed. 26 quoted under $0.10 still beat the fees.
+We asked. We took every sellable and sub-cent public balance from our December 10 probe and requested a Jupiter order with the holder as taker. Then we simulated it on mainnet. 222 of 225 unchanged balances executed. 26 quoted under $0.10 still beat the fees, by small amounts. A burn leaves no sale record at all.
 
 **4/5**
 
