@@ -1,30 +1,26 @@
 import {createHash} from 'node:crypto';
+import {stable} from './canonical-json.ts';
+export {stable} from './canonical-json.ts';
 
 export const SOL='So11111111111111111111111111111111111111112';
 export const USDC='EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 export const TOKEN='TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const TOKEN22='TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 const ABC='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-export function pubkey(s:unknown): s is string {
-  if(typeof s!=='string'||s.length>44||s.length<32)return false;
+export function base58Width(s:unknown,width:32|64): s is string {
+  if(typeof s!=='string'||s.length>(width===32?44:88)||s.length<width)return false;
   let n=0n; for(const c of s){const i=ABC.indexOf(c); if(i<0)return false; n=n*58n+BigInt(i);}
   const leading=s.match(/^1+/)?.[0].length??0;
   let bytes=0; for(;n>0;n>>=8n)bytes++;
-  return bytes+leading===32;
+  return bytes+leading===width;
 }
+export function pubkey(s:unknown): s is string {return base58Width(s,32);}
 export function raw(x:unknown):x is string {return typeof x==='string' && /^(0|[1-9]\d{0,19})$/.test(x) && BigInt(x)<=18446744073709551615n;}
 export function micros(x:unknown):bigint|null {
   if(typeof x!=='string'&&typeof x!=='number')return null;
   const s=String(x); if(!/^\d{1,15}(\.\d{1,100})?$/.test(s)) return null;
   const [whole,frac='']=s.split('.');
   return BigInt(whole)*1000000n+BigInt(frac.padEnd(6,'0').slice(0,6));
-}
-export function stable(value:any):string {
-  if(value===null||typeof value==='boolean'||typeof value==='string')return JSON.stringify(value);
-  if(typeof value==='number'&&Number.isFinite(value))return JSON.stringify(value);
-  if(Array.isArray(value))return '['+value.map(stable).join(',')+']';
-  if(value&&Object.getPrototypeOf(value)===Object.prototype) return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}';
-  throw Error('Not canonical JSON');
 }
 export const hash=(value:unknown)=>createHash('sha256').update(stable(value)).digest('hex');
 export const threshold={dustMicros:10000n,poolMicros:100000000n,staleSecs:604800};

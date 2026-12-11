@@ -1,10 +1,16 @@
 import {Net} from './providers.ts';
-import {coinHistory,indexedRows,rpcHistory,fifo} from './history.ts';
+import {coinHistory,confirmIndexedPurchase,indexedRows,rpcHistory,fifo,type RpcHistoryCoverage} from './history.ts';
 import {classify, gate, hash, pubkey, threshold} from './core.ts';
 
-export interface ScanOptions {cap?:number; fallback?:boolean; signal?:AbortSignal; source?:string; cursor?:string}
+export const SOURCE_HISTORY_LIMIT=64;
+export interface ScanOptions {cap?:number; fallback?:boolean; signal?:AbortSignal; source?:string; cursor?:string; publicMode?:'inventory'|'estimates'; rpcHistoryLimit?:number}
 export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   if(!pubkey(wallet))throw Error('Provide a 32-byte Solana public address');
+  if(options.rpcHistoryLimit!==undefined&&(!options.fallback||!pubkey(options.source)||!Number.isInteger(options.rpcHistoryLimit)||
+    options.rpcHistoryLimit<1||options.rpcHistoryLimit>SOURCE_HISTORY_LIMIT))throw Error('An expanded RPC history budget requires one exact source account.');
+  const diagnostic=options.publicMode==='estimates';
+  if(options.publicMode&&net.credentials)throw Error('Public diagnostics require a keyless CoinGecko client');
+  const mode=options.publicMode?'public-diagnostic':'mainnet-readonly';
   const begin=Date.now();
   const accounts=await net.accounts(wallet);
   const remaining=accounts.filter(a=>(!options.source||a.address===options.source)&&(!options.cursor||a.address>options.cursor))
@@ -16,10 +22,11 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   const mintCount=new Map<string,number>();
   for(const a of accounts)mintCount.set(a.mint,1+(mintCount.get(a.mint)??0));
   const rows:any[]=[];
+  let sourceRpc:{coverage:RpcHistoryCoverage;reason:string|null}|null=null;
   for(const a of scope){
     if(options.signal?.aborted)break;
     const transfer=await net.transfer(a,wallet);
-    const quote=transfer.kind==='ok'?await net.quote(a.mint,a.amount):{kind:'unknown',reason:'Transferability unverified'};
+    const quote=transfer.kind==='ok'?await net.quote(a.mint,a.amount,diagnostic):{kind:'unknown',reason:'Transferability unverified'};
     let pools:any={kind:'unknown',reason:'Not queried: no actionable no-route or dust quote'};
     let trades:any={kind:'unknown',reason:'Not queried: no actionable no-route or dust quote'};
     if(['dust','no_route'].includes(quote.kind)){
@@ -27,25 +34,33 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
       if(pools.kind==='low')trades=await net.trades(a.mint,Date.now(),(pools.observed??[]).map((p:any)=>p.address));
     }
     const indexed=indexedRows(h,wallet,a);
-    let cost=mintCount.get(a.mint)===1?indexed.cost:fifo([],BigInt(a.amount));
+    const indexedPurchaseObserved=indexed.buys.length>0;
+    const prospectiveSale=transfer.kind==='ok'&&['dust','no_route'].includes(quote.kind)&&pools.kind==='low'&&trades.kind==='stale';
+    const confirmedIndexed=prospectiveSale&&indexedPurchaseObserved?await confirmIndexedPurchase(net,wallet,a,indexed.candidates):null;
+    // Wallet-wide lots can inform the screen. A receipt's basis must reconcile to its source account.
+    let cost=!options.source&&mintCount.get(a.mint)===1?indexed.cost:fifo([],BigInt(a.amount));
     let chain:any=null;
     // Limited to positive, exact accounting proof. Discover mode uses more requests than a judge preview.
-    if(options.fallback&&(cost.costMicros===null||!indexed.buys.length)&&a.program&&
-      (net.credentials||['dust','no_route'].includes(quote.kind))){
-      chain=await rpcHistory(net,wallet,a,12);
+    if(options.fallback&&(cost.costMicros===null||!indexedPurchaseObserved||prospectiveSale&&!confirmedIndexed)&&a.program&&
+      (diagnostic||net.credentials||['dust','no_route'].includes(quote.kind))){
+      chain=await rpcHistory(net,wallet,a,options.rpcHistoryLimit,diagnostic);
       if(cost.costMicros===null)cost=chain.cost;
+      if(options.rpcHistoryLimit!==undefined)sourceRpc={coverage:chain.coverage,reason:chain.reason};
     }
-    const purchase=indexed.buys.length?{kind:'purchased',source:'coingecko_trades',signatures:indexed.buys}:
-      chain?.buys.length?{kind:'purchased',source:'rpc_derived',signatures:chain.buys}:
-      {kind:'unknown',reason:'No matched buy in the examined records; may be incomplete'};
+    const purchase=confirmedIndexed?{kind:'purchased',source:'coingecko_trades',sourceAccount:a.address,signatures:[confirmedIndexed]}:
+      chain?.buys.length?{kind:'purchased',source:'rpc_derived',sourceAccount:a.address,signatures:chain.buys}:
+      {kind:'unknown',reason:indexedPurchaseObserved?'Wallet trades found. A purchase into this account has not been verified.':'No matched buy in the examined records; may be incomplete'};
     const status=classify({transfer,quote,pools,trades,purchase});
-    const evidence={schema:'last-bid-evidence/1',mode:'mainnet-readonly',wallet,mint:a.mint,source:a.address,amount:a.amount,decimals:a.decimals,tokenProgram:a.program,
+    const evidence={schema:'last-bid-evidence/1',mode,wallet,mint:a.mint,source:a.address,amount:a.amount,decimals:a.decimals,tokenProgram:a.program,
+      ...(diagnostic?{usdReferences:chain?.usdReferences??[]}:{}),
+      ...(chain?.rpcPurchases?.length?{rpcPurchases:chain.rpcPurchases}:{}),
       transfer,quote,pools,trades,purchase,cost,thresholds:{dustMicros:String(threshold.dustMicros),poolMicros:String(threshold.poolMicros),staleSecs:threshold.staleSecs},checkedAt:new Date().toISOString()};
-    rows.push({...a,status,transfer,quote,pools,trades,purchase,...cost,evidence,evidenceHash:hash(evidence)});
+    rows.push({...a,status,transfer,quote,pools,trades,purchase,indexedPurchaseObserved,...cost,evidence,evidenceHash:hash(evidence)});
   }
   const nextCursor=rows.length&&rows.length<remaining.length?rows.at(-1)?.address??null:null;
-  return {wallet,mode:'mainnet-readonly',rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
-    history:{complete:h.complete,coverage:h.coverage,pnl:h.pnl,sources:h.sources,pnlSource:h.pnlSource??null},
+  return {wallet,mode,rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
+    history:{complete:h.complete,coverage:h.coverage,pnl:h.pnl,sources:h.sources,pnlSource:h.pnlSource??null,
+      ...(options.rpcHistoryLimit!==undefined?{sourceRpc}:{})},
     notes:['This probe is read-only. Mainnet sales stay disabled unless the verified market gate passes.',
       'Unpriced assets and incomplete records remain unknown. Evidence covers the named venues and time window only.',
       'Dollar estimates are screening estimates, not filing-ready tax figures.',
@@ -57,7 +72,7 @@ export function summarize(report:any){
   let b=0n, denominator=0n, a=0n,c=0n, unverifiedCostBudget=0n, quoteMissing=0, purchaseHits=0, bucketB=0, knownRows=0, eligibleRows=0;
   for(const r of report.rows) {
     const bucket=r.transfer.kind==='blocked'?'c':r.transfer.kind!=='ok'?'other':r.quote.kind==='sellable'?'a':['dust','no_route'].includes(r.quote.kind)?'b':'other';
-    if(bucket==='b'){bucketB++;if(r.purchase.source==='coingecko_trades')purchaseHits++;}
+    if(bucket==='b'){bucketB++;if(r.indexedPurchaseObserved??(r.purchase.source==='coingecko_trades'))purchaseHits++;}
     if(r.status==='eligible')eligibleRows++;
     if(bucket==='other')quoteMissing++;
     if(r.costMicros===null)continue;
@@ -70,10 +85,11 @@ export function summarize(report:any){
     denominator+=gap;
     if(bucket==='a')a+=gap;else if(bucket==='b')b+=gap;else if(bucket==='c')c+=gap;else unverifiedCostBudget+=gap;
   }
-  const usable=report.complete&&denominator>0n&&knownRows>0&&quoteMissing===0;
+  const diagnostic=report.mode==='public-diagnostic';
+  const usable=!diagnostic&&report.complete&&denominator>0n&&knownRows>0&&quoteMissing===0;
   return {wallet:report.wallet,usable,passes:usable&&b*5n>=denominator,scanned:report.scanned,tokenAccounts:report.tokenAccounts,knownRows,
     lossProxyMicros:{a:String(a),b:String(b),c:String(c),unverified:String(unverifiedCostBudget),knownCostDenominator:String(denominator)},
-    purchaseRecord:{indexed:purchaseHits,noRouteOrDust:bucketB,needsRpcFallback:bucketB>0&&purchaseHits*10<bucketB*7},quoteMissing,
+    purchaseRecord:{indexed:diagnostic?null:purchaseHits,noRouteOrDust:bucketB,needsRpcFallback:diagnostic?null:bucketB>0&&purchaseHits*10<bucketB*7},quoteMissing,
     fullyEligibleRows:eligibleRows,positiveNetRows:null,positiveNetStatus:'Not measured. A current transaction fee, vault reimbursement and exact payout are required.',tradeWindows:report.history?.coverage??[]};
 }
 export function probeSummary(reports:any[],owner:string|null) {

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {SOL,USDC,TOKEN,TOKEN22,raw,micros,threshold,pubkey} from './core.ts';
 const now=()=>new Date().toISOString();
 const paused=(n:number)=>new Promise(r=>setTimeout(r,n));
@@ -23,12 +24,16 @@ export class Net {
   nextQuote=0;
   cacheScope:string|null;
   price:{micros:string;at:string;url:string}|null=null;
-  constructor(env:Record<string,string|undefined>=process.env,request=fetch,signal?:AbortSignal) {
+  private allowProRequest?:(signal:AbortSignal)=>Promise<boolean>;
+  private allowUpstreamRequest?:(kind:'rpc'|'jupiter',signal:AbortSignal,destination:string)=>Promise<boolean>;
+  constructor(env:Record<string,string|undefined>=process.env,request=fetch,signal?:AbortSignal,
+    allowProRequest?:(signal:AbortSignal)=>Promise<boolean>,allowUpstreamRequest?:Net['allowUpstreamRequest']) {
     this.credentials=Boolean(env.COINGECKO_API_KEY);
     this.rpcUrl=env.RPC_URL||'https://api.mainnet-beta.solana.com';
     this.headers=env.COINGECKO_API_KEY?{'x-cg-pro-api-key':env.COINGECKO_API_KEY}:{};
     this.jup=env.JUPITER_API_KEY?{'x-api-key':env.JUPITER_API_KEY}:{};
-    this.request=request;this.signal=signal;
+    this.request=request;this.signal=signal;this.allowProRequest=allowProRequest;
+    this.allowUpstreamRequest=allowUpstreamRequest;
     const p=Number(env.LAST_BID_JUPITER_MIN_SPACING_MS??0);
     this.spacing=Number.isFinite(p)?Math.min(10000,Math.max(0,p)):0;
     this.cacheScope=request===fetch?createHash('sha256').update(env.COINGECKO_API_KEY||'public-gt').digest('hex'):null;
@@ -37,17 +42,23 @@ export class Net {
     try {
       const timeout=AbortSignal.timeout(8500);
       const signal=this.signal?AbortSignal.any([this.signal,timeout]):timeout;
-      const r=await this.request(url,{cache:'no-store',...opts,signal});
+      const pro=url.startsWith('https://pro-api.coingecko.com/');
+      const upstream=url===this.rpcUrl?'rpc':url.startsWith('https://api.jup.ag/')?'jupiter':null;
+      if(pro&&this.allowProRequest&&!await this.allowProRequest(signal))return {status:429,payload:null,at:now()};
+      if(upstream&&this.allowUpstreamRequest&&!await this.allowUpstreamRequest(upstream,signal,url))return {status:429,payload:null,at:now()};
+      const r=await this.request(url,{cache:'no-store',...opts,...(pro||upstream?{redirect:'error' as const}:{}),signal});
       return {status:r.status,payload:await r.json().catch(()=>null),at:now()};
     } catch {return {status:0,payload:null,at:now()};}
   }
   async rpc(method:string,params:any[]) {
     const source=new URL(this.rpcUrl).origin;
     for(let i=0;i<2;i++){
+      this.signal?.throwIfAborted();
       const r=await this.json(this.rpcUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+      this.signal?.throwIfAborted();
       if(r.status===200&&r.payload&&Object.hasOwn(r.payload,'result'))return r.payload.result;
       if(r.status!==429&&r.status!==503&&r.status!==0)break;
-      await paused(500+i*500);
+      if(i===0)await delay(500,undefined,{signal:this.signal});
     }
     throw Error('RPC '+method+' unavailable ('+source+')');
   }
@@ -67,25 +78,26 @@ export class Net {
     const url=absolute('https://api.jup.ag','/swap/v2/order',{inputMint:mint,outputMint:USDC,amount});
     return parseQuote(await this.json(url,{headers:this.jup}),mint,amount,url);
   }
-  async solUsd(){
+  async solUsd(publicDiagnostic=false){
+    if(!this.credentials&&!publicDiagnostic)return null;
     if(this.price&&Date.now()-Date.parse(this.price.at)<60000)return this.price;
-    if(!this.credentials)return null;
-    const url=absolute('https://pro-api.coingecko.com','/api/v3/simple/price',{ids:'solana',vs_currencies:'usd',include_last_updated_at:'true'});
+    const url=absolute(this.credentials?'https://pro-api.coingecko.com':'https://api.coingecko.com','/api/v3/simple/price',{ids:'solana',vs_currencies:'usd',include_last_updated_at:'true'});
     const r=await this.json(url,{headers:this.headers});
     const c=r.payload?.solana;
+    if(!this.credentials&&typeof c?.usd!=='number')return null;
     const value=micros(c?.usd);
     const ts=c?.last_updated_at;
     if(r.status!==200||value===null||value===0n||!Number.isInteger(ts)||ts*1000<Date.now()-10*60*1000||ts*1000>Date.now()+10000)return null;
     this.price={micros:String(value),url,at:new Date(ts*1000).toISOString()};
     return this.price;
   }
-  async quote(mint:string,amount:string) {
+  async quote(mint:string,amount:string,publicDiagnostic=false) {
     await this.pace();
     const url=absolute('https://api.jup.ag','/swap/v2/order',{inputMint:mint,outputMint:SOL,amount});
     const r=await this.json(url,{headers:this.jup});
     const route=parseRoute(r,mint,SOL,amount,url);
     if(route.kind!=='quoted')return route;
-    const price=await this.solUsd();
+    const price=await this.solUsd(publicDiagnostic);
     if(!price)return {kind:'unknown',reason:'Jupiter returned a SOL route, but a fresh CoinGecko SOL/USD conversion is unavailable.',outLamports:route.outAmount,url,at:r.at,status:r.status};
     const outMicros=BigInt(route.outAmount!)*BigInt(price.micros)/1000000000n;
     return {kind:outMicros<threshold.dustMicros?'dust':'sellable',outMicros:String(outMicros),outLamports:route.outAmount,price,url,at:r.at,status:r.status};
@@ -155,17 +167,23 @@ export class Net {
     if(poolIds.length>8||poolIds.some(p=>!pubkey(p))||new Set(poolIds).size!==poolIds.length)return {kind:'unknown',reason:'Pool activity verification exceeds the safe scan budget'};
     const tokenPath='/networks/solana/tokens/'+mint+'/trades';
     const paths=[tokenPath,...poolIds.map(p=>'/networks/solana/pools/'+p+'/trades')];
-    const results=await Promise.all(paths.map(path=>this.cg(path,{trading_period:'7d',per_page:'1',include_anomalous:'true'})));
+    const results=await Promise.all(paths.map(path=>this.cg(path,{trading_period:'7d',include_anomalous:'true'})));
     const sources=results.map(r=>r.url);
-    if(results.some(r=>r.status!==200||!Array.isArray(r.payload?.data)))return {kind:'unknown',reason:'At least one trade index request was unavailable',sources};
-    const ts=results.flatMap(r=>r.payload.data.map((x:any)=>Date.parse(x?.attributes?.block_timestamp)));
-    if(ts.some((t:number)=>!Number.isFinite(t)||t>clock+120000))return {kind:'unknown',reason:'Malformed trade timestamps',sources};
-    const latest=ts.length?Math.max(...ts):null;
-    const at=results.map(r=>r.at).sort()[0];
-    const recent=latest!==null&&latest>=clock-threshold.staleSecs*1000;
-    if(!recent&&results.some(r=>r.payload?.meta?.next_cursor!==null))
+    const available=results.filter(r=>r.status===200&&Array.isArray(r.payload?.data)&&r.payload.data.length<=300);
+    const timestamps=available.flatMap(r=>r.payload.data.map((row:any)=>{
+      const timestamp=row?.attributes?.block_timestamp;
+      return typeof timestamp==='string'?Date.parse(timestamp):NaN;
+    }));
+    const verified=timestamps.filter(t=>Number.isFinite(t)&&t<=clock+120000);
+    const latest=verified.length?Math.max(...verified):null;
+    const at=available.map(r=>r.at).sort()[0];
+    if(latest!==null&&latest>=clock-threshold.staleSecs*1000)
+      return {kind:'recent',latest:new Date(latest).toISOString(),at,sources};
+    if(available.length!==results.length)return {kind:'unknown',reason:'At least one trade index request was unavailable',sources};
+    if(verified.length!==timestamps.length)return {kind:'unknown',reason:'Malformed trade timestamps',sources};
+    if(results.some(r=>r.payload?.meta?.next_cursor!==null))
       return {kind:'unknown',reason:'Trade index did not confirm complete coverage for the requested period',sources};
-    return {kind:recent?'recent':'stale',latest:latest===null?null:new Date(latest).toISOString(),at,sources};
+    return {kind:'stale',latest:latest===null?null:new Date(latest).toISOString(),at,sources};
   }
 }
 
