@@ -283,7 +283,7 @@ export async function collectCensus(bytes:Buffer,pin:string,owner:string|undefin
   for(const [index,{wallet,selection}] of order.entries()){
     let result=cached[index];
     if(!result){
-      const report:WalletScan=await scan(net,wallet,{fallback:true,cap:1000}).catch(()=>({wallet,mode:'mainnet-readonly',tokenAccounts:null,complete:false,scanned:0,rows:[]}));
+      const report:WalletScan=await scan(net,wallet,{fallback:true,cap:Number.POSITIVE_INFINITY}).catch(()=>({wallet,mode:'mainnet-readonly',tokenAccounts:null,complete:false,scanned:0,rows:[]}));
       result=projectCensusWallet(report,false,selection);
       await checkpoint?.save(index,result);
     }

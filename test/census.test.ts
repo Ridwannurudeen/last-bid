@@ -78,6 +78,41 @@ test('complete collection uses only checked reads and separates unscanned invent
   assert.equal(unscanned?.unscanned,null);
 });
 
+test('census records every positive balance when a wallet has more than 1000 accounts',async t=>{
+  const {bytes,pin}=pinned(manifest);
+  let time=Date.now();
+  t.mock.method(Date,'now',()=>time+=5000);
+  const wallet=publicWallets[0].wallet;
+  const accounts=Array.from({length:1001},(_,i)=>{
+    const n=4096+i;
+    const pubkey='1'.repeat(30)+alphabet[Math.floor(n/3364)]+alphabet[Math.floor(n/58)%58]+alphabet[n%58];
+    return {pubkey,account:{owner:TOKEN,lamports:2039280,data:{parsed:{info:{owner:wallet,mint:USDC,
+      state:'frozen',tokenAmount:{amount:'1',decimals:6}}}}}};
+  });
+  const requests:string[]=[];
+  const transport:typeof fetch=async (input,init)=>{
+    const url=new URL(String(input));
+    if(url.hostname==='pro-api.coingecko.com')return Response.json({data:[],meta:{next_cursor:null}});
+    const request=JSON.parse(String(init?.body));
+    if(request.method==='getGenesisHash')return Response.json({result:'5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'});
+    if(request.method==='getSignaturesForAddress'){
+      requests.push(request.params[0]);
+      return Response.json({result:[]});
+    }
+    assert.equal(request.method,'getTokenAccountsByOwner');
+    return Response.json({result:{value:request.params[0]===wallet&&request.params[1].programId===TOKEN?accounts:[]}});
+  };
+  const {results}=await collectCensus(bytes,pin,owner,{COINGECKO_API_KEY:'synthetic'},transport);
+  const result=results.wallets.find(item=>item.wallet===wallet);
+  assert.equal(result?.tokenAccounts,1001);
+  assert.equal(result?.scanned,1001);
+  assert.equal(result?.inventoryStatus,'complete');
+  assert.equal(result?.unscanned,0);
+  assert.equal(result?.counts.blocked,1001);
+  assert.deepEqual(result?.rows.map(row=>row.address),accounts.map(row=>row.pubkey).sort());
+  assert.equal(new Set(requests).size,1001);
+});
+
 const observedAt='2026-12-10T12:00:00.000Z';
 const stale={kind:'stale',latest:null,at:observedAt,sources:[`https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/${USDC}/trades?trading_period=7d&include_anomalous=true`]};
 const low={kind:'low',observed:[],at:observedAt,sources:[`https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/${USDC}/pools?page=1`]};
