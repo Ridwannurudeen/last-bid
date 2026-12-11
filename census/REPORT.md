@@ -19,6 +19,6 @@ Observations span **09:51:49–10:28:41 UTC on December 10, 2026**. Each quote a
 
 ## December expansion
 
-The expansion follows the pre-quote selection rule and a separate retained-balance check. Inclusion requires a live positive raw amount that reconciles to the public trade profile's marker. New authenticated route, pool and activity outcomes for the expanded cohort are **NOT VERIFIED**. The December 10 figures above are the earlier gate observations. [Selection rule](SELECTION.md)
+The expansion follows the pre-quote selection rule and independently confirms a live positive raw balance for the screened mint. It records exact quantity reconciliations and conservative estimated-exposure selections in separate strata. The selection estimates never contribute to the census's known-cost denominator. New authenticated route, pool and activity outcomes for the expanded cohort are **NOT VERIFIED**. The December 10 figures above are the earlier gate observations. [Selection rule](SELECTION.md)
 
 Data by CoinGecko API. The replay contains normalized results, hashes, timestamps and scoped source URLs. The owner's underlying balance rows are withheld and their hashes are retained.
