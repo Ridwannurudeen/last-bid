@@ -32,9 +32,9 @@ No wallet needed. Use the live app or a local run (see [Run it locally](#run-it-
 
 1. **Read the account.** Last Bid reads every token account from RPC under both token programs. It checks the exact raw balance and refuses frozen, delegated or unsupported accounts.
 2. **Ask for the bid.** It requests a Jupiter Swap v2 order to SOL for the full balance, with the holder as taker. JupiterZ quotes are excluded, because they need a market maker's co-signature.
-3. **Count what the holder pays.** Only charges whose payer is the holder count. A charge with no amount, or no payer, makes the fees incomplete.
+3. **Count what the holder pays.** Charges paid by someone else are left out. A positive charge with no stated payer is counted against the holder, and like a charge with no amount, it marks the fees incomplete, so the answer becomes "can't say".
 4. **Compare two exits.** Selling then closing the account is compared with burning then closing it. Both closes are assumed to cost one 5,000-lamport signature. The account deposit comes back either way, so it cancels out. **Keep** is shown as a third option and is not ranked.
-5. **Simulate.** The unsigned transaction is simulated with `sigVerify: false` and a replaced blockhash. A failed simulation is never shown as a win. If the simulated wallet change disagrees with the quote, the simulation wins.
+5. **Simulate.** The unsigned transaction is simulated with `sigVerify: false` and a replaced blockhash. The token account must be shown empty afterwards; if the simulation cannot show that, it counts as unavailable, not passed. A failed simulation is never shown as a win, and the sale is refused before the wallet opens. If the simulated wallet change disagrees with the quote, the simulation wins, but a simulated win that loses at Jupiter's minimum output still reads "depends on the fill". The wallet-free check and the signing screen show the same simulation.
 6. **Give one answer:**
 
 | Verdict | When |

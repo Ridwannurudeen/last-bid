@@ -262,6 +262,25 @@ test('the preview keeps the comparison when the simulation is unavailable or Jup
   assert.deepEqual(odd.simulation,{status:'passed',solChangeLamports:null,feeLamports:null,sourceAfter:'0',unitsConsumed:null,at:'2026-12-11T12:00:00.000Z'});
 });
 
+test('a simulation that cannot show the token account afterwards is unavailable, never a pass',async()=>{
+  const {exitPreview}=await import('../lib/server/exit.ts');
+  for(const accounts of [undefined,[],[{lamports:1,owner:TOKEN,data:['','base64']}]]){
+    const r=await exitPreview({wallet,source},previewDeps({sim:simulated({accounts})}).deps);
+    assert.equal(r.simulation.status,'unavailable');
+    assert.match(r.simulation.reason!,/could not confirm the token account empties/);
+  }
+  const closed=await exitPreview({wallet,source},previewDeps({sim:simulated({accounts:[null]})}).deps);
+  assert.equal(closed.simulation.status,'passed');
+});
+
+test('the signable order carries the same simulation as the wallet-free preview',async()=>{
+  const tx=swapBytes(),r=await exitOrder({wallet,source},previewDeps({quote:order({transaction:tx})}).deps);
+  assert.equal(r.transaction,tx);
+  assert.equal(r.simulation.status,'passed');
+  assert.equal(r.simulation.solChangeLamports,'35000');
+  assert.equal(JSON.stringify(r.evidence).includes('35000'),false);
+});
+
 test('the preview refuses with no route, a transaction someone else pays, or an account the wallet does not hold, and never simulates then',async()=>{
   const {exitPreview}=await import('../lib/server/exit.ts');
   const {deps:none,calls}=previewDeps({quote:{status:400,payload:{errorCode:'NO_ROUTES_FOUND'}}});

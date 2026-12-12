@@ -14,7 +14,7 @@ type Market={available:boolean;source:string;url:string;reason?:string;priceUsd?
 type ExitEvidence=Record<string,unknown>&ExitTerms&{quote:{at:string;charges:{kind:string;lamports:string|null;payer:string|null}[]};accountDepositLamports:string};
 type ExitRecord={kind:'jupiter-exit';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;evidence:Record<string,unknown>|null;evidenceState:'matched'|'not-found'|'not-archived';
   swap:{feeLamports:string;solChangeLamports:string;at:string|null};close:{feeLamports:string;solChangeLamports:string;at:string|null};netSolChangeLamports:string};
-type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
+type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;simulation?:Simulation;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
 type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string};
 type Simulation={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;feeLamports?:string|null;unitsConsumed?:number|null;reason?:string;logs?:string[];at:string};
 type MarketRead={source:string;view?:NonNullable<ReturnType<typeof evidenceView>>;error?:string};
@@ -364,6 +364,7 @@ export default function Page(){
       const status=async(signature:string)=>(await rpc.getSignatureStatuses([signature],{searchTransactionHistory:true})).value[0];
       const settled=(s:Awaited<ReturnType<typeof status>>)=>!s?.err&&(s?.confirmationStatus==='confirmed'||s?.confirmationStatus==='finalized');
       if(!swapSignature){
+        if(order.simulation?.status==='failed')throw Error('This sale failed simulation, so it would not go through as quoted. Nothing was signed.');
         if(!provider.signVersionedTransaction)throw Error('This wallet cannot sign versioned transactions.');
         const tx=inspectExitSwap(order.transaction,wallet);
         await simulate(rpc,tx);
@@ -594,10 +595,10 @@ export default function Page(){
     return '/api/report?'+q;
   }
   const reviewCluster=review&&clusterName(review.draft.cluster);
-  const exitPanel=exit&&<div className="review-packet">{(()=>{const e=exit.order.evidence,c=exitComparison(e);return <>
+  const exitPanel=exit&&<div className="review-packet">{(()=>{const e=exit.order.evidence;return <>
                     <p><strong>Live Jupiter bid for the full balance</strong>, quoted {utc(e.quote.at)}. It is simulated when you choose to sell, before your wallet opens. {exit.order.archived&&<a href={'/api/evidence/'+exit.order.evidenceHash} target="_blank" rel="noreferrer">Read the stored evidence</a>} <a download={'last-bid-exit-'+exit.order.evidenceHash+'.json'} href={'data:application/json,'+encodeURIComponent(JSON.stringify(e,null,2))}>Download the evidence JSON</a></p>
-                    <Comparison e={e} holder={wallet}/>
-                    {exit.order.market&&<MarketView market={exit.order.market} verdict={c.verdict}/>}
+                    <Comparison e={e} holder={wallet} sim={exit.order.simulation}/>
+                    {exit.order.market&&<MarketView market={exit.order.market} verdict={shownVerdict(e,exit.order.simulation)}/>}
                     {exit.swapSignature&&!exit.receiptSignature&&<p><a href={explorer('tx',exit.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a> sent. Saved in this browser until the closing receipt lands, so a reload can finish it.</p>}
                     {exit.receiptSignature?<p role="status"><Icon name="check" size={15}/> Sold and closed, confirmed on Mainnet. <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a> · <a href="#report" onClick={()=>{setReportSignature(exit.receiptSignature!);setLookupCluster('mainnet-beta');setFoundExit(null);setFoundReport(null);setReportError('');}}>Fill in the receipt lookup</a>. The lookup reads finalized transactions, usually about a minute later.</p>:
                     <div className="row-actions"><button type="button" className="primary" disabled={busy} onClick={()=>void runExit()}>{exit.swapSignature?'Sign the closing receipt':'Sell in wallet, then sign the receipt'} <Icon name="arrow" size={17}/></button>{!exit.swapSignature&&<button type="button" className="text-button on-light" disabled={busy} onClick={()=>setExit(null)}>Cancel</button>}</div>}

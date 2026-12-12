@@ -106,10 +106,18 @@ test('the shown verdict defers to the simulation: a failed sale is never called 
   assert.equal(shownVerdict({...terms(),quote:{...terms().quote,feesComplete:false}},{status:'passed',solChangeLamports:'34000'}),'unknown');
 });
 
-test('the browser recovery record keeps the sale but drops the provider market data',async()=>{
+test('a simulated win that loses at the minimum output depends on the fill, even when the quote said burn',async()=>{
+  const {shownVerdict}=await import('../ui/model.ts');
+  const e={quote:{outLamports:'5000',minOutLamports:'4000',networkFeeLamports:'6000',feesComplete:true},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}};
+  assert.equal(shownVerdict(e,{status:'passed',solChangeLamports:'7000'}),'depends');
+  assert.equal(shownVerdict({...e,quote:{...e.quote,minOutLamports:null}},{status:'passed',solChangeLamports:'7000'}),'sell');
+});
+
+test('the browser recovery record keeps only what resuming the sale needs, with no provider data',async()=>{
   const {recoveryRecord}=await import('../ui/model.ts');
-  const saved=JSON.parse(recoveryRecord({row:{address:'a'},order:{evidenceHash:'h',market:{available:true,priceUsd:'1',source:'coingecko'}},swapSignature:'s'},'w'));
-  assert.deepEqual(saved,{row:{address:'a'},order:{evidenceHash:'h',market:null},swapSignature:'s',wallet:'w'});
+  const row={mint:'m',address:'a',amount:'5',decimals:6,costMicros:'555790000',quote:{kind:'dust',outMicros:'2844'},purchase:{kind:'ok',url:'https://pro-api.coingecko.com/x'},evidence:{x:1}};
+  const saved=JSON.parse(recoveryRecord({row,order:{evidenceHash:'h',market:{available:true,priceUsd:'1',source:'coingecko'}},swapSignature:'s'},'w'));
+  assert.deepEqual(saved,{row:{mint:'m',address:'a',amount:'5',decimals:6},order:{evidenceHash:'h',market:null},swapSignature:'s',wallet:'w'});
 });
 
 test('the CoinGecko comparison and the three cost-basis kinds display only for the selected account, with missing values unavailable',async()=>{

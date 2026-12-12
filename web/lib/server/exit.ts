@@ -271,11 +271,15 @@ export async function exitOrder(
   deps: ExitDeps,
 ) {
   const q = await quoteExit({ wallet, source }, deps, true);
-  const market = await marketMark(deps, q.h, q.evidence.quote.outLamports);
+  const [market, simulation] = await Promise.all([
+    marketMark(deps, q.h, q.evidence.quote.outLamports),
+    simulateSale(deps, source, q.transaction, q.unsignedReason),
+  ]);
   return {
     evidence: q.evidence,
     evidenceHash: hash(q.evidence),
     market,
+    simulation,
     transaction: q.transaction as string,
     outLamports: q.evidence.quote.outLamports,
     networkFeeLamports: q.networkFeeLamports,
@@ -348,7 +352,14 @@ async function simulateSale(
       : data && data.length >= 72
         ? String(data.readBigUInt64LE(64))
         : null;
-  if (sourceAfter !== null && sourceAfter !== "0")
+  if (sourceAfter === null)
+    return {
+      status: "unavailable" as const,
+      reason:
+        "The simulation passed but could not confirm the token account empties.",
+      at,
+    };
+  if (sourceAfter !== "0")
     return {
       status: "failed" as const,
       reason: "The simulated sale did not empty the token account.",

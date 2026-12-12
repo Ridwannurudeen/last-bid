@@ -100,8 +100,8 @@ export function shownVerdict(e:ExitTerms,s?:SimulationView){
   if(s?.status==='failed')return 'failed' as const;
   const m=s&&v!=='unknown'?simulatedAdvantage(e,s):null;
   if(m===null)return v;
-  const by=m>0n?'sell' as const:m<0n?'burn' as const:'tie' as const;
-  return v==='depends'&&by==='sell'?v:by;
+  const by=m>0n?'sell' as const:m<0n?'burn' as const:'tie' as const,floor=exitComparison(e).atMinimum;
+  return by==='sell'&&floor!==null&&floor<=0n?'depends' as const:by;
 }
 export function previewGaps(e:ExitTerms,market:{available:boolean;reason?:string},s:SimulationView){
   return [
@@ -136,7 +136,10 @@ export const recorded:Recorded[]=[
     market:{priceUsd:'0.0000046',reserveUsd:'3282.72',volume24hUsd:'10.82',at:'2026-12-12T06:10Z'},lesson:'The largest bid of these three and live reserves on 12 Dec, yet the 11 Dec sale failed simulation. A quote alone is not a sale.'},
 ];
 // The exit saved for recovery in this browser keeps the sale, never the provider market data.
-export function recoveryRecord<T extends {order:object}>(x:T,wallet:string){return JSON.stringify({...x,order:{...x.order,market:null},wallet});}
+export function recoveryRecord<T extends {row:{mint:string;address:string;amount:string;decimals:number};order:object}>(x:T,wallet:string){
+  const {mint,address,amount,decimals}=x.row;
+  return JSON.stringify({...x,row:{mint,address,amount,decimals},order:{...x.order,market:null},wallet});
+}
 // Decimal-safe dollars from a provider decimal string: cents at a dollar or more, three significant digits below.
 export function usdText(s:string|null|undefined){
   if(typeof s!=='string'||!/^\d{1,40}(\.\d{1,200})?$/.test(s))return 'unavailable';
