@@ -231,14 +231,18 @@ export function inspectExitSwap(base64:string,wallet:string){
 export function inspectExitReceipt(base64:string,wallet:string,source:string,evidenceHash:string,swapSignature:string){
   const tx=Transaction.from(Buffer.from(base64,'base64'));
   const owner=new PublicKey(wallet),account=new PublicKey(source);
-  ensure(tx.feePayer?.equals(owner)&&tx.signatures.length===1&&tx.signatures[0].publicKey.equals(owner)&&tx.signatures[0].signature===null&&tx.instructions.length===2);
-  const [close,memo]=tx.instructions;
-  ensure([TOKEN,TOKEN22].includes(close.programId.toBase58())&&eq(close.data,Uint8Array.of(9))&&close.keys.length===3&&
-    close.keys[0].pubkey.equals(account)&&close.keys[0].isWritable&&!close.keys[0].isSigner&&
-    close.keys[1].pubkey.equals(owner)&&close.keys[1].isWritable&&close.keys[2].pubkey.equals(owner)&&close.keys[2].isSigner,
-    'The receipt may only close the sold account back to this wallet. No signature requested.');
-  ensure(memo.programId.toBase58()===MEMO&&memo.keys.length===1&&memo.keys[0].pubkey.equals(owner)&&
-    eq(memo.data,bytes('last-bid:exit:v1:'+evidenceHash+':'+swapSignature)),'The receipt memo does not match the reviewed evidence. No signature requested.');
+  ensure(tx.feePayer?.equals(owner)&&tx.signatures.length===1&&tx.signatures[0].publicKey.equals(owner)&&tx.signatures[0].signature===null&&(tx.instructions.length===1||tx.instructions.length===2));
+  const memo=tx.instructions.at(-1)!;
+  if(tx.instructions.length===2){
+    const close=tx.instructions[0];
+    ensure([TOKEN,TOKEN22].includes(close.programId.toBase58())&&eq(close.data,Uint8Array.of(9))&&close.keys.length===3&&
+      close.keys[0].pubkey.equals(account)&&close.keys[0].isWritable&&!close.keys[0].isSigner&&
+      close.keys[1].pubkey.equals(owner)&&close.keys[1].isWritable&&close.keys[2].pubkey.equals(owner)&&close.keys[2].isSigner,
+      'The receipt may only close the sold account back to this wallet. No signature requested.');
+  }
+  const body=tx.instructions.length===1?'last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+source:'last-bid:exit:v1:'+evidenceHash+':'+swapSignature;
+  ensure(memo.programId.toBase58()===MEMO&&memo.keys.length===1&&memo.keys[0].pubkey.equals(owner)&&memo.keys[0].isSigner&&
+    eq(memo.data,bytes(body)),'The receipt memo does not match the reviewed evidence. No signature requested.');
   return tx;
 }
 export async function exitEvidenceHash(evidence:unknown){

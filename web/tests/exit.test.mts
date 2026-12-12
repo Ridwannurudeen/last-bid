@@ -122,6 +122,10 @@ test('CoinGecko marks the same balance beside the Jupiter bid, and a missing mar
   const down=await exitOrder({wallet,source},{...fresh(),fetchJson:market(null,null)});
   assert.equal(down.market.available,false);
   assert.equal(down.transaction,'AQID');
+  const noToken=await exitOrder({wallet,source},{...fresh(),fetchJson:market(null,{solana:{usd:150,last_updated_at:Date.parse('2026-12-11T12:00:00.000Z')/1000}})});
+  assert.equal(noToken.market.available,false);
+  assert.equal(noToken.market.solUsdMicros,'150000000');
+  assert.equal('market' in noToken.evidence,false);
 });
 
 test('the holder bid uses only a fresh, positive CoinGecko SOL rate and an identified mint',async()=>{
@@ -302,8 +306,15 @@ test('a simulation that cannot show the token account afterwards is unavailable,
   assert.equal(closed.simulation.status,'passed');
 });
 
-test('the signable order carries the same simulation as the wallet-free preview',async()=>{
-  const tx=swapBytes(),r=await exitOrder({wallet,source},previewDeps({quote:order({transaction:tx})}).deps);
+test('a valid SOL route can be previewed and ordered without CoinGecko conversion',async()=>{
+  const {exitPreview}=await import('../lib/server/exit.ts');
+  const tx=swapBytes(),d=previewDeps({quote:order({transaction:tx})}).deps;
+  const preview=await exitPreview({wallet,source},d),r=await exitOrder({wallet,source},d);
+  assert.equal(preview.market.available,false);
+  assert.equal(r.market.available,false);
+  assert.equal(preview.terms.quote.outLamports,'40000');
+  assert.deepEqual(r.evidence,preview.terms);
+  assert.deepEqual(r.simulation,preview.simulation);
   assert.equal(r.transaction,tx);
   assert.equal(r.simulation.status,'passed');
   assert.equal(r.simulation.solChangeLamports,'35000');
@@ -313,10 +324,61 @@ test('the signable order carries the same simulation as the wallet-free preview'
 test('the preview refuses with no route, a transaction someone else pays, or an account the wallet does not hold, and never simulates then',async()=>{
   const {exitPreview}=await import('../lib/server/exit.ts');
   const {deps:none,calls}=previewDeps({quote:{status:400,payload:{errorCode:'NO_ROUTES_FOUND'}}});
-  await assert.rejects(exitPreview({wallet,source},none),/No sale route/);
+  const {ExitNoRouteError}=await import('../lib/server/exit.ts');
+  await assert.rejects(exitPreview({wallet,source},none),(e:unknown)=>e instanceof ExitNoRouteError);
   assert.equal(calls.some(c=>c.method==='simulateTransaction'),false);
   const {deps:paid,calls:paidCalls}=previewDeps({quote:order({transaction:swapBytes(other)})});
   await assert.rejects(exitPreview({wallet,source},paid),/paid and signed only by this wallet/);
   assert.equal(paidCalls.some(c=>c.method==='simulateTransaction'),false);
   await assert.rejects(exitPreview({wallet,source},{...previewDeps().deps,rpc:async()=>account({owner:other})}),/not held by this wallet/);
+});
+
+test('a swap-closed source keeps its raw simulated wallet change',async()=>{
+  const r=await exitOrder({wallet,source},previewDeps({sim:simulated({accounts:[null],postBalances:[3074280,0]})}).deps);
+  assert.equal(r.simulation.status,'passed');assert.equal(r.simulation.sourceClosed,true);
+  assert.equal(r.simulation.solChangeLamports,'2074280');
+});
+
+test('swap-closed and emptied sources complete order, receipt and record',async()=>{
+  const key=(pubkey:string,signer=false)=>({pubkey,signer,writable:true,source:'transaction'});
+  for(const closed of [false,true])for(const destination of closed?[wallet,other]:[wallet]){
+    const {evidence}=await exitOrder({wallet,source},previewDeps({sim:simulated({accounts:closed?[null]:[tokenAccount(0n)]})}).deps);
+    const tb={accountIndex:1,mint,owner:wallet,programId:TOKEN,uiTokenAmount:{amount:'1000'}};
+    const shut={program:'spl-token',programId:TOKEN,parsed:{type:'closeAccount',info:{account:source,destination,owner:wallet}}};
+    const swap={slot:8,meta:{err:null,fee:5029,preBalances:[1000000,2039280],postBalances:[closed&&destination===wallet?3074251:1034971,closed?0:2039280],preTokenBalances:[tb],postTokenBalances:closed?[]:[{...tb,uiTokenAmount:{amount:'0'}}],innerInstructions:closed?[{index:0,instructions:[shut]}]:[]},transaction:{message:{accountKeys:[key(wallet,true),key(source)],instructions:[]}}};
+    const build=(sale:unknown=swap,current:unknown=closed?{context:{slot:8},value:null}:account({tokenAmount:{amount:'0'}}))=>({...deps().deps,rpc:async(method:string,params:unknown[])=>{
+      if(method==='getTransaction')return sale;
+      if(method==='getAccountInfo'){if(closed&&'minContextSlot' in (params[1] as object))assert.equal((params[1] as {minContextSlot:number}).minContextSlot,8);return current;}
+      if(method==='getLatestBlockhash')return {value:{blockhash,lastValidBlockHeight:500}};
+      throw Error('unexpected '+method);
+    }});
+    const r=await exitReceipt({wallet,source,evidence,swapSignature},build());
+    const tx=Transaction.from(Buffer.from(r.base64,'base64'));
+    assert.equal(tx.instructions.length,closed?1:2);
+    const memo=tx.instructions.at(-1)!.data.toString();
+    assert.equal(memo,'last-bid:exit:'+ (closed?'v2:':'v1:')+hash(evidence)+':'+swapSignature+(closed?':'+source:''));
+    const signature='4'.repeat(88);
+    const receipt={slot:9,meta:{err:null,fee:5000,preBalances:[destination===wallet?3074251:1034971,2039280],postBalances:[closed?(destination===wallet?3069251:1029971):5108531,closed?2039280:0]},transaction:{message:{accountKeys:[key(wallet,true),key(source)],instructions:[...(closed?[]:[{...shut,parsed:{...shut.parsed,info:{...shut.parsed.info,destination:wallet}}}]),{programId:MEMO_PROGRAM,parsed:memo}]}}};
+    const reader=(sale:unknown=swap,record:unknown=receipt)=>({...deps().deps,rpc:async(method:string,params:unknown[])=>{assert.equal(method,'getTransaction');return params[0]===signature?record:sale;}});
+    const record=await exitRecord(signature,reader());
+    assert.equal(record.source,source);assert.equal(record.amount,'1000');assert.equal(record.netSolChangeLamports,destination===wallet?'2069251':'29971');
+    if(closed){
+      assert.equal(r.closeStatus,'closed-by-swap');assert.equal(r.closeDestination,destination);
+      assert.equal(record.closeStatus,'closed-by-swap');assert.equal(record.closeDestination,destination);
+      for(const meta of [{...swap.meta,postBalances:[3074251,1]},{...swap.meta,preBalances:[1000000,0]},{...swap.meta,postTokenBalances:null},{...swap.meta,innerInstructions:[]},{...swap.meta,innerInstructions:[{index:0,instructions:[shut,shut]}]},{...swap.meta,preTokenBalances:[{...tb,owner:other}]}]){
+        const bad={...swap,meta};
+        await assert.rejects(exitReceipt({wallet,source,evidence,swapSignature},build(bad)),/close|balance|held/);
+        await assert.rejects(exitRecord(signature,reader(bad)),/close|balance|held/);
+      }
+      assert.equal((await exitReceipt({wallet,source,evidence,swapSignature},build(swap,account()))).closeStatus,'closed-by-swap');
+      const unsigned={...swap,transaction:{message:{...swap.transaction.message,accountKeys:[key(wallet),key(source)]}}};
+      await assert.rejects(exitReceipt({wallet,source,evidence,swapSignature},build(unsigned)),/signed/);
+      await assert.rejects(exitRecord(signature,reader(unsigned)),/signed/);
+      const top={...swap,meta:{...swap.meta,innerInstructions:[]},transaction:{message:{...swap.transaction.message,instructions:[shut]}}};
+      assert.equal((await exitReceipt({wallet,source,evidence,swapSignature},build(top))).closeStatus,'closed-by-swap');
+      assert.equal((await exitRecord(signature,reader(top))).closeStatus,'closed-by-swap');
+      const badMemo={...receipt,transaction:{message:{...receipt.transaction.message,instructions:[{programId:MEMO_PROGRAM,parsed:memo.replace(':'+source,':'+other)}]}}};
+      await assert.rejects(exitRecord(signature,reader(swap,badMemo)),/close|balance|held/);
+    }
+  }
 });

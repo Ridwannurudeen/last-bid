@@ -199,7 +199,7 @@ test('grouped report keeps both sales and attributes the packet fee only once',a
 
 // A Jupiter exit read from its closing receipt (exitRecord output). Synthetic values only.
 const exitSig='4'.repeat(88),swapSig='5'.repeat(88),laterSig='6'.repeat(88),laterSwap='7'.repeat(88);
-const exitEvidence={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:signer,source:SOL,mint:USDC,amount:'1000'};
+const exitEvidence={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:signer,source:SOL,mint:USDC,amount:'1000',quote:{venue:'jupiter'}};
 const exitRead=(over:Record<string,unknown>={})=>({kind:'jupiter-exit' as const,cluster:'mainnet-beta' as const,signature:exitSig,swapSignature:swapSig,wallet:signer,source:SOL,mint:USDC,amount:'1000',
   evidenceHash:hash(exitEvidence),swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2026-12-11T11:59:50.000Z'},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2069251',...over});
 const csvRows=(text:string)=>text.trim().split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"/g)].map(m=>m[1].replaceAll('""','"')));
@@ -222,13 +222,14 @@ test('exit receipts export as a Jupiter sale with the same numbers in JSON, CSV 
   assert.equal(j.records.length,2);
   const [a,b]=j.records;
   assert.equal(a.kind,'jupiter-exit');
-  assert.match(a.label,/through Jupiter/);assert.match(a.label,/Not a Last Bid program sale/);
+  assert.equal(a.label,'Jupiter sale (order evidence matched)');
+  assert.equal(b.label,'Swap (venue not verified)');
   assert.deepEqual([a.evidenceState,b.evidenceState],['matched','not-found']);
   assert.deepEqual(a.evidence,exitEvidence);assert.equal(b.evidence,null);
   assert.deepEqual({sale:a.sale,receipt:a.receipt,net:a.netSolChangeLamports},{sale:{signature:swapSig,at:'2026-12-11T11:59:50.000Z',solChangeLamports:'34971',feeLamports:'5029'},
     receipt:{signature:exitSig,at:'2026-12-11T12:00:00.000Z',solChangeLamports:'2034280',feeLamports:'5000'},net:'2069251'});
   const csv=await get(new Request(url+'&format=csv'));
-  assert.match(csv.headers.get('content-disposition')!,/jupiter-exit-record\.csv/);
+  assert.match(csv.headers.get('content-disposition')!,/exit-record\.csv/);
   const [head,...rows]=csvRows(await csv.text());
   assert.equal(rows.length,2);
   const pdf=await get(new Request(url+'&format=pdf'));
@@ -247,8 +248,9 @@ test('exit receipts export as a Jupiter sale with the same numbers in JSON, CSV 
       assert.ok(text.includes('('+(label+': '+(value??'unknown')).replace(/[()\\]/g,'\\$&')+')'),label+' in PDF');
     }
     assert.equal(row.Kind,r.label);
+    assert.ok(text.includes(r.label.replace(/[()\\]/g,'\\$&')));
   }
-  assert.ok(text.includes('Not a Last Bid program sale'));
+  assert.doesNotMatch(text,/SALE THROUGH JUPITER|JUPITER EXIT RECORD/);
   assert.equal(BigInt(b.sale.solChangeLamports)+BigInt(b.receipt.solChangeLamports),BigInt(b.netSolChangeLamports));
   const program=reportHandler({confirmedReceipt:async s=>s===signature?tx:null,getEvidence:async()=>null,
     exits:{read:async()=>{throw new ExitLookupError('Not an exit.','other');},durable:()=>false},newMarket:()=>new MarketSources('fixture-key',async()=>Response.json({prices:[]}))});
@@ -269,8 +271,20 @@ test('exit exports keep pending, invalid, outage, mixed and unarchived cases apa
   assert.equal((await with_(async()=>{throw Error('Solana RPC unavailable.');})(new Request(main+exitSig))).status,503);
   const mixed=with_(async s=>{if(s===exitSig)return exitRead();throw new ExitLookupError('Not an exit.','other');});
   assert.equal((await mixed(new Request(main+exitSig+'&signature='+signature))).status,400);
-  const plain=await (await with_(async()=>exitRead())(new Request(main+exitSig))).json();
-  assert.equal(plain.records[0].evidenceState,'not-archived');
+  const plain=with_(async()=>exitRead()),label='Swap (venue not verified)';
+  const j=await (await plain(new Request(main+exitSig))).json();
+  assert.equal(j.records[0].evidenceState,'not-archived');
+  assert.equal(j.records[0].label,label);
+  const csv=csvRows(await (await plain(new Request(main+exitSig+'&format=csv'))).text());
+  assert.equal(csv[1][0],label);
+  const pdf=Buffer.from(await (await plain(new Request(main+exitSig+'&format=pdf'))).arrayBuffer()).toString('ascii');
+  assert.ok(pdf.includes(label.replace(/[()\\]/g,'\\$&')));
+  assert.doesNotMatch(pdf,/JUPITER/);
+  const wrongOrder={...exitEvidence,amount:'1'};
+  const wrongScope=reportHandler({getEvidence:async()=>wrongOrder,exits:{read:async()=>exitRead({evidenceHash:hash(wrongOrder)}),durable:()=>true}});
+  const receipt=(await (await wrongScope(new Request(main+exitSig))).json()).records[0];
+  assert.equal(receipt.label,label);
+  assert.equal(receipt.evidence,null);
   const broken=await with_(async()=>exitRead({netSolChangeLamports:'1'}))(new Request(main+exitSig));
   assert.equal(broken.status,503);
 });

@@ -3,7 +3,7 @@ export const clusterName=(c:Cluster)=>c==='devnet'?'Devnet':'Mainnet';
 export const explorer=(type:'tx'|'address',value:string,c:Cluster)=>'https://explorer.solana.com/'+type+'/'+encodeURIComponent(value)+(c==='devnet'?'?cluster=devnet':'');
 export type Status='eligible'|'sellable'|'blocked'|'unknown'|'market_signal'|'no_purchase_record';
 export type Check={kind:string; reason?:string; latest?:string|null; outMicros?:string;outLamports?:string;price?:{url?:string};source?:string;signatures?:string[]; url?:string; sources?:string[]; observed?:{address:string;reserveMicros:string}[]; at?:string};
-export type Row={mint:string;address:string;amount:string;decimals:number;status:Status;transfer:Check;quote:Check;pools:Check;trades:Check;purchase:Check;costMicros:string|null;evidenceHash?:string|null;lotDates?:string[];costSource?:string|null; symbol?:string; label?:string};
+export type Row={mint:string;address:string;amount:string;decimals:number;status:Status;transfer:Check;quote:Check;pools:Check;trades:Check;purchase:Check;costMicros:string|null;evidenceHash?:string|null;lotDates?:string[];costSource?:string|null; symbol?:string; label?:string;marketComparison?:MarketComparison};
 export type Scan={wallet:string;mode:'mainnet-readonly'|'devnet';rows:Row[];notes:string[];nextCursor?:string|null;tokenAccounts?:number;history?:{sources?:string[]}};
 export type Summary={priceLamports:string;feeLamports:string;rentRefundLamports:string;networkFeeLamports:string};
 export type Offer={base64:string;blockhash:string;lastValidBlockHeight:number;mint:string;source:string;amount:string;summary:Summary;evidenceHash:string;configVersion:string};
@@ -69,7 +69,7 @@ export function receiptCsv(items:Receipt[]) {
   return [['Network','Finalized (observed UTC)','Wallet','Mint','Token account','Raw units','Decimals','Price (lamports)','Account rent returned (lamports)','Vault/transaction program charge (lamports)','Network fee (lamports)','Evidence hash','Signature'],
     ...items.map(r=>['Solana '+clusterName(r.cluster),r.finalizedAt,r.wallet,r.mint,r.source,r.amount,String(r.decimals),r.summary.priceLamports,r.summary.rentRefundLamports,r.summary.feeLamports,r.summary.networkFeeLamports,r.evidenceHash,r.signature])].map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
-export type ExitTerms={quote:{outLamports:string;minOutLamports:string|null;networkFeeLamports:string;feesComplete:boolean};closeFeeLamports:string;burnAlternative:{feeLamports:string}};
+export type ExitTerms={accountDepositLamports?:string;quote:{outLamports:string;minOutLamports:string|null;networkFeeLamports:string;feesComplete:boolean};closeFeeLamports:string;burnAlternative:{feeLamports:string}};
 // Sell-and-close against burn-and-close. Both return the same account deposit, so it cancels.
 export function exitComparison(e:ExitTerms){
   const sale=(out:string)=>BigInt(out)-BigInt(e.quote.networkFeeLamports)-BigInt(e.closeFeeLamports)+BigInt(e.burnAlternative.feeLamports);
@@ -88,10 +88,17 @@ export function breakEvenText(b:ReturnType<typeof breakEven>){
   return b.side==='sell'?'Selling stays ahead unless the sale carries unstated costs; it ties at '+n.replace(' lamport',' extra lamport')+' of cost.':
     b.side==='burn'?'Selling wins only if the alternative\'s remaining costs exceed the sale\'s by more than '+n+'.':'Selling and burning come out even, so any unstated cost decides it.';
 }
-export type SimulationView={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;reason?:string};
-// The simulated wallet change already includes the swap's own fees, so only the close and the burn remain.
+export type SimulationView={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;sourceClosed?:boolean;reason?:string};
+// A closed source is already reflected in the swap's wallet change. The burn would also return the deposit.
 export function simulatedAdvantage(e:ExitTerms,s:SimulationView){
-  return s.status==='passed'&&s.solChangeLamports!=null?BigInt(s.solChangeLamports)-BigInt(e.closeFeeLamports)+BigInt(e.burnAlternative.feeLamports):null;
+  const deposit=s.sourceClosed?e.accountDepositLamports:'0';
+  if(s.status!=='passed'||s.solChangeLamports==null||!isUInt(deposit))return null;
+  return BigInt(s.solChangeLamports)-BigInt(deposit)-BigInt(e.closeFeeLamports)+BigInt(e.burnAlternative.feeLamports);
+}
+export function minimumAdvantage(e:ExitTerms,s?:SimulationView){
+  const quote=exitComparison(e),observed=s?.sourceClosed?simulatedAdvantage(e,s):null;
+  if(quote.atMinimum===null||observed===null||observed>=quote.advantage)return quote.atMinimum;
+  return quote.atMinimum+observed-quote.advantage;
 }
 // The answer to show: a failed simulation is never a win, and a passed one outranks the quote,
 // except that a win which fails at the slippage floor still depends on the fill.
@@ -100,15 +107,16 @@ export function shownVerdict(e:ExitTerms,s?:SimulationView){
   if(s?.status==='failed')return 'failed' as const;
   if(s&&(s.status==='unavailable'||s.solChangeLamports==null))return 'unknown' as const;
   const m=s&&v!=='unknown'?simulatedAdvantage(e,s):null;
-  if(m===null)return v;
-  const by=m>0n?'sell' as const:m<0n?'burn' as const:'tie' as const,floor=exitComparison(e).atMinimum;
+  if(m===null)return s?.sourceClosed?'unknown' as const:v;
+  const by=m>0n?'sell' as const:m<0n?'burn' as const:'tie' as const,floor=minimumAdvantage(e,s);
   return by==='sell'&&floor!==null&&floor<=0n?'depends' as const:by;
 }
-export function exitAnswer(e:ExitTerms,s?:SimulationView){
+export function exitAnswer(e:ExitTerms,s?:SimulationView,rate?:SolRate|null,now=Date.now()){
   const verdict=s?shownVerdict(e,s):'unknown';
   const margin=s&&verdict!=='unknown'?simulatedAdvantage(e,s):null;
   const headline={sell:'Selling was estimated to return more.',burn:'Burning was estimated to return more.',tie:'Selling and burning were estimated to cost the same.',depends:'The better choice depends on the fill.',failed:'This sale failed simulation.',unknown:'There is no clear answer for this balance.'}[verdict];
-  const amount=margin===null?'The difference is unknown.':verdict==='depends'?sols(margin)+' ahead in simulation. Selling loses its advantage at the minimum output.':margin===0n?'0 SOL difference.':sols(margin<0n?-margin:margin)+(margin>0n?' ahead of burning.':' ahead of selling.');
+  const usd=margin===null?'':marginDollars(margin,rate,now);
+  const amount=margin===null?'The difference is unknown.':verdict==='depends'?sols(margin)+' ahead in simulation'+usd+'. Selling loses its advantage at the minimum output.':margin===0n?'0 SOL difference'+usd+'.':sols(margin<0n?-margin:margin)+(margin>0n?' ahead of burning':' ahead of selling')+usd+'.';
   const certainty=verdict==='failed'?'The unsigned sale would not go through as quoted.':!e.quote.feesComplete?'Fees are incomplete, so the better choice is unknown.':
     s?.status!=='passed'?'Unsigned simulation was unavailable.':margin===null?'The unsigned simulation did not report the wallet’s SOL change.':
     'The unsigned simulation passed. No sale has been made.'+(e.quote.minOutLamports===null?' Jupiter gave no minimum output.':'');
@@ -128,6 +136,16 @@ export function fineMoney(value:string|null|undefined){
   const n=BigInt(value);
   if(n>=10000n)return money(value);
   return n===0n?'$0.00':'$'+(Number(n)/1e6).toPrecision(2);
+}
+type SolRate={solUsdMicros?:string|null;solUsdAt?:string|null};
+export function solRateExpires(rate:SolRate|null|undefined,now=Date.now()){
+  const timestamp=Date.parse(rate?.solUsdAt??'');
+  return isUInt(rate?.solUsdMicros)&&rate.solUsdMicros!=='0'&&timestamp>=now-600000&&timestamp<=now+10000?timestamp+600001:null;
+}
+export function marginDollars(lamports:bigint,rate:SolRate|null|undefined,now=Date.now()){
+  if(solRateExpires(rate,now)===null)return '';
+  const micros=(lamports<0n?-lamports:lamports)*BigInt(rate!.solUsdMicros!)/1000000000n;
+  return micros===0n&&lamports!==0n?' (under $0.000001)':isUInt(String(micros))?' (about '+fineMoney(String(micros))+')':'';
 }
 export const recordedMargin=(r:Recorded)=>r.feeLamports===null?null:BigInt(r.outLamports)-BigInt(r.feeLamports);
 export type Recorded={name:string;symbol:string;mint:string;amount:string;decimals:number;costMicros:string|null;costSource:string|null;
@@ -178,18 +196,42 @@ export function marketRule(m:ExitMarket){
   const known=Number.isFinite(reserve)&&reserve>=0;
   return !m.priceUsd||known&&reserve<500?'worthless' as const:known?'valuable' as const:'unknown' as const;
 }
-export function scanDecision(check?:{terms:ExitTerms;market:ExitMarket;simulation:SimulationView}){
+function scanMarket(row:Row|undefined){
+  const m=row?.marketComparison;
+  return m?.market?.available===true&&m.sourceAccount===row?.address&&m.mint===row.mint&&m.amountRaw===row.amount?m:null;
+}
+function marketNumber(value:string|null|undefined){
+  return value!=null&&/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value)&&Number.isFinite(Number(value))?Number(value):null;
+}
+const VALUABLE_MARK_USD=0.1;
+export function rankBatchCandidates(rows:Row[]){
+  return rows.flatMap(row=>{
+    const m=scanMarket(row),mark=marketNumber(m?.markUsd),bid=marketNumber(m?.bidUsd);
+    if(row.quote.kind==='no_route'&&mark!==null&&mark>=VALUABLE_MARK_USD)return [{row,priority:4,weight:mark}];
+    if(!isUInt(row.quote.outLamports))return [];
+    if(m?.market.priceUsd===null)return [{row,priority:3,weight:0}];
+    const gap=mark!==null&&bid!==null&&(mark>0||bid>0)?Math.abs(mark-bid)/Math.max(mark,bid):0;
+    if(gap>=0.5)return [{row,priority:2,weight:gap}];
+    const reserves=marketNumber(m?.market.indexedPoolReservesUsd);
+    return [{row,priority:reserves!==null&&reserves<500?1:0,weight:0}];
+  }).sort((a,b)=>b.priority-a.priority||b.weight-a.weight).map(x=>x.row);
+}
+export function scanDecision(check?:{terms:ExitTerms;market:ExitMarket;simulation:SimulationView},row?:Row,noRoute=false){
   const market=check?marketRule(check.market):null;
+  const scanMark=scanMarket(row)?.markUsd??null;
+  const mark=check?.market.available&&isUInt(check.market.markMicros)?units(check.market.markMicros,6):scanMark;
+  const value=marketNumber(mark),cannotSellMark=value!==null&&value>=VALUABLE_MARK_USD?mark:null;
+  if(noRoute)return {market,verdict:'no_route' as const,margin:null,cannotSellMark};
   if(!check||check.simulation.status==='unavailable'||check.simulation.status==='passed'&&check.simulation.solChangeLamports==null)
-    return {market,verdict:'unchecked' as const,margin:null};
+    return {market,verdict:'unchecked' as const,margin:null,cannotSellMark:null};
   const verdict=shownVerdict(check.terms,check.simulation);
-  return {market,verdict,margin:verdict==='unknown'?null:simulatedAdvantage(check.terms,check.simulation)};
+  return {market,verdict,margin:verdict==='unknown'?null:simulatedAdvantage(check.terms,check.simulation),cannotSellMark:verdict==='failed'?cannotSellMark:null};
 }
 export function summarizeScanDecisions(rows:ReturnType<typeof scanDecision>[]){
   const wins=rows.filter(r=>r.market==='worthless'&&r.verdict==='sell'&&r.margin!==null);
   return {worthless:rows.filter(r=>r.market==='worthless').length,sell:wins.length,margin:wins.length?wins.reduce((total,r)=>total+r.margin!,0n):null,
-    failedValuable:rows.filter(r=>r.market==='valuable'&&r.verdict==='failed').length,notChecked:rows.filter(r=>r.verdict==='unchecked').length,
-    marketUnknown:rows.filter(r=>r.market==='unknown').length};
+    failedValuable:rows.filter(r=>r.market==='valuable'&&r.verdict==='failed').length,cannotSell:rows.filter(r=>r.cannotSellMark!==null).length,
+    notChecked:rows.filter(r=>r.verdict==='unchecked').length,marketUnknown:rows.filter(r=>r.market==='unknown').length};
 }
 export function marketNumbers(m:ExitMarket,outLamports:string){
   const mark=isUInt(m.markMicros)?BigInt(m.markMicros):null,bid=isUInt(m.bidMicros)?BigInt(m.bidMicros):null;

@@ -36,7 +36,7 @@ return async function GET(req:Request){
   if(active>=3)return err('Report generation is busy. Try again shortly.',429);
   active++;
   try {
-    // A Jupiter exit is read from its closing receipt first, as the receipt lookup does. Any other
+    // An exit is read from its receipt first, as the receipt lookup does. Any other
     // transaction falls through to the program reader unchanged.
     if(cluster==='mainnet-beta'&&source===null&&deps.exits){
       const exits=deps.exits;
@@ -50,12 +50,16 @@ return async function GET(req:Request){
         const records=[];
         for(const r of found as ExitReceipt[]){
           const stored=await deps.getEvidence(r.evidenceHash).catch(()=>null);
-          const matched=!!stored&&typeof stored==='object'&&hash(stored)===r.evidenceHash;
+          const order=stored&&typeof stored==='object'?stored as Record<string,unknown>:null;
+          const quote=order?.quote;
+          const matched=order?.schema==='last-bid-exit/1'&&order.mode==='mainnet-readonly'&&
+            order.wallet===r.wallet&&order.source===r.source&&order.mint===r.mint&&order.amount===r.amount&&
+            !!quote&&typeof quote==='object'&&'venue' in quote&&quote.venue==='jupiter'&&hash(order)===r.evidenceHash;
           records.push(exitReportRecord(r,stored,matched?'matched':exits.durable()?'not-found':'not-archived'));
         }
         const report:ExitReport={schema:'last-bid-exit-export/1',cluster:'mainnet-beta',records};
         const send=(body:BodyInit,type:string)=>new Response(body,{headers:{...headers,'content-type':type,
-          'content-disposition':'attachment; filename="last-bid-jupiter-exit-record.'+format+'"'}});
+          'content-disposition':'attachment; filename="last-bid-exit-record.'+format+'"'}});
         if(format==='csv')return send(exitReportCsv(report),'text/csv; charset=utf-8');
         if(format==='pdf')return send(new Uint8Array(exitReportPdf(report)),'application/pdf');
         return send(JSON.stringify(report,null,2)+'\n','application/json; charset=utf-8');

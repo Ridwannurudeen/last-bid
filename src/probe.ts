@@ -3,13 +3,14 @@ import {coinHistory,confirmIndexedPurchase,indexedRows,rpcHistory,fifo,type RpcH
 import {classify, gate, hash, pubkey, threshold} from './core.ts';
 
 export const SOURCE_HISTORY_LIMIT=64;
-export interface ScanOptions {cap?:number; fallback?:boolean; signal?:AbortSignal; source?:string; cursor?:string; publicMode?:'inventory'|'estimates'; rpcHistoryLimit?:number; displayEvidence?:boolean}
+export interface ScanOptions {cap?:number; fallback?:boolean; signal?:AbortSignal; source?:string; cursor?:string; publicMode?:'inventory'|'estimates'; rpcHistoryLimit?:number; displayEvidence?:boolean; displayMarket?:boolean}
 export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   if(!pubkey(wallet))throw Error('Provide a 32-byte Solana public address');
   if(options.rpcHistoryLimit!==undefined&&(!options.fallback||!pubkey(options.source)||!Number.isInteger(options.rpcHistoryLimit)||
     options.rpcHistoryLimit<1||options.rpcHistoryLimit>SOURCE_HISTORY_LIMIT))throw Error('An expanded RPC history budget requires one exact source account.');
   const diagnostic=options.publicMode==='estimates';
   const displayEvidence=!!(options.source&&options.displayEvidence);
+  const displayMarket=displayEvidence||options.displayMarket===true;
   if(options.publicMode&&net.credentials)throw Error('Public diagnostics require a keyless CoinGecko client');
   const mode=options.publicMode?'public-diagnostic':'mainnet-readonly';
   const begin=Date.now();
@@ -28,8 +29,8 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   for(const a of scope){
     if(options.signal?.aborted)break;
     const transfer=await net.transfer(a,wallet);
-    const marketRead=displayEvidence?net.tokenMarket(a.mint):null;
-    const {solUsdRate,...quote}=transfer.kind==='ok'?await net.quote(a.mint,a.amount,diagnostic,displayEvidence):
+    const marketRead=displayMarket?net.tokenMarket(a.mint):null;
+    const {solUsdRate,...quote}=transfer.kind==='ok'?await net.quote(a.mint,a.amount,diagnostic,displayMarket):
       {kind:'unknown',reason:'Transferability unverified',solUsdRate:undefined};
     let pools:any={kind:'unknown',reason:'Not queried: no actionable no-route or dust quote'};
     let trades:any={kind:'unknown',reason:'Not queried: no actionable no-route or dust quote'};
@@ -70,8 +71,8 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
     const costBasis=displayEvidence?{walletEstimate:{...indexed.walletEstimate,complete:h.complete,coverage:h.coverage,sources:h.sources},
       confirmedPurchase:indexedDetail?{...indexedDetail,source:'coingecko_trades',sourceAccount:a.address}:history?.purchases[0]??null,
       remainingLots:history?{...history.remainingLots,coverage:history.coverage,reason:history.reason}:null}:null;
-    const display=marketRead?{marketComparison:compareMarket(a,quote,await marketRead,solUsdRate??null),costBasis}:{};
-    rows.push({...a,status,transfer,quote,pools,trades,purchase,indexedPurchaseObserved,...cost,evidence,evidenceHash:hash(evidence),...display});
+    const display=marketRead?{marketComparison:compareMarket(a,quote,await marketRead,solUsdRate??null)}:{};
+    rows.push({...a,status,transfer,quote,pools,trades,purchase,indexedPurchaseObserved,...cost,evidence,evidenceHash:hash(evidence),...display,...(displayEvidence?{costBasis}:{})});
   }
   const h=await historyRequest;
   const nextCursor=rows.length&&rows.length<remaining.length?rows.at(-1)?.address??null:null;

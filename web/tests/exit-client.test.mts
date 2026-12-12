@@ -152,3 +152,17 @@ test('the CoinGecko comparison and the three cost-basis kinds display only for t
   assert.match(w.cost[1].detail,/Solana transaction.*0.001 SOL paid/);
   assert.equal(w.cost[1].signature,'5'.repeat(88));
 });
+
+test('a swap-closed receipt contains only the exact source-bound memo',()=>{
+  const args=[wallet.toBase58(),source.toBase58(),evidenceHash,swapSignature] as const;
+  const make=(body='last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+source.toBase58(),extra=false)=>{
+    const memo=new TransactionInstruction({programId:MEMO,data:Buffer.from(body),keys:[{pubkey:wallet,isSigner:true,isWritable:false}]});
+    const tx=new Transaction({feePayer:wallet,blockhash,lastValidBlockHeight:10}).add(memo);
+    if(extra)tx.add(SystemProgram.transfer({fromPubkey:wallet,toPubkey:other,lamports:1}));
+    return tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64');
+  };
+  assert.equal(inspectExitReceipt(make(),...args).instructions.length,1);
+  assert.throws(()=>inspectExitReceipt(make('last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+other.toBase58()),...args));
+  assert.throws(()=>inspectExitReceipt(make(undefined,true),...args));
+  assert.throws(()=>inspectExitReceipt(make('last-bid:exit:v1:'+evidenceHash+':'+swapSignature),...args));
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {evidenceView,exitAnswer,marketRule,scanDecision,summarizeScanDecisions,type MarketComparison} from '../ui/model.ts';
+import {evidenceView,exitAnswer,marginDollars,marketRule,rankBatchCandidates,scanDecision,summarizeScanDecisions,type MarketComparison} from '../ui/model.ts';
 
 const marketAt='2026-12-12T10:00:02.000Z';
 const bidAt='2026-12-12T10:00:00.500Z';
@@ -47,14 +47,14 @@ test('the batch counts only supported wins and separates apparently valuable sim
   const rows=[scanDecision({terms,simulation:pass,market:unpriced}),scanDecision({terms,simulation:failed,market:priced}),
     scanDecision({terms,simulation:failed,market:unpriced}),scanDecision({terms,simulation:pass,market:down}),
     scanDecision({terms,simulation:unavailable,market:unpriced}),scanDecision()];
-  assert.deepEqual(summarizeScanDecisions(rows),{worthless:3,sell:1,margin:32000n,failedValuable:1,notChecked:2,marketUnknown:1});
-  assert.deepEqual(rows[1],{market:'valuable',verdict:'failed',margin:null});
+  assert.deepEqual(summarizeScanDecisions(rows),{worthless:3,sell:1,margin:32000n,failedValuable:1,cannotSell:0,notChecked:2,marketUnknown:1});
+  assert.deepEqual(rows[1],{market:'valuable',verdict:'failed',margin:null,cannotSellMark:null});
   assert.equal(rows[3].verdict,'sell');
 });
 
 test('all unavailable stays unknown, and fees, missing deltas and fill-dependent returns cannot make the total',()=>{
   assert.deepEqual(summarizeScanDecisions([scanDecision(),scanDecision({terms,simulation:unavailable,market:down})]),
-    {worthless:0,sell:0,margin:null,failedValuable:0,notChecked:2,marketUnknown:1});
+    {worthless:0,sell:0,margin:null,failedValuable:0,cannotSell:0,notChecked:2,marketUnknown:1});
   const incomplete=scanDecision({terms:{...terms,quote:{...terms.quote,feesComplete:false}},simulation:pass,market:unpriced});
   const depends=scanDecision({terms:{...terms,quote:{...terms.quote,minOutLamports:'1000'}},simulation:pass,market:unpriced});
   assert.equal(incomplete.verdict,'unknown');assert.equal(incomplete.margin,null);
@@ -73,4 +73,48 @@ test('the plain verdict leads with the simulated answer, SOL margin and certaint
   assert.equal(exitAnswer(terms,unavailable).amount,'The difference is unknown.');
   assert.equal(exitAnswer(terms).verdict,'unknown');
   assert.equal(exitAnswer(terms,failed).verdict,'failed');
+});
+
+test('the simulated margin excludes the deposit when the swap already closes the account',()=>{
+  const withDeposit={...terms,accountDepositLamports:'2039280'};
+  const closes={...pass,sourceClosed:true,solChangeLamports:'2071280'};
+  assert.equal(exitAnswer(withDeposit,closes).amount,'0.000032 SOL ahead of burning.');
+  assert.equal(exitAnswer(terms,closes).verdict,'unknown');
+  const alternateDestination={...withDeposit,quote:{...terms.quote,outLamports:'3000000',minOutLamports:'2000000',networkFeeLamports:'5000'}};
+  const lostDeposit={...closes,solChangeLamports:'2995000'};
+  assert.equal(exitAnswer(alternateDestination,lostDeposit).verdict,'depends');
+  assert.equal(scanDecision({terms:alternateDestination,simulation:lostDeposit,market:unpriced}).verdict,'depends');
+});
+
+test('margin dollars use a fresh CoinGecko SOL price and preserve the SOL amount',()=>{
+  const at='2026-12-12T10:00:00.000Z',now=Date.parse(at);
+  const rate={solUsdMicros:'150000000',solUsdAt:at};
+  assert.equal(marginDollars(-41544n,rate,now),' (about $0.0062)');
+  assert.equal(marginDollars(1n,rate,now),' (under $0.000001)');
+  assert.equal(marginDollars(0n,rate,now),' (about $0.00)');
+  assert.equal(marginDollars(41544n,rate,now+600001),'');
+  assert.equal(marginDollars(41544n,rate,now-10001),'');
+  assert.equal(marginDollars(41544n,null,now),'');
+  assert.equal(exitAnswer(terms,pass,rate,now).amount,'0.000032 SOL ahead of burning (about $0.0048).');
+  assert.equal(exitAnswer(terms,failed,rate,now).amount,'The difference is unknown.');
+});
+
+test('the batch ranks scoped CoinGecko discrepancies before ordinary SOL routes',()=>{
+  const base={mint:'M',amount:'50',decimals:0,status:'sellable' as const,transfer:{kind:'ok'},pools:{kind:'live'},trades:{kind:'recent'},purchase:{kind:'unknown'},costMicros:null};
+  const row=(address:string,price:string|null,reserve:string|null,markUsd:string|null,bidUsd:string|null,route=true)=>({...base,address,quote:route?{kind:'unknown',outLamports:'10000'}:{kind:'no_route'},
+    marketComparison:{...scanComparison,sourceAccount:address,amountRaw:'50',market:{...scanComparison.market,priceUsd:price,indexedPoolReservesUsd:reserve},markUsd,bidUsd}});
+  const ordinary=row('ordinary','1','800','1','1');
+  const thin=row('thin','1','4.2e2','1','1');
+  const gap=row('gap','1','800','1','0.49');
+  const missing=row('missing',null,'800',null,'1');
+  const noRoute=row('no route','1',null,'2',null,false);
+  const tinyNoRoute=row('tiny','1',null,'0.09',null,false);
+  const unscoped={...missing,address:'unscoped'};
+  const outage={...missing,address:'outage',marketComparison:{...missing.marketComparison,sourceAccount:'outage',market:{...missing.marketComparison.market,available:false}}};
+  assert.deepEqual(rankBatchCandidates([ordinary,thin,gap,missing,tinyNoRoute,unscoped,outage,noRoute]).map(r=>r.address),
+    ['no route','missing','gap','thin','ordinary','unscoped','outage']);
+  assert.equal(scanDecision(undefined,noRoute,true).verdict,'no_route');
+  assert.equal(scanDecision(undefined,noRoute,true).cannotSellMark,'2');
+  assert.equal(scanDecision(undefined,noRoute).cannotSellMark,null);
+  assert.equal(scanDecision({terms,simulation:failed,market:down},gap).cannotSellMark,'1');
 });

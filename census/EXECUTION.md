@@ -18,7 +18,7 @@ Of the 225 balances whose amounts still matched, **222 (98.7%) produced a taker 
 
 Sub-cent does not mean worthless, but the amounts are small. Of the 30 sub-cent balances that simulated cleanly, **16 were quoted above the signature, priority and rent fees Jupiter reported**, by 819,424 lamports in total. The other 14 were not. Across all 222 clean simulations, those reported fees ranged from 5,048 to 1,929,892 lamports. A burn returns the same token-account deposit as a sale that closes the account, with no proceeds.
 
-Forty of those balances had a December 10 quote below $0.10. **26 of those were still quoted above the reported fees** in this check, by 0.0103 SOL in total; 14 fell short. These are quoted outputs less reported fees, not measured payouts.
+The December 11 recheck produced **40 clean simulations from 42 quoted under $0.10** on December 10. Of those 40, **26 were quoted above the reported fees**, by 0.0103 SOL in total. The other 14 fell short. The difference is quoted output less reported fees.
 
 ## Limits
 

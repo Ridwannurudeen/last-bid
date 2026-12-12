@@ -1,11 +1,13 @@
-import { exitOrder, exitPreview, exitReceipt } from "../../../lib/server/exit";
-import { exitDeps as deps } from "../../../lib/server/exit-deps";
-import { allowance } from "../../../lib/server/devnet";
-import { boundedBody, unavailable } from "../../../lib/server/market";
+import { pubkey } from "../../../../src/core.ts";
+import { ExitNoRouteError, exitOrder, exitPreview, exitReceipt } from "../../../lib/server/exit.ts";
+import { exitDeps as deps } from "../../../lib/server/exit-deps.ts";
+import { allowance } from "../../../lib/server/devnet.ts";
+import { boundedBody, unavailable } from "../../../lib/server/market.ts";
+import { previewAllowance } from "../../../lib/server/preview-budget.ts";
 import {
   archiveEvidence,
   hasDurableEvidence,
-} from "../../../lib/server/evidence-store";
+} from "../../../lib/server/evidence-store.ts";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 const headers = { "cache-control": "no-store" };
@@ -13,12 +15,13 @@ export async function POST(req: Request) {
   const j = await boundedBody(req);
   if (!j || typeof j.wallet !== "string" || typeof j.source !== "string")
     return unavailable("Enter a valid wallet and token account.", 400);
+  if (j.step === "preview" && (!pubkey(j.wallet) || !pubkey(j.source)))
+    return unavailable("Enter a valid wallet and token account.", 400);
   // Previews count separately, so reading a wallet cannot hold up its holder's own sale.
   if (
-    !allowance({
-      cluster: "mainnet-beta",
-      wallet: (j.step === "preview" ? "preview:" : "") + j.wallet,
-    })
+    j.step === "preview"
+      ? !previewAllowance(j.wallet, req.headers.get("x-real-ip"))
+      : !allowance({ cluster: "mainnet-beta", wallet: j.wallet })
   )
     return unavailable("Try again in a few seconds.", 429);
   try {
@@ -53,6 +56,8 @@ export async function POST(req: Request) {
       );
     return unavailable("Unknown exit step.", 400);
   } catch (e) {
+    if (j.step === "preview" && e instanceof ExitNoRouteError)
+      return Response.json({ error: e.message, code: "NO_SALE_ROUTE" }, { status: 409, headers });
     return unavailable(
       e instanceof Error
         ? e.message

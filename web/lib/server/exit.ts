@@ -11,6 +11,7 @@ import { hash, pubkey, raw, SOL, TOKEN, TOKEN22 } from "../../../src/core.ts";
 export const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 const ROUTE_CODES = ["NO_ROUTES_FOUND", "COULD_NOT_FIND_ANY_ROUTE"];
+export class ExitNoRouteError extends Error {}
 export type ExitDeps = {
   rpc: (method: string, params: unknown[]) => Promise<any>;
   fetchJson: (
@@ -81,6 +82,19 @@ async function marketMark(
     token.status === "fulfilled" && token.value.status === 200
       ? token.value.payload?.data
       : null;
+  const solData =
+    sol.status === "fulfilled" && sol.value.status === 200
+      ? sol.value.payload?.solana
+      : null;
+  const clock = Date.parse(deps.now()), timestamp = solData?.last_updated_at * 1000;
+  const rate = decimal(solData?.usd);
+  const solUsd = rate?.c && Number.isSafeInteger(solData.last_updated_at) &&
+    timestamp >= clock - 10 * 60 * 1000 && timestamp <= clock + 10000 &&
+    (pro || typeof solData.usd === "number") ? rate : null;
+  const conversion = {
+    solUsdMicros: solUsd === null ? null : String((solUsd.c * 1000000n) / 10n ** solUsd.s),
+    solUsdAt: solUsd === null ? null : new Date(timestamp).toISOString(),
+  };
   const a = tokenData?.attributes;
   if (
     tokenData?.id !== "solana_" + h.mint ||
@@ -91,6 +105,8 @@ async function marketMark(
       available: false,
       source,
       url,
+      priceUrl,
+      ...conversion,
       reason:
         token.status === "rejected" && token.reason instanceof Error
           ? token.reason.message
@@ -98,15 +114,6 @@ async function marketMark(
       at,
     };
   const price = decimal(a.price_usd), reserve = decimal(a.total_reserve_in_usd);
-  const solData =
-    sol.status === "fulfilled" && sol.value.status === 200
-      ? sol.value.payload?.solana
-      : null;
-  const clock = Date.parse(deps.now()), timestamp = solData?.last_updated_at * 1000;
-  const rate = decimal(solData?.usd);
-  const solUsd = rate?.c && Number.isSafeInteger(solData.last_updated_at) &&
-    timestamp >= clock - 10 * 60 * 1000 && timestamp <= clock + 10000 &&
-    (pro || typeof solData.usd === "number") ? rate : null;
   const trade = a.last_trade_timestamp;
   const tradeSeconds = typeof trade === "string" && /^\d{1,12}$/.test(trade) ? Number(trade) : trade;
   const mark = price && h.decimals !== null && h.decimals >= 0 && h.decimals <= 255
@@ -128,9 +135,7 @@ async function marketMark(
     lastTradeAt: Number.isSafeInteger(tradeSeconds) && tradeSeconds > 0 && tradeSeconds * 1000 <= Date.parse(at) + 120000
       ? new Date(tradeSeconds * 1000).toISOString() : null,
     markMicros: mark === null ? null : String((mark.c * 1000000n) / 10n ** mark.s),
-    solUsdMicros:
-      solUsd === null ? null : String((solUsd.c * 1000000n) / 10n ** solUsd.s),
-    solUsdAt: solUsd === null ? null : new Date(timestamp).toISOString(),
+    ...conversion,
     bidMicros: bid === null ? null : String((bid.c * 1000000n) / 10n ** bid.s),
     bidPercent: share === null ? null : share === 0n && bidScaled! > 0n ? "under 1%" : String(share) + "%",
     bidRelation: markScaled === null || bidScaled === null ? null :
@@ -202,7 +207,7 @@ async function quoteExit(
     deps.jupiterHeaders ?? {},
   );
   if ([200, 400].includes(status) && ROUTE_CODES.includes(p?.errorCode))
-    throw Error("No sale route was returned for this full balance.");
+    throw new ExitNoRouteError("No sale route was returned for this full balance.");
   if (
     status !== 200 ||
     p?.inputMint !== h.mint ||
@@ -388,6 +393,7 @@ async function simulateSale(
         : null,
     feeLamports: known(v.fee) ? String(v.fee) : null,
     sourceAfter,
+    ...(after === null ? { sourceClosed: true } : {}),
     unitsConsumed: Number.isSafeInteger(v.unitsConsumed)
       ? (v.unitsConsumed as number)
       : null,
@@ -432,7 +438,7 @@ function soldExactBalance(
   amount: string,
 ) {
   const keys = [
-    ...(tx.transaction?.message?.accountKeys ?? []),
+    ...(tx.transaction?.message?.accountKeys ?? []).map(keyOf),
     ...(tx.meta?.loadedAddresses?.writable ?? []),
     ...(tx.meta?.loadedAddresses?.readonly ?? []),
   ];
@@ -448,6 +454,31 @@ function soldExactBalance(
     before?.uiTokenAmount?.amount === amount &&
     (after === undefined || after?.uiTokenAmount?.amount === "0")
   );
+}
+
+// A missing account alone cannot establish closure. The same successful swap must contain
+// the token close and the source account's lamports must actually have reached zero.
+function swapClose(tx: any, source: string, wallet: string) {
+  const keys = (tx.transaction?.message?.accountKeys ?? []).map(keyOf);
+  const index = keys.indexOf(source);
+  const before = tx.meta?.preTokenBalances?.find((b: any) => b?.accountIndex === index);
+  const instructions = [
+    ...(tx.transaction?.message?.instructions ?? []),
+    ...(tx.meta?.innerInstructions ?? []).flatMap((i: any) => i.instructions ?? []),
+  ];
+  const closes = instructions.filter((i: any) =>
+    [TOKEN, TOKEN22].includes(i?.programId) &&
+    i.parsed?.type === "closeAccount" && i.parsed.info?.account === source,
+  );
+  const close = closes.length === 1 ? closes[0] : null;
+  return index >= 0 && before?.owner === wallet && close &&
+    (!before.programId || close.programId === before.programId) &&
+    close.parsed.info.owner === wallet && pubkey(close.parsed.info.destination) &&
+    known(tx.meta?.preBalances?.[index]) && tx.meta.preBalances[index] > 0 &&
+    tx.meta?.postBalances?.[index] === 0 &&
+    Array.isArray(tx.meta?.postTokenBalances) &&
+    !tx.meta.postTokenBalances.some((b: any) => b?.accountIndex === index) && close
+    ? close.parsed.info : null;
 }
 
 export async function exitReceipt(
@@ -476,7 +507,7 @@ export async function exitReceipt(
     {
       commitment: "confirmed",
       maxSupportedTransactionVersion: 0,
-      encoding: "json",
+      encoding: "jsonParsed",
     },
   ]);
   if (!tx)
@@ -485,17 +516,25 @@ export async function exitReceipt(
     );
   if (tx.meta?.err !== null)
     throw Error("The sale transaction failed on chain.");
-  if (tx.transaction?.message?.accountKeys?.[0] !== wallet)
+  if (keyOf(tx.transaction?.message?.accountKeys?.[0]) !== wallet ||
+    (typeof tx.transaction.message.accountKeys[0] !== "string" && tx.transaction.message.accountKeys[0].signer !== true))
     throw Error("The sale transaction was not signed by this wallet.");
   if (!soldExactBalance(tx, source, evidence.mint, evidence.amount))
     throw Error(
       "The sale transaction did not sell the exact balance in the evidence.",
     );
-  const h = await holding(deps, wallet, source);
-  if (h.amount !== "0")
-    throw Error(
-      "The token account still holds a balance. Close it only after the full sale lands.",
-    );
+  const closed = swapClose(tx, source, wallet);
+  let h = null;
+  if (!closed) {
+    const keys = (tx.transaction?.message?.accountKeys ?? []).map(keyOf);
+    if (tx.meta?.postBalances?.[keys.indexOf(source)] === 0)
+      throw Error("The swap's source account close could not be verified.");
+    h = await holding(deps, wallet, source);
+    if (h.amount !== "0")
+      throw Error("The token account still holds a balance. Close it only after the full sale lands.");
+    if (h.mint !== evidence.mint || h.tokenProgram !== evidence.tokenProgram)
+      throw Error("The token account no longer matches the sale evidence.");
+  }
   const latest = (
     await deps.rpc("getLatestBlockhash", [{ commitment: "confirmed" }])
   )?.value;
@@ -507,7 +546,7 @@ export async function exitReceipt(
   const evidenceHash = hash(evidence);
   const owner = new PublicKey(wallet),
     account = new PublicKey(source);
-  const close = new TransactionInstruction({
+  const close = h ? new TransactionInstruction({
     programId: new PublicKey(h.tokenProgram),
     data: Buffer.from([9]),
     keys: [
@@ -515,11 +554,11 @@ export async function exitReceipt(
       { pubkey: owner, isSigner: false, isWritable: true },
       { pubkey: owner, isSigner: true, isWritable: false },
     ],
-  });
+  }) : null;
   const memo = new TransactionInstruction({
     programId: new PublicKey(MEMO_PROGRAM),
     data: Buffer.from(
-      "last-bid:exit:v1:" + evidenceHash + ":" + swapSignature,
+      "last-bid:exit:" + (closed ? "v2:" : "v1:") + evidenceHash + ":" + swapSignature + (closed ? ":" + source : ""),
       "utf8",
     ),
     keys: [{ pubkey: owner, isSigner: true, isWritable: false }],
@@ -528,7 +567,9 @@ export async function exitReceipt(
     feePayer: owner,
     blockhash: latest.blockhash,
     lastValidBlockHeight: latest.lastValidBlockHeight,
-  }).add(close, memo);
+  });
+  if (close) receipt.add(close);
+  receipt.add(memo);
   return {
     base64: receipt
       .serialize({ requireAllSignatures: false, verifySignatures: false })
@@ -536,7 +577,8 @@ export async function exitReceipt(
     evidenceHash,
     blockhash: latest.blockhash as string,
     lastValidBlockHeight: latest.lastValidBlockHeight as number,
-    tokenProgram: h.tokenProgram,
+    tokenProgram: h?.tokenProgram ?? evidence.tokenProgram,
+    ...(closed ? { closeStatus: "closed-by-swap" as const, closeDestination: closed.destination as string } : {}),
   };
 }
 
@@ -549,7 +591,7 @@ export class ExitLookupError extends Error {
     this.code = code;
   }
 }
-const RECEIPT_MEMO = /^last-bid:exit:v1:([a-f0-9]{64}):([1-9A-HJ-NP-Za-km-z]{64,88})$/;
+const RECEIPT_MEMO = /^last-bid:exit:(v1|v2):([a-f0-9]{64}):([1-9A-HJ-NP-Za-km-z]{64,88})(?::([1-9A-HJ-NP-Za-km-z]{32,44}))?$/;
 const keyOf = (k: any) => (typeof k === "string" ? k : k?.pubkey);
 function solChange(tx: any) {
   const before = tx.meta?.preBalances?.[0],
@@ -602,7 +644,10 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
       "This is not a Last Bid exit receipt. Paste the signature of the closing receipt, not the sale.",
       "other",
     );
-  const [, evidenceHash, swapSignature] = m;
+  const [, version, evidenceHash, swapSignature, memoSource] = m;
+  const closedBySwap = version === "v2";
+  if ((closedBySwap && (!pubkey(memoSource) || instructions.length !== 1)) || (!closedBySwap && memoSource))
+    throw new ExitLookupError("The receipt close format is invalid.", "invalid");
   const signer = close.transaction.message.accountKeys?.[0];
   const wallet = keyOf(signer);
   const shut = instructions.find(
@@ -613,19 +658,20 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
   if (
     !pubkey(wallet) ||
     signer?.signer !== true ||
-    !shut ||
-    !pubkey(shut.account) ||
-    shut.owner !== wallet ||
-    shut.destination !== wallet
+    (!closedBySwap && (!shut || !pubkey(shut.account) || shut.owner !== wallet || shut.destination !== wallet))
   )
     throw new ExitLookupError("The receipt does not close the holder's own token account.", "invalid");
   const swap = await read(swapSignature);
   const keys: unknown[] = (swap.transaction?.message?.accountKeys ?? []).map(
     keyOf,
   );
-  if (keys[0] !== wallet)
+  if (keys[0] !== wallet || swap.transaction.message.accountKeys[0]?.signer !== true)
     throw new ExitLookupError("The sale was not signed by the receipt wallet.", "invalid");
-  const index = keys.indexOf(shut.account);
+  const source = closedBySwap ? memoSource : shut.account;
+  const closed = closedBySwap ? swapClose(swap, source, wallet) : null;
+  if (closedBySwap && !closed)
+    throw new ExitLookupError("The swap did not prove the source account close.", "invalid");
+  const index = keys.indexOf(source);
   const find = (list: unknown) =>
     Array.isArray(list)
       ? list.find((b: any) => b?.accountIndex === index)
@@ -649,7 +695,8 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     signature,
     swapSignature,
     wallet: wallet as string,
-    source: shut.account as string,
+    source: source as string,
+    ...(closed ? { closeStatus: "closed-by-swap" as const, closeDestination: closed.destination as string } : {}),
     mint: before.mint as string,
     amount: before.uiTokenAmount.amount as string,
     evidenceHash,

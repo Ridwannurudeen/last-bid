@@ -166,10 +166,10 @@ export function reportCsv(report:Report){
   return parts.join('\r\n')+'\r\n';
 }
 
-// A sale through Jupiter, read back from its closing receipt. It carries the holder's observed
+// A swap read back from its receipt. It carries the holder's observed
 // SOL changes in lamports only: no fiat values and no CoinGecko data.
 type ExitSide={feeLamports:string;solChangeLamports:string;at:string|null};
-export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;swap:ExitSide;close:ExitSide;netSolChangeLamports:string};
+export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;swap:ExitSide;close:ExitSide;netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
 export type EvidenceState='matched'|'not-found'|'not-archived';
 const signedInt=(v:unknown)=>typeof v==='string'&&/^-?\d{1,20}$/.test(v);
 export function exitReportRecord(r:ExitReceipt,evidence:unknown,evidenceState:EvidenceState){
@@ -179,13 +179,15 @@ export function exitReportRecord(r:ExitReceipt,evidence:unknown,evidenceState:Ev
     BigInt(r.swap.solChangeLamports)+BigInt(r.close.solChangeLamports)!==BigInt(r.netSolChangeLamports))throw Error('Invalid exit receipt');
   return {
     schema:'last-bid-exit-record/1',kind:r.kind,cluster:r.cluster,
-    label:'Sale through Jupiter, closed with a Last Bid receipt. Not a Last Bid program sale.',
+    label:evidenceState==='matched'?'Jupiter sale (order evidence matched)':'Swap (venue not verified)',
     wallet:r.wallet,mint:r.mint,source:r.source,amount:r.amount,
     sale:{signature:r.swapSignature,at:r.swap.at,solChangeLamports:r.swap.solChangeLamports,feeLamports:r.swap.feeLamports},
     receipt:{signature:r.signature,at:r.close.at,solChangeLamports:r.close.solChangeLamports,feeLamports:r.close.feeLamports},
+    ...(r.closeStatus==='closed-by-swap'?{closeStatus:r.closeStatus,closeDestination:r.closeDestination}:{}),
     netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,evidence:evidenceState==='matched'?evidence:null,
     explorer:['https://explorer.solana.com/tx/'+r.swapSignature,'https://explorer.solana.com/tx/'+r.signature],
     notes:['Observed wallet SOL changes per transaction. Each already includes its fee.','Lamports only. No fiat values. Not tax advice.',
+      ...(r.closeStatus==='closed-by-swap'?['Token account closed by the swap.']:[]),
       ...(evidenceState==='matched'?[]:['Compare the evidence hash with the JSON saved before the sale.'])],
   };
 }
@@ -206,7 +208,7 @@ export function exitReportPdf(report:ExitReport):Buffer{
   for(const [i,r] of report.records.entries()){
     // A form feed starts a new page when the whole record would not fit.
     put('\f',0);
-    put('EXIT '+(i+1)+'   /   SALE THROUGH JUPITER',14,true);put(r.label,9);
+    put('EXIT '+(i+1),14,true);put(r.label,9);
     put('Wallet: '+r.wallet);put('Mint: '+r.mint);put('Token account: '+r.source);put('Raw units sold: '+r.amount);
     put('Sale signature: '+r.sale.signature,8);put('Sale time (UTC): '+(r.sale.at??'unknown'));
     put('Sale SOL change, fee included (lamports): '+r.sale.solChangeLamports);put('Sale fee (lamports): '+r.sale.feeLamports);
@@ -221,7 +223,7 @@ export function exitReportPdf(report:ExitReport):Buffer{
   const page=()=>{
     if(body)pages.push(body);
     body='0.97 0.968 0.94 rg 0 0 612 792 re f\n0.08 0.21 0.17 rg 0 677 612 115 re f\n'+
-      'BT /FB 12 Tf 0.79 0.90 0.84 rg 42 750 Td (LAST BID   /   MAINNET / JUPITER EXIT RECORD) Tj ET\n'+
+      'BT /FB 12 Tf 0.79 0.90 0.84 rg 42 750 Td (LAST BID   /   MAINNET / EXIT RECORD) Tj ET\n'+
       'BT /FB 30 Tf 1 1 1 rg 42 710 Td (Token exit record) Tj ET\n'+
       'BT /FB 9 Tf 0.10 0.20 0.17 rg 42 33 Td (PAGE '+(pages.length+1)+') Tj ET\n';
     y=640;

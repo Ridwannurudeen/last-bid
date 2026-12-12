@@ -141,3 +141,24 @@ test('the exact evidence API exposes both display fields beside the unchanged ha
   assert.equal(Object.hasOwn(row,'marketComparison'),false);
   assert.equal(withoutDisplay.calls.some(u=>u.endsWith('/tokens/'+mint)),false);
 });
+
+test('a wallet page includes account-specific market marks for ranking without exact-account basis or market evidence',async t=>{
+  const f=fixture({bid:null});
+  const env=process.env;
+  process.env=f.env;
+  t.after(()=>{process.env=env;});
+  t.mock.method(globalThis,'fetch',f.request);
+  const {mainnet}=await import('../web/lib/server/market.ts');
+  const {rows:[row]}=await mainnet(wallet);
+  const pair=row.marketComparison;
+  assert.deepEqual([pair.sourceAccount,pair.mint,pair.amountRaw],[source,mint,amount]);
+  assert.equal(pair.market.available,true);
+  assert.equal(pair.market.indexedPoolReservesUsd,'4.2e2');
+  assert.equal(pair.markUsd,'0.09');
+  assert.deepEqual([pair.bid.kind,pair.bidUsd,pair.agreement],['no_route',null,'unavailable']);
+  assert.equal(Object.hasOwn(row,'costBasis'),false);
+  assert.equal(Object.hasOwn(row.evidence,'marketComparison'),false);
+  assert.equal(Object.hasOwn(row.evidence.quote,'solUsdRate'),false);
+  assert.equal(row.evidenceHash,hash(row.evidence));
+  assert.equal(f.calls.filter(u=>u.endsWith('/tokens/'+mint)).length,1);
+});

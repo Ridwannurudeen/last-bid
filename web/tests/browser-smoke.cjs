@@ -61,6 +61,7 @@ const assert=require('node:assert/strict');
       assert.equal(params.get('signature'),signature);assert.equal(params.get('cluster'),'mainnet-beta');
       await route.fulfill({json:{signature,cluster:'mainnet-beta',receipts:finalizedRows}});
     });
+    await desktop.getByRole('heading',{name:'Find a completed sale'}).waitFor({timeout:5000});
     await desktop.getByLabel('Transaction signature').fill(signature);
     await desktop.getByRole('button',{name:'Find sale'}).click();
     const download=desktop.getByRole('link',{name:'Disposal PDF'});
@@ -122,13 +123,14 @@ const assert=require('node:assert/strict');
     const message=new TransactionMessage({payerKey:payer,recentBlockhash:holdings[0],instructions:[instruction]}).compileToV0Message();
     const transaction=Buffer.from(new VersionedTransaction(message).serialize()).toString('base64');
     const quote={kind:'dust',outLamports:'40000',at:'2026-12-12T10:21:00.000Z',minOutLamports:'30000',networkFeeLamports:'6000',feesComplete:true,charges:[]};
-    const sellRow={...readOnlyRow(holdings[0],0),status:'sellable',quote};
+    const sellRow={...readOnlyRow(holdings[0],0),status:'market_signal',quote:{kind:'unknown',outLamports:quote.outLamports}};
     const evidence={wallet,source:sellRow.address,mint:sellRow.mint,amount:sellRow.amount,quote,accountDepositLamports:'2039280',closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}};
     await configured.unroute('**/api/scan?*');
     await configured.route('**/api/scan?*',route=>route.fulfill({json:{wallet,mode:'mainnet-readonly',rows:[sellRow],notes:[]}}));
+    let orderEvidence=evidence,orderSimulation={status:'passed',solChangeLamports:'-1200'};
     await configured.route('**/api/exit',route=>{
       assert.deepEqual(route.request().postDataJSON(),{step:'order',wallet,source:sellRow.address});
-      return route.fulfill({json:{transaction,evidence,evidenceHash:hash(evidence),market:null,simulation:{status:'passed',solChangeLamports:'-1200'}}});
+      return route.fulfill({json:{transaction,evidence:orderEvidence,evidenceHash:hash(orderEvidence),market:null,simulation:orderSimulation}});
     });
     await configured.getByRole('button',{name:'Check holdings'}).click();
     await configured.getByRole('button',{name:/Test row 1/}).click();
@@ -141,6 +143,60 @@ const assert=require('node:assert/strict');
     await signing.getByText('Show comparison details').click();
     await signing.getByText('Quoted proceeds',{exact:true}).waitFor();
     assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
+    const sellAnyway=signing.getByRole('button',{name:'Sell anyway',exact:true});
+    assert.equal(await sellAnyway.count(),1,'a burn verdict requires an explicit override');
+    assert.equal(await sellAnyway.getAttribute('class'),'secondary');
+    assert.equal(await signing.getByRole('button',{name:/Sell in wallet/}).count(),0);
+    for(const [feesComplete,simulation,minimum,reason] of [
+      [false,{status:'passed',solChangeLamports:'34000'},'30000',/Fees are incomplete/],
+      [true,{status:'passed',solChangeLamports:null},'30000',/did not report.*SOL change/],
+      [true,{status:'passed',solChangeLamports:'34000'},'5000',/depends on the fill/],
+      [true,{status:'failed',solChangeLamports:null},'30000',/This sale failed simulation/],
+    ]){
+      await signing.getByRole('button',{name:'Cancel'}).click();
+      orderEvidence={...evidence,quote:{...quote,feesComplete,minOutLamports:minimum}};
+      orderSimulation=simulation;
+      await configured.getByRole('button',{name:'Check the last bid',exact:true}).click();
+      await signing.getByText(reason).waitFor();
+      assert.equal(await signing.getByRole('button',{name:/Sell in wallet/}).count(),0);
+      if(simulation.status==='failed'){
+        assert.equal(await sellAnyway.count(),0);
+        assert.equal(await signing.getByRole('button',{name:'Sale unavailable'}).isDisabled(),true);
+      }else{
+        assert.equal(await sellAnyway.getAttribute('class'),'secondary');
+        assert.equal(await sellAnyway.isEnabled(),true);
+      }
+    }
+    assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
+    // A previous receipt still inside its validity window must not be signed or submitted again.
+    const swapSignature='3'.repeat(64),receiptSignature='4'.repeat(64);
+    let receiptStatus=null;
+    await configured.route('**/api/rpc',route=>{
+      const {id,method,params}=route.request().postDataJSON();
+      const landed={slot:100,confirmations:1,err:null,confirmationStatus:'confirmed'};
+      assert.ok(method==='getSignatureStatuses'||method==='isBlockhashValid',method);
+      if(method==='isBlockhashValid')assert.equal(params[0],holdings[0]);
+      const value=method==='isBlockhashValid'?true:params[0].map(sig=>sig===swapSignature?landed:sig===receiptSignature?receiptStatus:null);
+      return route.fulfill({json:{jsonrpc:'2.0',id,result:{context:{slot:101},value}}});
+    });
+    await configured.evaluate(record=>localStorage.setItem('last-bid:unfinished-exit',JSON.stringify(record)),{
+      wallet,row:sellRow,order:{evidence,evidenceHash:hash(evidence),transaction,market:null},swapSignature,
+      receiptSignature,receiptBlockhash:holdings[0],closeStatus:'closed-by-swap',
+    });
+    await configured.reload({waitUntil:'networkidle'});
+    await configured.getByRole('button',{name:'Wallet sales'}).click();
+    await configured.getByRole('button',{name:'Phantom',exact:true}).click();
+    await configured.getByRole('button',{name:/Test row 1/}).click();
+    const checkReceipt=signing.getByRole('button',{name:'Check receipt status'});
+    await checkReceipt.waitFor({timeout:5000});
+    assert.equal(await signing.getByText('Token account closed by the swap.',{exact:false}).count(),0);
+    await checkReceipt.click();
+    await configured.getByRole('alert').getByText(/The saved receipt is still valid/).waitFor();
+    receiptStatus={slot:101,confirmations:1,err:null,confirmationStatus:'confirmed'};
+    await checkReceipt.click();
+    await signing.getByText(/Token account closed by the swap/).waitFor();
+    assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
+    assert.equal(await configured.evaluate(()=>localStorage.length),0);
     await configured.close();
     const standard=await browser.newPage({viewport:{width:1440,height:950}});
     await standard.addInitScript(wallet=>{
@@ -193,7 +249,7 @@ const assert=require('node:assert/strict');
     // Keyboard: the main actions are reachable with Tab alone and work with Enter.
     const reached=new Set();
     for(let i=0;i<40;i++){await entry.keyboard.press('Tab');reached.add(await entry.evaluate(()=>(document.activeElement?.textContent||'').trim()));}
-    for(const name of ['Scan an address','See three real examples','Example','Live scan','Mainnet sell','Developer'])assert.ok([...reached].some(t=>t.startsWith(name)),'Tab reaches '+name);
+    for(const name of ['Scan an address','See three real examples','Example','Live scan','Sell for SOL','Developer'])assert.ok([...reached].some(t=>t.startsWith(name)),'Tab reaches '+name);
     await cold.close();
     // 375px, Live scan, wallet-free preview: no horizontal scroll, the pair stacks, provider failure and refusal are labeled.
     const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true,deviceScaleFactor:1});
@@ -259,7 +315,7 @@ const assert=require('node:assert/strict');
         bid:{kind:'quoted',source:'jupiter',outLamports:'90000',url:null,at:'2026-12-12T10:21:00.000Z',status:200},solUsd:null,observationGapMs:2000,markUsd:null,bidUsd:null,agreement:'unavailable',relation:null},
         costBasis:{walletEstimate:null,confirmedPurchase:null,remainingLots:null}}});
     });
-    await phone.getByRole('button',{name:'Compare the market mark and cost basis'}).click();
+    await phone.getByRole('button',{name:'Compare the market price and what you paid'}).click();
     await phone.getByText('Comparison unavailable: a mark or a SOL rate is missing.',{exact:true}).waitFor();
     for(const kind of ['Wallet estimate','Confirmed buy','Remaining lots'])await phone.locator('.market-evidence dt',{hasText:kind}).waitFor();
     await phone.getByText(/Holder’s Jupiter bid/).waitFor();
@@ -269,35 +325,49 @@ const assert=require('node:assert/strict');
     assert.equal(await fits(),true,'375px with the preview open');
     if(output)await phone.screenshot({path:join(output,'mobile-375-preview.png'),fullPage:true});
     await phone.unroute('**/api/scan?*');await phone.unroute('**/api/exit');
-    const batchRows=[account,holdings[0],wallet].map((source,i)=>({...readOnlyRow(source,i%2),label:'Batch fixture '+(i+1),quote:{kind:'unknown',outLamports:'47682'}}));
+    const batchRows=[account,holdings[0],wallet,'7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKjVbZyHmB1F'].map((source,i)=>{
+      const row={...readOnlyRow(source,i%2),label:'Batch fixture '+(i+1),quote:i===2?{kind:'no_route'}:{kind:'unknown',outLamports:'47682'}};
+      return {...row,marketComparison:{sourceAccount:source,mint:row.mint,amountRaw:row.amount,
+        market:{available:true,priceUsd:i===0?null:'1',indexedPoolReservesUsd:'700'},
+        markUsd:i===0?null:'2',bidUsd:i===1?'0.50':i===2?null:'2'}};
+    });
     await phone.route('**/api/scan?*',route=>route.fulfill({json:{wallet:holder,mode:'mainnet-readonly',notes:[],rows:batchRows}}));
-    const batchStarts=[];
+    const batchOrder=[2,0,1,3,0,2],batchStarts=[];
+    let releaseSecond,releaseStop;
+    const secondReply=new Promise(resolve=>{releaseSecond=resolve;});
+    const stoppedReply=new Promise(resolve=>{releaseStop=resolve;});
     await phone.route('**/api/exit',async route=>{
-      const request=route.request().postDataJSON();
-      const i=batchStarts.length%3,row=batchRows[i],refresh=batchStarts.length===3;
+      const request=route.request().postDataJSON(),n=batchStarts.length,i=batchOrder[n],row=batchRows[i];
+      batchStarts.push({source:request.source,at:Date.now()});
       assert.deepEqual(request,{step:'preview',wallet:holder,source:row.address});
-      batchStarts.push(Date.now());
-      if(refresh)return route.fulfill({status:409,json:{error:'No sale route was returned for this full balance.'}});
-      if(i===2)return route.fulfill({status:429,json:{error:'Try again in a few seconds.'}});
+      if(n===1)await secondReply;
+      if(n===5)await stoppedReply;
+      if(i===2||n===4)return route.fulfill({status:409,json:{code:'NO_SALE_ROUTE',error:'No sale route was returned for this full balance.'}});
+      if(i===3)return route.fulfill({status:429,json:{error:'Try again in a few seconds.'}});
       return route.fulfill({json:{terms:{...complete.terms,source:row.address,mint:row.mint,amount:row.amount},
-        market:i?{...complete.market,source:'geckoterminal',priceUsd:'1',reserveUsd:'700'}:complete.market,
+        market:i?{...complete.market,source:'geckoterminal',priceUsd:'1',reserveUsd:'700',markMicros:'2000000'}:{...complete.market,solUsdMicros:'150000000',solUsdAt:new Date().toISOString()},
         simulation:i?complete.simulation:{...complete.simulation,status:'passed',solChangeLamports:'42484'}}});
     });
     await phone.getByRole('button',{name:'Scan holdings'}).click();
     const batch=phone.getByRole('region',{name:'Which balances would I lose by treating as worthless?'});
-    const batchButton=batch.getByRole('button',{name:'Check routed balances'});
+    const batchButton=batch.getByRole('button',{name:'Check these balances'});
+    await batchButton.waitFor({timeout:5000});
     await batchButton.click();
-    await batch.getByText('3 of 3 checks attempted').waitFor();
-    await batch.getByText(/1 of 1 .*estimated to leave you 0\.000042484 SOL ahead/).waitFor();
-    await batch.getByText(/1 apparently valuable balance failed simulation/).waitFor();
+    await batch.getByText('Batch fixture 3',{exact:true}).waitFor();
+    assert.equal(await batch.getByRole('listitem').count(),1,'first result is visible while the next response is held');
+    releaseSecond();
+    await batch.getByText('4 of 4 checks attempted').waitFor();
+    await batch.getByText(/1 of 1 .*estimated to leave you 0\.000042484 SOL.*about \$0\.0064/).waitFor();
+    await batch.getByText(/2 apparently valuable balances cannot sell now/).waitFor();
     await batch.getByText(/1 balance could not be checked/).waitFor();
-    assert.ok(batchStarts[1]-batchStarts[0]>=4000&&batchStarts[2]-batchStarts[1]>=4000);
-    assert.equal(await batch.getByRole('listitem').count(),3);
+    assert.deepEqual(batchStarts.map(x=>x.source),batchOrder.slice(0,4).map(i=>batchRows[i].address));
+    assert.ok(batchStarts[1].at-batchStarts[0].at<4000,'the next ranked check does not wait for the old four-second cooldown');
+    assert.equal(await batch.getByRole('listitem').count(),4);
     assert.equal(await fits(),true,'375px with batch summary');
     if(output)await phone.screenshot({path:join(output,'mobile-375-batch.png'),fullPage:true});
     await phone.getByRole('button',{name:/Batch fixture 1/}).click();
-    await panel.getByText('0.000042484 SOL ahead of burning.',{exact:true}).waitFor();
-    assert.equal(batchStarts.length,3,'opening a batch holding reuses the check');
+    await panel.getByText('0.000042484 SOL ahead of burning (about $0.0064).',{exact:true}).waitFor();
+    assert.equal(batchStarts.length,4,'opening a batch holding reuses the check');
     assert.equal(await phone.getByText('Transfer check passed',{exact:false}).isVisible(),false);
     await phone.getByText('Technical scan evidence',{exact:true}).click();
     await phone.getByText(/Transfer check passed/).waitFor();
@@ -306,10 +376,11 @@ const assert=require('node:assert/strict');
     await batch.getByText('The market rule flagged no checked balances as worthless.',{exact:true}).waitFor();
     await batchButton.click();
     await batch.getByRole('button',{name:'Stop checks'}).click();
+    releaseStop();
     await batch.getByText(/Checks stopped/).waitFor();
-    assert.equal(batchStarts.length,4,'stopping while paced does not start another request');
+    assert.equal(batchStarts.length,6,'stopping lets the current request finish without starting another');
     assert.deepEqual(phoneErrors,[]);
     await phone.close();
-    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Fee question first, three answer lines, details collapsed, opposite answers side by side, no API calls',keyboard:'Main actions and Developer reached by Tab; details and preview opened with Enter',phone375:'No horizontal scroll on landing, open preview or batch summary; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, nothing signable',marketEvidence:'Holder bid replaces the scan bid, three cost-basis kinds shown, nothing saved',batch:'Serial preview requests, outcome summary and rows, stop during cooldown',signingReview:'Unsigned fixture shows simulated verdict before details and requests zero signatures',mobile:'Passed at 390px',api:'Mocked read-only scan, paginated mainnet selection, rejected program batch, Devnet vault, receipt and Wallet Standard discovery',consoleErrors:errors}));
+    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Fee question first, three answer lines, details collapsed, opposite answers side by side, no API calls',keyboard:'Main actions and Developer reached by Tab; details and preview opened with Enter',phone375:'No horizontal scroll on landing, open preview or batch summary; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, nothing signable',marketEvidence:'Holder bid replaces the scan bid, three cost-basis kinds shown, nothing saved',batch:'CoinGecko ranking, progressive preview rows, unavailable buyers and stop while in flight',signingReview:'Unsigned fixtures show warnings before a neutral override, block failed simulation and request zero signatures',mobile:'Passed at 390px',api:'Mocked read-only scan, paginated mainnet selection, rejected program batch, Devnet vault, receipt and Wallet Standard discovery',consoleErrors:errors}));
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
