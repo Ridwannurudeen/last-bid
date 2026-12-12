@@ -2,23 +2,27 @@
 import {useEffect,useRef,useState} from 'react';
 import {Icon,MarketGraphic} from '../ui/icons';
 import {ReportPreview} from '../ui/report-preview';
-import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,resaleAvailableTime,exitComparison,fineMoney,recorded,recordedMargin,breakEven,breakEvenText,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView} from '../ui/model';
-import type {Check,Cluster,Config,Draft,ExitTerms,Offer,Receipt,Recorded,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from '../ui/model';
+import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,resaleAvailableTime,exitAnswer,exitComparison,fineMoney,recorded,recordedMargin,breakEven,breakEvenText,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView,marketNumbers,marketRule,scanDecision,summarizeScanDecisions} from '../ui/model';
+import type {Check,Cluster,Config,Draft,ExitMarket as Market,ExitTerms,Offer,Receipt,Recorded,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from '../ui/model';
 import type {Wallet} from '../ui/wallet';
 import type {WalletBrand} from '../ui/wallet-standard';
 type Mode='example'|'address'|'mainnet'|'devnet';
 type BrowserWallets=Window & {phantom?:{solana?:Wallet};solflare?:Wallet;backpack?:{solana?:Wallet}|Wallet};
 type Review={kind:'sale';rows:Row[];draft:Draft;offered:Offer[];included:Row[];remaining:Row[]}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
 type PendingSale={kind:'sale';signature:string;wallet:string;cluster:Cluster;lastValidBlockHeight:number;items:{row:Row;summary:Offer['summary'];evidenceHash:string}[];remaining:Row[]};
-type Market={available:boolean;source:string;url:string;reason?:string;priceUsd?:string|null;reserveUsd?:string|null;volume24hUsd?:string|null;markMicros?:string|null;bidMicros?:string|null;at:string};
 type ExitEvidence=Record<string,unknown>&ExitTerms&{quote:{at:string;charges:{kind:string;lamports:string|null;payer:string|null}[]};accountDepositLamports:string};
 type ExitRecord={kind:'jupiter-exit';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;evidence:Record<string,unknown>|null;evidenceState:'matched'|'not-found'|'not-archived';
   swap:{feeLamports:string;solChangeLamports:string;at:string|null};close:{feeLamports:string;solChangeLamports:string;at:string|null};netSolChangeLamports:string};
 type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;simulation?:Simulation;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
 type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string};
 type Simulation={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;feeLamports?:string|null;unitsConsumed?:number|null;reason?:string;logs?:string[];at:string};
-type MarketRead={source:string;view?:NonNullable<ReturnType<typeof evidenceView>>;error?:string};
-type Preview={row:Row;wallet:string;data?:{terms:ExitEvidence;market:Market;simulation:Simulation};error?:string;refused?:boolean};
+type MarketRead={source:string;data?:Parameters<typeof evidenceView>[0];error?:string};
+type PreviewData={terms:ExitEvidence;market:Market;simulation:Simulation};
+type Preview={row:Row;wallet:string;data?:PreviewData;error?:string;refused?:boolean};
+type ScanBatch={sources:string[];total:number;stopped:boolean};
+const MAX_SCAN_CHECKS=8;
+// Wait after the response so server admission latency cannot shorten the cooldown.
+const PREVIEW_SPACING_MS=4100;
 type Pending=PendingSale|{kind:'resale';signature:string;cluster:Cluster;lastValidBlockHeight:number};
 
 // An exit in flight is saved in this browser before each send, so a reload can finish the receipt.
@@ -52,16 +56,37 @@ const sig=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 const signedSols=(x:bigint|string)=>BigInt(x)>0n?'+'+sols(x):sols(x);
 const utc=(at:string|null|undefined)=>at?at.slice(0,16).replace('T',' ')+' UTC':'time unknown';
 const dollars=(x:string|null|undefined)=>{const n=Number(x);return x==null||!Number.isFinite(n)?'unknown':n===0?'$0':n<0.01?'<$0.01':'$'+n.toLocaleString('en-US',{maximumFractionDigits:2});};
-function MarketView({market,verdict}:{market:Market;verdict:string}){
+function MarketView({market,verdict,outLamports}:{market:Market;verdict:string;outLamports:string}){
   const name=market.source==='coingecko'?'CoinGecko':'GeckoTerminal';
   if(!market.available)return <p>{name} market data was unavailable for this token ({market.reason}). The bid above does not depend on it.</p>;
   const reserve=market.reserveUsd==null||!Number.isFinite(Number(market.reserveUsd))?null:Number(market.reserveUsd);
-  const screen=!market.priceUsd||(reserve!==null&&reserve<500)?'dead':reserve===null?'unknown':'live';
-  const mark=market.markMicros?BigInt(market.markMicros):null,bid=market.bidMicros?BigInt(market.bidMicros):null;
-  const pct=mark&&bid!==null?(bid*100n/mark===0n&&bid>0n?'under 1%':(bid*100n/mark).toString()+'%'):null;
-  return <p><strong>Market view.</strong> {name} {mark===null?'has no price for this token':mark===0n?'marks this balance below $0.000001':'marks this balance at '+fineMoney(market.markMicros)}, with {reserve===null?'unreported':dollars(market.reserveUsd)} reserves summed across its indexed pools and {dollars(market.volume24hUsd)} traded in 24 hours ({utc(market.at)}). Jupiter&apos;s quoted bid is {fineMoney(market.bidMicros)}{pct?', '+pct+' of that mark':''}.{' '}
-    {screen==='dead'?(verdict==='sell'?'A cleaner that burns tokens with no price or under $500 of reserves would burn this one. The bid says selling still pays.':verdict==='burn'?'Market data and the bid agree that this balance is close to worthless.':'A cleaner using market data alone would burn this one.'):screen==='unknown'?'Reserves were not reported, so a market-data rule cannot be applied here.':'The market looks live, but what you receive is the bid, not the market price.'}{' '}
+  const screen=marketRule(market);
+  const {mark,bidText,percent:pct}=marketNumbers(market,outLamports);
+  return <p><strong>Market view.</strong> {name} {!market.priceUsd?'has no reported price for this token':mark===null?'has a token price, and the total value for this balance is unavailable':mark===0n?'marks this balance below $0.000001':'marks this balance at '+fineMoney(market.markMicros)}, with {reserve===null?'unreported':dollars(market.reserveUsd)} reserves summed across its indexed pools and {dollars(market.volume24hUsd)} traded in 24 hours ({utc(market.at)}). Jupiter&apos;s quoted bid is {sols(outLamports)} ({bidText}){pct?', '+pct+' of that mark':''}.{' '}
+    {screen==='worthless'?(verdict==='sell'?'The illustrative market rule flags this balance as worthless. Selling was estimated to return more.':'The illustrative market rule flags this balance as worthless (no price or under $500 in reserves).'):screen==='unknown'?'Reserves were not reported, so the market rule cannot be applied here.':'The balance has a market price and at least $500 in indexed reserves.'}{' '}
     Token data by <a href={market.source==='coingecko'?'https://www.coingecko.com/en/api':'https://www.geckoterminal.com/'} target="_blank" rel="noreferrer">{market.source==='coingecko'?'CoinGecko API':'GeckoTerminal'}</a>. SOL price by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>. Shown only, not stored in the evidence.</p>;
+}
+function ScanBatchPanel({routes,batch,checks,running,disabled,start,stop}:{routes:number;batch:ScanBatch|null;checks:Record<string,Preview>;running:boolean;disabled:boolean;start:()=>void;stop:()=>void}){
+  const decided=batch?.sources.map(source=>({result:checks[source],decision:scanDecision(checks[source].data)}))??[];
+  const summary=summarizeScanDecisions(decided.map(x=>x.decision));
+  const answer=summary.margin!==null?summary.sell+' of '+summary.worthless+' flagged as worthless '+(summary.sell===1?'was':'were')+' estimated to leave you '+sols(summary.margin)+' ahead in total by selling.':
+    summary.worthless>0?'None of the '+summary.worthless+' flagged balances showed a clear selling advantage.':decided.some(x=>x.decision.market==='valuable')?
+      'The market rule flagged no checked balances as worthless.':'The market rule could not classify any of these balances.';
+  const verdict={sell:'Selling ahead',burn:'Burning ahead',tie:'Estimated tie',depends:'Depends on the fill',failed:'Sale failed simulation',unknown:'Fees incomplete',unchecked:'Not checked'};
+  const count=(n:number,singular:string,plural:string)=>n+' '+(n===1?singular:plural);
+  return <section className="control-panel" aria-labelledby="batch-title"><h3 id="batch-title">Which balances would I lose by treating as worthless?</h3>
+    {decided.length>0&&<div className="batch-summary"><p><strong>{answer}</strong></p>
+      <p>{count(summary.failedValuable,'apparently valuable balance failed simulation','apparently valuable balances failed simulation')}. {count(summary.notChecked,'balance could not be checked','balances could not be checked')}.{summary.marketUnknown>0?' '+count(summary.marketUnknown,'market reading was inconclusive','market readings were inconclusive')+'.':''}</p></div>}
+    <p>The illustrative rule flags a balance when the token has no reported price or under $500 in indexed reserves. Market data comes from <a href="https://www.coingecko.com/en/api">CoinGecko API</a> or <a href="https://www.geckoterminal.com/">GeckoTerminal</a> when no key is configured.</p>
+    <p>{count(routes,'loaded balance has','loaded balances have')} a Jupiter SOL route.{routes>MAX_SCAN_CHECKS?' The first '+MAX_SCAN_CHECKS+' are included.':''} Each check runs unsigned.</p>
+    <div className="connect-controls"><button type="button" className="primary" disabled={disabled||running} onClick={start}>Check routed balances</button>{running&&<button type="button" className="secondary" disabled={batch?.stopped} onClick={stop}>Stop checks</button>}</div>
+    {batch&&<p role="status">{batch.stopped?(running?'Stopping checks. ':'Checks stopped. '):running?'Checking one at a time. ':''}{batch.sources.length} of {batch.total} checks attempted</p>}
+    {decided.length>0&&<ul className="gaps">{decided.map(({result,decision})=>{const market=result.data?.market,s=result.data?.simulation;
+      const source=market?.source==='coingecko'?'CoinGecko':'GeckoTerminal';
+      return <li key={result.row.address}><strong>{result.row.label||result.row.symbol||cut(result.row.mint)}</strong> · {market?source+(market.available?' · '+(market.priceUsd?dollars(market.priceUsd)+' token price':'No reported token price')+' · '+dollars(market.reserveUsd)+' in reserves':' · Market data unavailable'):'Market data unavailable'}<br/>
+        {verdict[decision.verdict]} · {decision.margin===null?'Margin unavailable':signedSols(decision.margin)+' vs burning'} · {s?.status==='passed'?'Unsigned simulation passed':s?.status==='failed'?'Unsigned simulation failed':'Simulation unavailable'}{result.error?' · '+result.error:''}</li>;
+    })}</ul>}
+  </section>;
 }
 // Sell-and-close against burn-and-close and keeping, shared by the signable sale and the wallet-free preview.
 function Comparison({e,holder,sim}:{e:ExitEvidence;holder:string;sim?:Simulation}){
@@ -75,16 +100,20 @@ function Comparison({e,holder,sim}:{e:ExitEvidence;holder:string;sim?:Simulation
       {c.atMinimum!==null&&<div><dt>Selling vs burning at the minimum output</dt><dd>{signedSols(c.atMinimum)}</dd></div>}<div className="net"><dt>Selling vs burning at the quote</dt><dd>{c.verdict==='unknown'?'Cannot say':signedSols(c.advantage)}</dd></div>
       {simulated!==null&&<div className="net"><dt>Selling vs burning, by simulation</dt><dd>{signedSols(simulated)}</dd></div>}
       <div className="keep"><dt>Keep</dt><dd>No cash moves now; the token and its account deposit stay</dd></div></dl>
-    <p>{shown==='failed'?'By the quote alone selling would be '+signedSols(c.advantage)+' against burning, but this sale failed simulation, so it would not go through as quoted.':shown!==c.verdict&&simulated!==null?'The simulated sale answers differently from the quote: selling would be '+signedSols(simulated)+' against burning. The simulation counts every charge the sale would pay; the quote counts only the reported ones.':c.verdict==='sell'?'Selling returns more than burning after the fees Jupiter reported'+(c.atMinimum===null?'. Jupiter stated no minimum output.':', even at the minimum output.'):c.verdict==='depends'?'Selling wins at the quoted price but not at the minimum output after slippage, so it depends on the fill.':c.verdict==='tie'?'Selling and burning come out even.':c.verdict==='burn'?'The fees exceed the bid. Burning returns more.':'Jupiter did not state every fee or who pays it, so Last Bid cannot say which is better. Counting only the stated fees, selling would be '+signedSols(c.advantage)+'. '+breakEvenText(breakEven(c.advantage))} The burn is one burn-and-close transaction at the base fee. Both leave a transaction on chain. A sale also records what was received. Keeping is not ranked: nothing is sold or burned.</p>
+    <p>{shown==='failed'?'The sale failed simulation, so it would not go through as quoted.':!e.quote.feesComplete?'The quoted comparison includes stated charges and provisionally counts charges with an unknown payer. At the quote, the provisional difference is '+signedSols(c.advantage)+'.':shown==='unknown'||!sim?'The quoted comparison is provisional while the simulated SOL change is unavailable.':shown!==c.verdict?'The simulated sale answers differently from the quote. The simulation includes the swap charges in the wallet’s SOL change.':''} The burn is one burn-and-close transaction at the base fee. Both leave a transaction on chain. A sale also records what was received. Keeping is not ranked: nothing is sold or burned.</p>
   </>;
 }
+function VerdictLines({headline,amount,certainty,tone}:{headline:string;amount:string;certainty:string;tone:string}){
+  return <div className="verdict-lines"><p className={'fee-answer '+tone}>{headline}</p><p><strong>{amount}</strong></p><p>{certainty}</p></div>;
+}
 // Display only: the CoinGecko or GeckoTerminal mark against the Jupiter bid, and the three cost-basis kinds.
-function MarketEvidence({read}:{read:MarketRead}){
-  if(read.error||!read.view)return <p className="evidence-note" role="status">Market comparison unavailable: {read.error??'the response did not match this account.'}</p>;
-  const {comparison:m,cost}=read.view;
+function MarketEvidence({read,row,check}:{read:MarketRead;row:Row;check?:{quote:ExitEvidence['quote'];market:Market}}){
+  const view=evidenceView(read.data??null,row.address,row.mint,check,row.amount);
+  if(read.error||!view)return <p className="evidence-note" role="status">Market comparison unavailable: {read.error??'the response did not match this account and balance. Scan holdings again.'}</p>;
+  const {comparison:m,cost}=view;
   return <div className="market-evidence"><p className="micro">Market mark against the bid</p>
     <dl><div><dt>{m.provider} mark for this balance, {utc(m.marketAt)}</dt><dd>{m.mark}</dd></div>
-      <div><dt>Jupiter bid, {utc(m.bidAt)}</dt><dd>{m.bidLamports?sols(m.bidLamports)+' · '+m.bid:'unavailable'}</dd></div>
+      <div><dt>{check?'Holder’s Jupiter bid':'Jupiter scan bid'}, {utc(m.bidAt)}</dt><dd>{m.bidLamports?sols(m.bidLamports)+' · '+m.bid:'unavailable'}{m.percent?' · '+m.percent+' of market mark':''}</dd></div>
       <div><dt>SOL rate used for the bid</dt><dd>{m.solRate}</dd></div><div><dt>Time between the two reads</dt><dd>{m.gap}</dd></div>
       <div><dt>This token&apos;s reserves summed across indexed pools</dt><dd>{m.reserves}</dd></div><div><dt>24h volume · last trade</dt><dd>{m.volume} · {m.lastTrade}</dd></div>
       <div className="net"><dt>Agreement</dt><dd>{m.agreement}</dd></div></dl>
@@ -107,18 +136,19 @@ function ExitRecordView({r,evidenceOk,href}:{r:ExitRecord;evidenceOk:boolean|nul
 }
 function RecordedCase({r,control}:{r:Recorded;control?:boolean}){
   const margin=recordedMargin(r),b=margin===null?null:breakEven(margin);
-  const lamports=(x:bigint)=>(x<0n?-x:x).toLocaleString('en-US')+' lamports';
   return <article className={'recorded-case'+(control?' control':'')}><p className="micro">{control?'Control · ':''}{r.symbol} · {cut(r.mint)}</p><h4>{r.name}</h4>
-    <p className={'fee-answer '+(b===null?'none':b.side)}>{b===null?'Not answered: this attempt failed simulation':b.side==='sell'?'Yes, by '+lamports(margin!):b.side==='burn'?'No, short by '+lamports(margin!):'Exactly even'}</p>
-    <dl><div><dt>Recorded purchase cost</dt><dd>{r.costMicros?money(r.costMicros)+' · '+r.costSource:'Cost unknown'}</dd></div>
+    <VerdictLines tone={b?.side??'none'} headline={b===null?'This sale failed simulation.':b.side==='sell'?'Selling was estimated to return more.':b.side==='burn'?'Burning was estimated to return more.':'Selling and burning were estimated to cost the same.'}
+      amount={b===null?'The difference is unknown.':sols(b.lamports)+(b.side==='sell'?' ahead of burning.':b.side==='burn'?' ahead of selling.':' difference.')}
+      certainty={r.simulated==='ok'?'The unsigned simulation passed. No sale was made.':'The unsigned attempt failed. No sale was made.'}/>
+    <details className="verdict-details"><summary>Show comparison details</summary><dl><div><dt>Recorded purchase cost</dt><dd>{r.costMicros?money(r.costMicros)+' · '+r.costSource:'Cost unknown'}</dd></div>
       <div><dt>Jupiter bid, 10 Dec</dt><dd>{fineMoney(r.bidMicros)}</dd></div>
       <div><dt>11 Dec quote and unsigned simulation</dt><dd>{sols(r.outLamports)} quoted · {r.simulated==='ok'?'simulation passed':'simulation failed'}</dd></div>
       <div><dt>Jupiter&apos;s reported swap fees</dt><dd>{r.feeLamports?sols(r.feeLamports):'Fees not recorded'}</dd></div>
       <div><dt>Receipt close fee and burn fee</dt><dd>Not recorded · assumed equal</dd></div>
-      <div className="net"><dt>Estimated margin over burning</dt><dd>{margin===null?'This attempt failed':signedSols(margin)}</dd></div>
-      <div><dt>CoinGecko, read 12 Dec, after the simulation</dt><dd>{r.market.priceUsd?'$'+r.market.priceUsd+' price':'No price'} · {dollars(r.market.reserveUsd)} reserves · {dollars(r.market.volume24hUsd)} 24h volume</dd></div></dl>
+      <div className="net"><dt>Estimated margin over burning</dt><dd>{margin===null?'This attempt failed':signedSols(margin)+' ('+margin.toLocaleString('en-US')+' lamports)'}</dd></div>
+      <div><dt>CoinGecko observation, 12 Dec, after the simulation</dt><dd>{r.market.priceUsd?'$'+r.market.priceUsd+' price':'No price'} · {dollars(r.market.reserveUsd)} reserves · {dollars(r.market.volume24hUsd)} 24h volume</dd></div></dl>
     {b&&<p className="break-even"><strong>Break-even.</strong> {breakEvenText(b)}</p>}
-    <p className="lesson">{r.lesson}</p><a href={'https://www.geckoterminal.com/solana/tokens/'+r.mint} target="_blank" rel="noreferrer">Market source <Icon name="external" size={12}/></a></article>;
+    <p className="lesson">{r.lesson}</p><a href={'https://www.geckoterminal.com/solana/tokens/'+r.mint} target="_blank" rel="noreferrer">Market source <Icon name="external" size={12}/></a></details></article>;
 }
 function RecordedCases(){
   return <section className="recorded table-card" aria-labelledby="recorded-title"><div className="table-head"><div><p className="micro section-index">Recorded 10–11 Dec · unsigned</p><h3 id="recorded-title">Would this bid cover the fees?</h3>
@@ -137,7 +167,7 @@ function checkedRows(scan:Scan,mode:string,wallet:string){
 function sourceLinks(check:Check){return [...new Set([...(check.sources||[]), ...(check.url?[check.url]:[]),...(check.price?.url?[check.price.url]:[])])].filter(isAllowedLink);}
 function Evidence({row,mode,history}:{row:Row;mode:Mode;history?:string[]}) {
   const values=[
-    {name:'Jupiter quote',caption:row.quote.kind==='no_route'?'No route returned':row.quote.kind==='sellable'||row.quote.kind==='dust'?isUInt(row.quote.outLamports)?sols(row.quote.outLamports)+' quoted · '+money(row.quote.outMicros)+' estimated':money(row.quote.outMicros)+' estimated value':note(row.quote,'Quote not verified'),check:row.quote},
+    {name:'Jupiter scan quote',caption:row.quote.kind==='no_route'?'No route returned':row.quote.kind==='sellable'||row.quote.kind==='dust'?isUInt(row.quote.outLamports)?sols(row.quote.outLamports)+' quoted · '+money(row.quote.outMicros)+' estimated':money(row.quote.outMicros)+' estimated value':note(row.quote,'Quote not verified'),check:row.quote},
     {name:'Indexed pools',caption:row.pools.kind==='low'?'No indexed pool above the reserve threshold':row.pools.kind==='live'?'Pool above the reserve threshold':note(row.pools,'Pool coverage not verified'),check:row.pools},
     {name:'Recent trades',caption:row.trades.latest?'Latest observed: '+row.trades.latest.slice(0,16).replace('T',' ')+' UTC':row.trades.kind==='stale'?'No indexed trades in reviewed window':note(row.trades,'Trade coverage not verified'),check:row.trades},
     {name:'Purchase record',caption:row.purchase.kind==='purchased'?'Recorded purchase found':row.purchase.kind==='no_purchase'?'No matching record found':note(row.purchase,'Purchase not verified'),check:row.purchase},
@@ -170,7 +200,11 @@ export default function Page(){
   const [copiedAction,setCopiedAction]=useState<string|null>(null);
   const [vault,setVault]=useState<Vault|null>(null),[vaultError,setVaultError]=useState(''),[vaultBusy,setVaultBusy]=useState(false);
   const [vaultClock,setVaultClock]=useState(0),[exit,setExit]=useState<Exit|null>(null),[unfinished,setUnfinished]=useState<string|null>(null);
-  const [preview,setPreview]=useState<Preview|null>(null),[previewBusy,setPreviewBusy]=useState(false),[marketRead,setMarketRead]=useState<MarketRead|null>(null),[marketBusy,setMarketBusy]=useState(false);
+  const [previewBusy,setPreviewBusy]=useState(false),[marketRead,setMarketRead]=useState<MarketRead|null>(null),[marketBusy,setMarketBusy]=useState(false);
+  const [holderChecks,setHolderChecks]=useState<Record<string,Preview>>({});
+  const [scanBatch,setScanBatch]=useState<ScanBatch|null>(null),[batchBusy,setBatchBusy]=useState(false);
+  const stopBatch=useRef(false),lastPreviewEnd=useRef(new Map<string,number>());
+  const [showSynthetic,setShowSynthetic]=useState(false);
   const resaleClosed=vault?.resalePriceLamports==='0';
   const nextUnlock=vault?.vault.reduce<number|null>((next,row)=>{
     const release=resaleAvailableTime(row.resaleAvailableAt);
@@ -231,12 +265,12 @@ export default function Page(){
     if(saleLock.current||m===mode){if(scroll)desk.current?.scrollIntoView();return;}
     generation.current++; activeScan.current?.abort();
     if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');setUnreviewed(null);}
-    setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setExit(null);setPreview(null);setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
+    setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setExit(null);setHolderChecks({});setScanBatch(null);setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
     if(scroll)requestAnimationFrame(()=>{desk.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(m==='address')addressBox.current?.focus({preventScroll:true});});
   }
   async function fetchScan(w:string, dev:boolean,cursor?:string){
     const t=++generation.current; activeScan.current?.abort(); const controller=new AbortController();activeScan.current=controller;
-    setError('');if(!cursor){setScan(null);setPicks([]);setOpen(null);setFilter('all');setPreview(null);setMarketRead(null);}setBusy(true);
+    setError('');if(!cursor){setScan(null);setPicks([]);setOpen(null);setFilter('all');setHolderChecks({});setScanBatch(null);setMarketRead(null);}setBusy(true);
     try{
       const {validAddress}=await import('../ui/wallet');
       if(!validAddress(w))throw Error('Enter a valid Solana address. Never enter a seed phrase.');
@@ -314,22 +348,50 @@ export default function Page(){
     finally{setBusy(false);}
   }
   // Wallet-free: the server quotes and simulates the holder's exact balance and returns no transaction.
-  async function previewExit(row:Row){
-    if(mode!=='address'||!scan||previewBusy)return;
-    const w=scan.wallet,t=generation.current;
-    setPreviewBusy(true);setPreview(null);
+  async function requestPreview(row:Row,w:string,cancelled:()=>boolean):Promise<Preview|null>{
+    const wait=(lastPreviewEnd.current.get(w)??0)+PREVIEW_SPACING_MS-Date.now();
+    if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+    if(cancelled())return null;
     try{
       const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'preview',wallet:w,source:row.address})});
       const data=await r.json().catch(()=>null);
-      if(!r.ok){if(generation.current===t)setPreview({row,wallet:w,refused:r.status===409,error:apiMessage(data,'No live comparison could be prepared for this balance.')});return;}
+      if(!r.ok)return {row,wallet:w,refused:r.status===409,error:apiMessage(data,'No live comparison could be prepared for this balance.')};
       const e=data?.terms,s=data?.simulation;
-      if(e?.wallet!==w||e.source!==row.address||'transaction' in data||typeof data.market?.available!=='boolean'||!Array.isArray(e.quote?.charges)||
+      if(e?.wallet!==w||e.source!==row.address||e.mint!==row.mint||e.amount!==row.amount||'transaction' in data||typeof data.market?.available!=='boolean'||!Array.isArray(e.quote?.charges)||typeof e.quote.feesComplete!=='boolean'||
         ![e.quote.outLamports,e.quote.networkFeeLamports,e.closeFeeLamports,e.burnAlternative?.feeLamports,e.accountDepositLamports].every(isUInt)||(e.quote.minOutLamports!==null&&!isUInt(e.quote.minOutLamports))||
         !['passed','failed','unavailable'].includes(s?.status)||(s.solChangeLamports!=null&&!/^-?\d{1,20}$/.test(s.solChangeLamports)))
         throw Error('The live comparison could not be verified.');
-      if(generation.current===t)setPreview({row,wallet:w,data});
-    }catch(e){if(generation.current===t)setPreview({row,wallet:w,error:fromErrors(e)});}
+      return {row,wallet:w,data};
+    }catch(e){return {row,wallet:w,error:fromErrors(e)};}
+    finally{lastPreviewEnd.current.set(w,Date.now());}
+  }
+  function rememberPreview(result:Preview){
+    setHolderChecks(all=>({...all,[result.row.address]:result}));
+  }
+  async function previewExit(row:Row){
+    if(mode!=='address'||!scan||previewBusy||batchBusy)return;
+    const w=scan.wallet,t=generation.current;
+    setPreviewBusy(true);
+    try{
+      const result=await requestPreview(row,w,()=>generation.current!==t);
+      if(result&&generation.current===t)rememberPreview(result);
+    }
     finally{setPreviewBusy(false);}
+  }
+  async function checkScan(){
+    if(mode!=='address'||!scan||busy||previewBusy||batchBusy)return;
+    const rows=routedRows.slice(0,MAX_SCAN_CHECKS),w=scan.wallet,t=generation.current;
+    if(!rows.length)return;
+    stopBatch.current=false;setBatchBusy(true);setScanBatch({sources:[],total:rows.length,stopped:false});
+    try{
+      for(const row of rows){
+        const result=await requestPreview(row,w,()=>stopBatch.current||generation.current!==t);
+        if(!result||generation.current!==t)break;
+        rememberPreview(result);
+        setScanBatch(previous=>previous&&{...previous,sources:[...previous.sources,row.address]});
+        if(stopBatch.current)break;
+      }
+    }finally{setBatchBusy(false);}
   }
   async function readMarket(row:Row){
     if(!scan||scan.mode!=='mainnet-readonly'||marketBusy)return;
@@ -339,8 +401,7 @@ export default function Page(){
       const r=await fetch('/api/evidence',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({wallet:w,source:row.address})});
       const data=await r.json().catch(()=>null);
       if(!r.ok)throw Error(apiMessage(data,'Evidence unavailable.'));
-      const view=evidenceView(data,row.address,row.mint);
-      if(generation.current===t)setMarketRead(view?{source:row.address,view}:{source:row.address,error:'no market comparison was returned for this account.'});
+      if(generation.current===t)setMarketRead({source:row.address,data});
     }catch(e){if(generation.current===t)setMarketRead({source:row.address,error:fromErrors(e)});}
     finally{setMarketBusy(false);}
   }
@@ -574,11 +635,12 @@ export default function Page(){
   }
 
   const rows=mode==='example'?examples:(scan?.rows||[]);
+  const routedRows=mode==='address'?rows.filter(row=>isUInt(row.quote.outLamports)):[];
   const shown=rows.map((row,i)=>({row,i})).filter(({row})=>filter==='all'||row.status===filter).sort((a,b)=>groupFor(a.row.status)-groupFor(b.row.status));
   const groupLabels=[mode==='devnet'?'Allowlisted test fixtures':'Matches the purchase and market checks','Still sellable','Not eligible or unverified'];
   const matches=rows.filter(x=>x.status==='eligible').length, sellable=rows.filter(x=>x.status==='sellable').length;
   const unresolved=rows.length-matches-sellable;
-  const hasRows=mode==='example'||scan!==null;
+  const hasRows=mode==='example'?showSynthetic:scan!==null;
   const selected=rows.filter(row=>row.status==='eligible'&&picks.includes(row.address));
   function select(row:Row){
     setPicks(p=>p.includes(row.address)?p.filter(a=>a!==row.address):p.length<maxAssets?[...p,row.address]:p);
@@ -595,16 +657,21 @@ export default function Page(){
     return '/api/report?'+q;
   }
   const reviewCluster=review&&clusterName(review.draft.cluster);
-  const exitPanel=exit&&<div className="review-packet">{(()=>{const e=exit.order.evidence;return <>
-                    <p><strong>Live Jupiter bid for the full balance</strong>, quoted {utc(e.quote.at)}. It is simulated when you choose to sell, before your wallet opens. {exit.order.archived&&<a href={'/api/evidence/'+exit.order.evidenceHash} target="_blank" rel="noreferrer">Read the stored evidence</a>} <a download={'last-bid-exit-'+exit.order.evidenceHash+'.json'} href={'data:application/json,'+encodeURIComponent(JSON.stringify(e,null,2))}>Download the evidence JSON</a></p>
+  const exitPanel=exit&&<div className="review-packet" role="region" aria-label="Mainnet sale review">{(()=>{const e=exit.order.evidence,a=exitAnswer(e,exit.order.simulation);return <>
+                    <VerdictLines {...a} tone={a.verdict} certainty={exit.swapSignature?'This was the estimate before the sale was sent.':a.certainty}/>
+                    <details className="verdict-details"><summary>Show comparison details</summary>
+                    <p><strong>Live Jupiter bid for the full balance</strong>, quoted {utc(e.quote.at)}. The sale is simulated again before your wallet opens. {exit.order.archived&&<a href={'/api/evidence/'+exit.order.evidenceHash} target="_blank" rel="noreferrer">Read the stored evidence</a>} <a download={'last-bid-exit-'+exit.order.evidenceHash+'.json'} href={'data:application/json,'+encodeURIComponent(JSON.stringify(e,null,2))}>Download the evidence JSON</a></p>
                     <Comparison e={e} holder={wallet} sim={exit.order.simulation}/>
-                    {exit.order.market&&<MarketView market={exit.order.market} verdict={shownVerdict(e,exit.order.simulation)}/>}
+                    {exit.order.market&&<MarketView market={exit.order.market} verdict={a.verdict} outLamports={e.quote.outLamports}/>}</details>
                     {exit.swapSignature&&!exit.receiptSignature&&<p><a href={explorer('tx',exit.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a> sent. Saved in this browser until the closing receipt lands, so a reload can finish it.</p>}
                     {exit.receiptSignature?<p role="status"><Icon name="check" size={15}/> Sold and closed, confirmed on Mainnet. <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a> · <a href="#report" onClick={()=>{setReportSignature(exit.receiptSignature!);setLookupCluster('mainnet-beta');setFoundExit(null);setFoundReport(null);setReportError('');}}>Fill in the receipt lookup</a>. The lookup reads finalized transactions, usually about a minute later.</p>:
                     <div className="row-actions"><button type="button" className="primary" disabled={busy} onClick={()=>void runExit()}>{exit.swapSignature?'Sign the closing receipt':'Sell in wallet, then sign the receipt'} <Icon name="arrow" size={17}/></button>{!exit.swapSignature&&<button type="button" className="text-button on-light" disabled={busy} onClick={()=>setExit(null)}>Cancel</button>}</div>}
                   </>;})()}</div>;
-  const previewPanel=preview&&<div className="review-packet preview-panel" role="region" aria-label="Live comparison, no wallet">{preview.error?<>
-                    <p className="micro">{preview.refused?'Refusal':'Not available'}</p><p role="alert">{preview.error} {preview.refused?'Nothing was quoted for signing.':'Try again shortly. Nothing was signed or sent.'}</p></>:preview.data&&(()=>{const {terms:e,market,simulation:s}=preview.data;return <>
+  const previewPanel=(preview:Preview)=><div className="review-packet preview-panel" role="region" aria-label="Live comparison, no wallet">{preview.error?<>
+                    <VerdictLines headline={preview.refused?'This balance could not be checked.':'The check is unavailable.'} amount="The difference is unknown." certainty="No sale has been made." tone="none"/>
+                    <p className="micro">{preview.refused?'Refusal':'Not available'}</p><p role="alert">{preview.error} {preview.refused?'Nothing was quoted for signing.':'Try again shortly. Nothing was signed or sent.'}</p></>:preview.data&&(()=>{const {terms:e,market,simulation:s}=preview.data,a=exitAnswer(e,s);return <>
+                    <VerdictLines {...a} tone={a.verdict}/>
+                    <details className="verdict-details"><summary>Show comparison details</summary>
                     <p className="micro">Quote</p>
                     <p><strong>Live Jupiter quote for the full balance</strong>, {utc(e.quote.at)}, with wallet {cut(preview.wallet)} as the taker. No wallet is connected and nothing here can be signed.</p>
                     <Comparison e={e} holder={preview.wallet} sim={s}/>
@@ -613,13 +680,13 @@ export default function Page(){
                       s.status==='failed'?<>Failed, unsigned, {utc(s.at)}: <code>{s.reason}</code>{s.logs?.length?<> · <code>{s.logs.join(' · ')}</code></>:null}. This quote would not sell as it stands.</>:<>Not run: {s.reason}</>}</p>
                     <p className="micro">Missing evidence</p>
                     <ul className="gaps">{previewGaps(e,market,s).map(g=><li key={g}>{g}</li>)}</ul>
-                    <MarketView market={market} verdict={shownVerdict(e,s)}/>
-                    <p className="fine">To sell, open Mainnet sell and connect this wallet. Signing happens only there.</p>
+                    <MarketView market={market} verdict={a.verdict} outLamports={e.quote.outLamports}/>
+                    <p className="fine">To sell, open Mainnet sell and connect this wallet. Signing happens only there.</p></details>
                   </>;})()}</div>;
   return <>
     <header className="site-head"><div className="shell head-inner">
       <a className="brand" href="#" aria-label="Last Bid home"><img src="/brand.svg" alt="" width="34" height="34"/><span>Last Bid<small>SOLANA EXIT DESK</small></span></a>
-      <nav className="head-nav" aria-label="Page links"><a href="#desk">Exit desk</a><a href="#method">Method</a><a href="#report">Reports</a><a href="/vault">Vault</a></nav>
+      <nav className="head-nav" aria-label="Page links"><a href="#desk">Exit desk</a><a href="#method">Method</a><a href="#report">Reports</a></nav>
       <button className="secondary head-button" onClick={()=>change('mainnet',true)} type="button" disabled={busy||!!review}><Icon name="wallet" size={17}/><span>{wallet?cut(wallet):'Wallet sales'}</span></button>
     </div></header>
     <main>
@@ -634,10 +701,13 @@ export default function Page(){
       <section id="desk" className="shell desk" ref={desk} aria-labelledby="desk-title">
         <div className="desk-head"><div><p className="micro section-index">01 / WORKSPACE</p><h2 id="desk-title">Exit desk</h2></div>
           <div className="switch" role="group" aria-label="Scan mode">
-            {([['example','Example'],['address','Live scan'],['mainnet','Mainnet sell'],['devnet','Devnet']] as const).map(([m,label])=><button type="button" key={m} aria-pressed={mode===m} disabled={busy||!!review} onClick={()=>change(m)}>{label}</button>)}
+            {([['example','Example'],['address','Live scan'],['mainnet','Mainnet sell']] as const).map(([m,label])=><button type="button" key={m} aria-pressed={mode===m} disabled={busy||!!review} onClick={()=>change(m)}>{label}</button>)}
           </div>
         </div>
-        {mode==='example'&&<><RecordedCases/><div className="notice"><Icon name="info" size={17}/><span><strong>Synthetic portfolio below.</strong> These holdings show every status the scanner can return. No wallet, market requests or transactions are involved.</span></div></>}
+        {mode==='example'&&<RecordedCases/>}
+        <details className="developer-tools" open={mode==='devnet'||undefined}><summary>Developer</summary><div className="connect-controls"><button type="button" className="secondary" aria-pressed={mode==='devnet'} disabled={busy||!!review} onClick={()=>change('devnet')}>Devnet</button>
+          {mode==='example'&&<button type="button" className="secondary" aria-expanded={showSynthetic} onClick={()=>setShowSynthetic(value=>!value)}>Synthetic portfolio</button>}</div></details>
+        {mode==='example'&&showSynthetic&&<div className="notice"><Icon name="info" size={17}/><span><strong>Synthetic portfolio below.</strong> These holdings show every status the scanner can return. No wallet, market requests or transactions are involved.</span></div>}
         {mode==='address'&&<form className="control-panel" onSubmit={e=>{e.preventDefault();void fetchScan(address.trim(),false);}}>
           <label htmlFor="address">Public Solana address</label><div className="address-row"><input ref={addressBox} id="address" value={address} onChange={e=>setAddress(e.target.value)} placeholder="Paste a wallet address" spellCheck={false} autoComplete="off" maxLength={70} required/><button type="submit" className="primary" disabled={busy}><Icon name="search" size={17}/>{busy?'Checking…':'Scan holdings'}</button></div>
           <p>Read-only on Solana mainnet. No wallet connection or transaction required.</p>
@@ -656,10 +726,11 @@ export default function Page(){
         {unfinished&&!exit&&<div className="notice" role="status"><Icon name="info" size={17}/><span>A sale from this browser is waiting for its closing receipt. Open Mainnet sell and connect wallet {cut(unfinished)} to finish it.</span></div>}
         {mode==='mainnet'&&exit&&!rows.some(r=>r.address===exit.row.address)&&<div className="table-card"><div className="table-head"><div><h3>Unfinished sale</h3><p>Account {cut(exit.row.address)} · {cut(exit.row.mint)}</p></div></div>{exitPanel}</div>}
         {busy&&!review&&!pending&&<p role="status" className="loading">Checking evidence…</p>}
+        {routedRows.length>0&&<ScanBatchPanel routes={routedRows.length} batch={scanBatch} checks={holderChecks} running={batchBusy} disabled={busy||previewBusy} start={()=>void checkScan()} stop={()=>{stopBatch.current=true;setScanBatch(previous=>previous&&{...previous,stopped:true});}}/>}
         {hasRows&&<>
           <div className="stats">
             <div className="stat"><span><i className="dot green"/> {mode==='devnet'?'Test fixtures':'Matches checks'}</span><strong>{String(matches).padStart(2,'0')}</strong><small>{mode==='devnet'?'Allowlisted devnet holdings':'Within the reviewed sources'}</small></div>
-            <div className="stat"><span><i className="dot blue"/> Still routable</span><strong>{String(sellable).padStart(2,'0')}</strong><small>Jupiter returned a usable quote</small></div>
+            <div className="stat"><span><i className="dot blue"/> Sellable in scan</span><strong>{String(sellable).padStart(2,'0')}</strong><small>Jupiter quote met the scan threshold</small></div>
             <div className="stat"><span><i className="dot amber"/> Other outcomes</span><strong>{String(unresolved).padStart(2,'0')}</strong><small>Unverified, ineligible or blocked</small></div>
           </div>
           <div className="table-card"><div className="table-head"><div><h3>Wallet holdings <span>{rows.length}</span></h3><p>{mode==='example'?'Example portfolio':scan?.wallet&&cut(scan.wallet)}</p></div><label className="filter-label">Filter <select value={filter} onChange={e=>setFilter(e.target.value as 'all'|Status)}><option value="all">All statuses</option>{statusOrder.map(s=><option key={s} value={s}>{statusLabel[s]}</option>)}</select></label></div>
@@ -668,6 +739,7 @@ export default function Page(){
             {shown.map(({row,i},index)=>{
               const key=row.address||row.mint,expanded=open===key;
               const group=groupFor(row.status), previous=shown[index-1], first=!previous||groupFor(previous.row.status)!==group;
+              const checked=holderChecks[row.address],order=exit?.row.address===row.address?exit.order:null;
               return <div className="holding" key={key}>
                 {first&&<h4 className="holding-group">{groupLabels[group]}</h4>}
                 <button className="holding-row" aria-expanded={expanded} type="button" onClick={()=>setOpen(expanded?null:key)}>
@@ -675,12 +747,15 @@ export default function Page(){
                   <span className="quantity">{units(row.amount,row.decimals)}</span><span className="quantity cost">{money(row.costMicros)}</span>
                   <span className={'pill '+row.status}><i/> {mode==='devnet'&&row.status==='eligible'?'Test fixture':statusLabel[row.status]}</span><span className={expanded?'rotate toggle':'toggle'}><Icon name="chevron" size={15}/></span>
                 </button>
-                {expanded&&<div><Evidence row={row} mode={mode} history={scan?.history?.sources}/>{mode==='address'&&isUInt(row.quote.outLamports)&&<div className="row-actions"><button type="button" className="primary" disabled={busy||previewBusy} onClick={()=>void previewExit(row)}>{previewBusy&&!preview?'Checking…':'Check the last bid (no wallet)'} <Icon name="arrow" size={17}/></button></div>}
-                  {mode==='address'&&preview?.row.address===row.address&&previewPanel}
+                {expanded&&<div>{(mode==='example'||mode==='devnet')&&<Evidence row={row} mode={mode} history={scan?.history?.sources}/>}
+                  {mode==='address'&&checked&&previewPanel(checked)}
+                  {mode==='address'&&isUInt(row.quote.outLamports)&&<div className="row-actions"><button type="button" className="primary" disabled={busy||previewBusy||batchBusy} onClick={()=>void previewExit(row)}>{previewBusy?'Checking…':'Check the last bid (no wallet)'} <Icon name="arrow" size={17}/></button></div>}
+                  {order&&exitPanel}
                   {(mode==='address'||mode==='mainnet')&&scan?.mode==='mainnet-readonly'&&<div className="row-actions"><button type="button" className="secondary" disabled={busy||marketBusy} onClick={()=>void readMarket(row)}>{marketBusy&&!marketRead?'Reading…':'Compare the market mark and cost basis'}</button></div>}
-                  {marketRead?.source===row.address&&<MarketEvidence read={marketRead}/>}{mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}
+                  {marketRead?.source===row.address&&<MarketEvidence read={marketRead} row={row} check={checked?.data?{quote:checked.data.terms.quote,market:checked.data.market}:order?.market?{quote:order.evidence.quote,market:order.market}:undefined}/>} {mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}
                   {mode==='mainnet'&&wallet&&(row.quote.kind==='sellable'||row.quote.kind==='dust')&&exit?.row.address!==row.address&&<div className="row-actions"><button type="button" className="primary" disabled={busy||!!review||!!pending||(!!exit?.swapSignature&&!exit.receiptSignature)} onClick={()=>void prepareExit(row)}>Check the last bid <Icon name="arrow" size={17}/></button></div>}
-                  {exit?.row.address===row.address&&exitPanel}{cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">
+                  {(mode==='address'||mode==='mainnet')&&<details className="technical-evidence"><summary>Technical scan evidence</summary><Evidence row={row} mode={mode} history={scan?.history?.sources}/></details>}
+                  {cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">
                   <button type="button" disabled={busy||!wallet||!!review||!!pending} className="primary" onClick={()=>void prepare([row])}>Review this sale <Icon name="arrow" size={17}/></button>
                   <label className="select-row"><input aria-label={'Select holding '+cut(row.mint)} type="checkbox" checked={picks.includes(row.address)} disabled={busy||!wallet||!!review||!!pending||(!picks.includes(row.address)&&picks.length>=maxAssets)} onChange={()=>select(row)}/> Select for batch</label>
                   <button type="button" className="text-button on-light" onClick={()=>void copyAction(row,cluster)}>Copy Action link</button>
@@ -691,7 +766,7 @@ export default function Page(){
             {copiedAction&&<p role="status" className="transaction-note">{copiedAction}</p>}
             {cluster&&config?.enabled&&selected.length>0&&<div className="transaction-note"><strong>Burning destroys the token. Selling it creates a sale record.</strong> <a href="#tax-note">Not tax advice</a></div>}
             {cluster&&config?.enabled&&selected.length>0&&<div className="batch-strip"><span><strong>{selected.length} selected</strong> of {maxAssets} allowed per review</span><div><button className="secondary" type="button" disabled={busy||!!review} onClick={()=>setPicks([])}>Clear</button><button type="button" className="primary" disabled={busy||!!review||!!pending} onClick={()=>void prepare(selected)}>Review {selected.length} {selected.length===1?'sale':'sales'} <Icon name="arrow" size={17}/></button></div></div>}
-            {scan?.nextCursor&&<div className="pagination-strip"><span>{rows.length}{Number.isSafeInteger(scan.tokenAccounts)?' of '+scan.tokenAccounts:''} accounts loaded</span><button type="button" className="secondary" disabled={busy||!!review} onClick={()=>void fetchScan(scan.wallet,scan.mode==='devnet',scan.nextCursor!)}>{busy?'Loading…':'Load more holdings'}</button></div>}
+            {scan?.nextCursor&&<div className="pagination-strip"><span>{rows.length}{Number.isSafeInteger(scan.tokenAccounts)?' of '+scan.tokenAccounts:''} accounts loaded</span><button type="button" className="secondary" disabled={busy||batchBusy||!!review} onClick={()=>void fetchScan(scan.wallet,scan.mode==='devnet',scan.nextCursor!)}>{busy?'Loading…':'Load more holdings'}</button></div>}
             {scan?.notes?.length?<div className="scan-notes">{scan.notes.map((n,i)=><p key={i}>{n}</p>)}</div>:null}
             <div className="table-foot"><span>Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a> {mode==='example'?'in live mode':''}</span><span><Icon name="shield" size={14}/> {cluster==='devnet'?'DEVNET TEST ONLY':cluster==='mainnet-beta'?'EXPLICIT MAINNET REVIEW':'READ-ONLY'}</span></div>
           </div>

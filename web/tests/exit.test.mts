@@ -109,19 +109,48 @@ test('the exit order states the minimum output, every cost on both sides and whe
 
 test('CoinGecko marks the same balance beside the Jupiter bid, and a missing mark never blocks the sale',async()=>{
   const fresh=()=>deps({source:account({tokenAmount:{amount:'1000',decimals:3}})}).deps;
-  const token={data:{attributes:{name:'Fixture',symbol:'FIX',price_usd:'0.25',total_reserve_in_usd:'2.0074',volume_usd:{h24:'0.0'}}}};
-  const r=await exitOrder({wallet,source},{...fresh(),coingeckoHeaders:{'x-cg-pro-api-key':'fixture'},fetchJson:market(token,{solana:{usd:150}})});
+  const token={data:{id:'solana_'+mint,type:'token',attributes:{address:mint,name:'Fixture',symbol:'FIX',price_usd:'0.25',total_reserve_in_usd:'2.0074',volume_usd:{h24:'0.0'}}}};
+  const r=await exitOrder({wallet,source},{...fresh(),coingeckoHeaders:{'x-cg-pro-api-key':'fixture'},fetchJson:market(token,{solana:{usd:150,last_updated_at:Date.parse('2026-12-11T12:00:00.000Z')/1000}})});
   assert.deepEqual(
     {...r.market,url:undefined,priceUrl:undefined},
     {available:true,source:'coingecko',url:undefined,priceUrl:undefined,name:'Fixture',symbol:'FIX',
-      priceUsd:'0.25',reserveUsd:'2.0074',volume24hUsd:'0.0',markMicros:'250000',solUsdMicros:'150000000',bidMicros:'6000',at:'2026-12-11T12:00:00.000Z'});
+      priceUsd:'0.25',reserveUsd:'2.0074',volume24hUsd:'0.0',lastTradeAt:null,markMicros:'250000',solUsdMicros:'150000000',solUsdAt:'2026-12-11T12:00:00.000Z',bidMicros:'6000',bidPercent:'2%',bidRelation:'bid_below_mark',at:'2026-12-11T12:00:00.000Z'});
   assert.equal('market' in r.evidence,false);
-  const noPrice=await exitOrder({wallet,source},{...fresh(),fetchJson:market({data:{attributes:{price_usd:null,total_reserve_in_usd:'2'}}},{solana:{usd:150}})});
+  const noPrice=await exitOrder({wallet,source},{...fresh(),fetchJson:market({data:{id:'solana_'+mint,type:'token',attributes:{address:mint,price_usd:null,total_reserve_in_usd:'2'}}},{solana:{usd:150,last_updated_at:Date.parse('2026-12-11T12:00:00.000Z')/1000}})});
   assert.equal(noPrice.market.markMicros,null);
   assert.equal(noPrice.market.reserveUsd,'2');
   const down=await exitOrder({wallet,source},{...fresh(),fetchJson:market(null,null)});
   assert.equal(down.market.available,false);
   assert.equal(down.transaction,'AQID');
+});
+
+test('the holder bid uses only a fresh, positive CoinGecko SOL rate and an identified mint',async()=>{
+  const token={data:{id:'solana_'+mint,type:'token',attributes:{address:mint,price_usd:'0.25'}}};
+  const now=Date.parse('2026-12-11T12:00:00.000Z')/1000;
+  let priceUrl='';
+  const run=async(usd:unknown,at:unknown,observed:unknown=token)=>exitOrder({wallet,source},{...deps().deps,fetchJson:async(url)=>{
+    if(url.includes('/simple/price'))priceUrl=url;
+    return market(observed,{solana:{usd,last_updated_at:at}})(url);
+  }});
+  for(const stamp of [undefined,now-601,now+11]){
+    const r=await run(150,stamp);
+    assert.equal(r.market.available,true);
+    assert.equal(r.market.bidMicros,null);
+    assert.equal(r.market.solUsdAt,null);
+  }
+  assert.equal((await run(0,now)).market.bidMicros,null);
+  const fresh=await run(150,now-600);
+  assert.equal(fresh.market.bidMicros,'6000');
+  assert.equal(fresh.market.solUsdAt,'2026-12-11T11:50:00.000Z');
+  assert.equal(new URL(priceUrl).searchParams.get('include_last_updated_at'),'true');
+  assert.equal((await run(150,now,{data:{...token.data,id:'solana_'+other}})).market.available,false);
+  const tinyToken={data:{...token.data,attributes:{address:mint,price_usd:'0.000000002'}}};
+  const tiny=await exitOrder({wallet,source},{...deps({source:account({tokenAmount:{amount:'1000',decimals:0}})}).deps,
+    fetchJson:async(url)=>url.startsWith('https://api.jup.ag')?order({outAmount:'3'}):market(tinyToken,{solana:{usd:150,last_updated_at:now}})(url)});
+  assert.equal(tiny.market.markMicros,'2');
+  assert.equal(tiny.market.bidMicros,'0');
+  assert.equal(tiny.market.bidPercent,'22%');
+  assert.equal(tiny.market.bidRelation,'bid_below_mark');
 });
 
 test('a closing receipt signature reopens the whole exit without a wallet: memo, close, swap and the holder\'s SOL changes',async()=>{
@@ -166,8 +195,8 @@ test('only fees the holder pays count against the sale, and a positive fee with 
 
 test('CoinGecko observations stay out of the anchored evidence, keep exact decimals and survive a failed SOL price',async()=>{
   const big=()=>deps({source:account({tokenAmount:{amount:'10000000000000000000',decimals:0}}),quote:order({inAmount:'10000000000000000000'})}).deps;
-  const priced=(price:unknown,sol:unknown={solana:{usd:150}})=>async(url:string)=>
-    url.includes('/simple/price')?(sol instanceof Error?Promise.reject(sol):{status:200,payload:sol}):url.includes('/networks/solana/tokens/')?{status:200,payload:{data:{attributes:{price_usd:price,total_reserve_in_usd:null}}}}:order({inAmount:'10000000000000000000'});
+  const priced=(price:unknown,sol:unknown={solana:{usd:150,last_updated_at:Date.parse('2026-12-11T12:00:00.000Z')/1000}})=>async(url:string)=>
+    url.includes('/simple/price')?(sol instanceof Error?Promise.reject(sol):{status:200,payload:sol}):url.includes('/networks/solana/tokens/')?{status:200,payload:{data:{id:'solana_'+mint,type:'token',attributes:{address:mint,price_usd:price,total_reserve_in_usd:null}}}}:order({inAmount:'10000000000000000000'});
   for(const [price,micros] of [['0.0000001','1000000000000000000'],['1e-7','1000000000000000000'],[1e-7,'1000000000000000000'],['0.0000000000000000009','9000000'],['9E-19','9000000']] as const){
     const r=await exitOrder({wallet,source},{...big(),fetchJson:priced(price)});
     assert.equal(r.market.markMicros,micros,String(price));

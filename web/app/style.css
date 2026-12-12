@@ -200,6 +200,20 @@ dialog{max-height:calc(100dvh - 32px)}
 .recorded-case.control{background:#f4f3ec;border-style:dashed}
 .fee-answer{font-size:1.02rem;font-weight:800;margin:6px 0 2px}
 .fee-answer.sell{color:#1d6b45}.fee-answer.burn{color:#9a3d1c}.fee-answer.none{color:#5c5b52}
+.verdict-lines{line-height:1.45;margin-bottom:8px}
+.verdict-lines p{margin:3px 0}
+.verdict-lines p:last-child{color:var(--muted)}
+.verdict-details summary,.developer-tools summary,.technical-evidence summary{width:fit-content;cursor:pointer;color:var(--muted);text-decoration:underline;text-underline-offset:.2em;padding-block:6px}
+summary:focus-visible{outline:2px solid #d45e3b;outline-offset:3px}
+.developer-tools{margin-bottom:10px;font-size:.76rem}
+.developer-tools .connect-controls{margin-top:4px}
+.technical-evidence summary{margin:0 15px 6px;font-size:.76rem}
+.review-packet>.verdict-lines,.review-packet>.verdict-details{padding-inline:15px}
+.review-packet>.verdict-lines{padding-top:7px}
+.batch-summary p{margin:6px 0;font-size:.84rem;line-height:1.4}
+.batch-summary p:first-child{font-size:1.02rem}
+.control-panel .gaps{margin:10px 0 0;padding-left:17px;font-size:.78rem;line-height:1.45;overflow-wrap:anywhere}
+.control-panel .gaps li+li{margin-top:7px}
 .recorded-case .break-even{line-height:1.4;margin:6px 0}
 .review-packet .keep dd{font-family:inherit;max-width:60%}
 .preview-panel .micro{margin:12px 0 0}
@@ -212,3 +226,4 @@ dialog{max-height:calc(100dvh - 32px)}
 .exit-record{border-top:1px solid var(--rim);padding:4px 15px 12px;font-size:.78rem;line-height:1.45}
 .exit-record .hash{overflow-wrap:anywhere}
 @media (max-width:620px){.recorded-pair{grid-template-columns:1fr}}
+@media (max-width:470px){.hero-actions{flex-wrap:wrap;gap:4px 8px}.hero-actions .text-button{padding-inline:2px}}

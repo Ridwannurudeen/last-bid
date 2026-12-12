@@ -2,7 +2,7 @@
 
 **Last Bid checks whether a Solana balance can cover the cost of selling, and shows what the holder can document.**
 
-Wallet cleaners burn tokens they call dead. Some decide from price, value or pool reserves alone. Last Bid asks Jupiter for the live bid on the exact balance, with the holder as the taker, and simulates that sale. It counts only the fees the holder pays and compares selling and closing the account against burning and closing it. The answer is sell, burn, tie, "depends on the fill" or "can't say". CoinGecko's on-chain data shows where a market-data rule would have called the balance dead, and it supplies the cost basis. If the holder sells, the emptied account is closed with a memo receipt. Anyone can reopen that receipt from its signature. Not tax advice.
+Wallet cleaners burn tokens they call dead. Some decide from price, value or pool reserves alone. Last Bid asks Jupiter for the live bid on the exact balance, with the holder as the taker, and simulates that sale. It compares selling and closing against burning and closing, using the holder's fees and provisionally counting charges with an unknown payer. CoinGecko shows which balances an illustrative market rule flags as worthless and which are still estimated to pay more if sold. If the holder sells, the emptied account closes with a memo receipt. A public lookup reads the receipt from its close signature. Not tax advice.
 
 **Live app:** <!-- LIVE-APP-URL --> · **Demo video:** <!-- VIDEO-URL --> · **Repository:** <!-- REPO-URL -->
 
@@ -12,21 +12,21 @@ Wallet cleaners burn tokens they call dead. Some decide from price, value or poo
 | --- | --- | --- |
 | ![Example mode on desktop: two recorded balances answer "Would this bid cover the fees?"](web/docs/screenshots/01-exit-desk.png) | ![The same view on a 375 px phone](web/docs/screenshots/02-exit-desk-mobile.png) | ![All three recorded cards, including the WarHound control and the method note](web/docs/screenshots/03-fee-question.png) |
 
-## 60-second judge route
+## Judge route
 
 No wallet needed. Use the live app or a local run (see [Run it locally](#run-it-locally)).
 
-1. **Example (10 s).** Open the app and press **See three real examples**. The page asks one question: **"Would this bid cover the fees?"** It shows two balances from one public wallet, recorded on 10 and 11 Dec, both unsigned. These cards need no key:
+1. **Example.** Press **See three real examples**. Each card leads with the answer, estimated difference in SOL, and simulation status. The estimates below use the 11 Dec quotes and reported fees:
    - **Solana Inu:** the 11 Dec quote beat Jupiter's reported swap fees by an estimated **+41,544 lamports**.
    - **Super Inu Protocol:** the quote fell short by **−6,663 lamports**.
 
-   Each card has a break-even line: how much unstated cost would flip the answer. A third card, **WarHound**, is the control. It had the largest bid of the three, and its sale still failed simulation. A quote alone is not a sale.
-2. **Live scan (40 s).** Switch to **Live scan** and paste any public Solana address, such as your own. <!-- DEMO-ADDRESS -->
-   - Without a CoinGecko key on the server, the bid's dollar value shows as unknown, but the check still runs. Market data then comes from public GeckoTerminal.
-   - Expand a holding that has a Jupiter bid and press **Check the last bid (no wallet)**. The server asks Jupiter for the exact balance with that address as taker and simulates the sale over read-only RPC. It shows the quote, the fees the holder pays, the simulation result, the verdict and any missing evidence, each separately.
-   - Press **Compare the market mark and cost basis** to see CoinGecko's mark beside the bid and three kinds of cost basis.
+   A third card, **WarHound**, had the largest bid of the three and failed simulation. **Show comparison details** opens the evidence and break-even calculation. Developer tools and the synthetic portfolio are available under **Developer**.
+2. **Live scan.** Paste any public Solana address, such as your own. <!-- DEMO-ADDRESS -->
+   - Press **Check routed balances**. Last Bid checks up to eight loaded Jupiter SOL routes one at a time, with progress and a **Stop checks** button. It reports how many balances the illustrative rule flags as worthless, how many of those favour selling, and their total estimated margin over burning. It also counts apparently valuable balances that failed simulation and all balances that could not be checked. The rule flags tokens with no reported price or under $500 in indexed reserves. Missing market responses are inconclusive.
+   - Expand a routed holding and press **Check the last bid (no wallet)** for its answer. **Show comparison details** opens the quote, fees, simulation and missing evidence. **Compare the market mark and cost basis** uses the holder check's quote, converted bid and share of the market mark when available, alongside three kinds of cost basis. Before a holder check, the detailed comparison labels its Jupiter scan bid.
+   - Without a CoinGecko key, the initial holdings scan leaves dollar bid values unknown and uses public GeckoTerminal for token market data. The holder check and the detailed market comparison can show a dollar bid with a fresh public CoinGecko SOL/USD rate.
    - Nothing returned can be signed. Signing happens only in **Mainnet sell**, with the holder's own wallet.
-3. **Receipt lookup (10 s).** Scroll to **Find a finalized sale**, paste a receipt signature and press **Find sale**. <!-- REAL-SALE --> No mainnet receipt exists yet, so there is nothing to reopen until the first real sale is signed. The reader and its CSV, PDF and JSON exports are tested on fixtures.
+3. **Receipt lookup.** Scroll to **Find a finalized sale**, paste a receipt signature and press **Find sale**. <!-- REAL-SALE --> The reader and its CSV, PDF and JSON exports are tested on fixtures. A real mainnet receipt signature is still pending.
 
 ## How it works
 
@@ -34,16 +34,16 @@ No wallet needed. Use the live app or a local run (see [Run it locally](#run-it-
 2. **Ask for the bid.** It requests a Jupiter Swap v2 order to SOL for the full balance, with the holder as taker. JupiterZ quotes are excluded, because they need a market maker's co-signature.
 3. **Count what the holder pays.** Charges paid by someone else are left out. A positive charge with no stated payer is counted against the holder, and like a charge with no amount, it marks the fees incomplete, so the answer becomes "can't say".
 4. **Compare two exits.** Selling then closing the account is compared with burning then closing it. Both closes are assumed to cost one 5,000-lamport signature. The account deposit comes back either way, so it cancels out. **Keep** is shown as a third option and is not ranked.
-5. **Simulate.** The unsigned transaction is simulated with `sigVerify: false` and a replaced blockhash. The token account must be shown empty afterwards; if the simulation cannot show that, it counts as unavailable, not passed. A failed simulation is never shown as a win, and the sale is refused before the wallet opens. If the simulated wallet change disagrees with the quote, the simulation wins, but a simulated win that loses at Jupiter's minimum output still reads "depends on the fill". The wallet-free check and the signing screen show the same simulation.
+5. **Simulate.** The unsigned transaction is simulated with `sigVerify: false` and a replaced blockhash. The result must show the source account empty or closed. A failure is shown explicitly and blocks that sale before the wallet opens. An unavailable simulation or missing simulated wallet change leaves the decision unknown. The wallet-free check and signing review use the same decision logic on their respective orders.
 6. **Give one answer:**
 
 | Verdict | When |
 | --- | --- |
-| Sell | Selling beats burning after the holder's fees, at the quote and, when Jupiter states one, at the minimum output |
-| Burn | Burning leaves the holder better off |
-| Tie | The two exits come out exactly even |
-| Depends on the fill | Selling wins at the quote but not at Jupiter's minimum output after slippage |
-| Can't say | The fees are incomplete. The break-even line shows what would decide it |
+| Sell | Simulation estimates that selling beats burning after fees, including at the minimum output when Jupiter states one |
+| Burn | Simulation estimates that burning leaves the holder better off |
+| Tie | Simulation estimates the same outcome for both exits |
+| Depends on the fill | Simulation favours selling and the stated minimum output erases its advantage |
+| Can't say | The fees or simulation evidence are incomplete |
 
 7. **Sell and keep a receipt (Mainnet sell only).** The holder signs the Jupiter swap. Then the holder signs a second transaction that closes the emptied account and writes a memo. The memo holds the evidence hash and the swap signature. The browser checks both transactions before the wallet is asked: the holder must be the only signer and payer, and the close may only return the deposit to the holder. The server never signs your Jupiter swap or close. If the page reloads between the two steps, the saved record lets the holder finish the close without selling twice.
 
@@ -53,8 +53,8 @@ No wallet needed. Use the live app or a local run (see [Run it locally](#run-it-
 
 | Endpoint | What it does in Last Bid |
 | --- | --- |
-| `/simple/price?ids=solana` | Converts the Jupiter SOL bid to dollars. Without a fresh rate, the scan leaves the bid's dollar value unknown. |
-| `/onchain/networks/solana/tokens/{mint}` | The market mark beside the bid: `price_usd` × the decimal-adjusted balance, reserves summed across indexed pools, 24-hour volume and last trade. This drives the line "A cleaner that burns tokens with no price or under $500 of reserves would burn this one." |
+| `/simple/price?ids=solana` | Converts the Jupiter SOL bid to dollars using a timestamp-checked rate. A missing or stale rate leaves the dollar bid unknown. |
+| `/onchain/networks/solana/tokens/{mint}` | Provides the market mark for the exact balance, reserves summed across indexed pools, 24-hour volume and last trade. Price and reserves drive the illustrative rule used in the wallet-wide comparison. |
 | `/onchain/networks/solana/tokens/{mint}/pools` | Checks indexed pool reserves, but only after a dust or no-route quote. |
 | `/onchain/networks/solana/tokens/{mint}/trades`, `/onchain/networks/solana/pools/{pool}/trades` | Seven-day activity, checked only when pool reserves are low. Missing coverage stays unknown. It never counts as inactive. |
 | `/onchain/networks/solana/wallets/{address}/trades` | Wallet trades for the **wallet estimate**, and for a **confirmed buy** into the exact account. |
@@ -76,7 +76,7 @@ Without a key, token data falls back to public [GeckoTerminal](https://www.gecko
 - Reads token accounts and raw balances under both the SPL Token and Token-2022 programs, with exact mint and account identity.
 - Simulates the holder's own unsigned Jupiter transaction on mainnet before any approval.
 - Mainnet sell: the holder signs two transactions with a Wallet Standard browser wallet. The first is the Jupiter swap. The second closes the empty token account and writes a Memo program receipt: `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`. No wallet has yet been tested end to end by a person.
-- Receipt lookup starts from the close signature. It rereads the memo, the close and the referenced swap at finalized commitment. Then it reports the wallet's observed SOL change in each transaction and the net change across both.
+- Receipt lookup starts from the close signature. It rereads the memo and both finalized transactions, verifies the close and depletion of the observed token balance, and reports the wallet's SOL change. Venue attribution comes from the recorded evidence when available. The reader verifies balance changes and account scope.
 
 ## Others in this space
 
@@ -88,7 +88,7 @@ Several tools already sell small balances instead of burning them. The rules bel
 - **SOLTidy** quotes full balances through Jupiter and hides outputs below 25,000 lamports, which its home cleanup offers to burn. Its Sell Dust tool shows estimated net proceeds and simulates the sale and close together.
 - **last-call** and **sol-cleanup** classify balances for burn from reserves under $500, or liquidity under $1,000 or value under $0.10.
 
-Last Bid compares sell against burn per exact balance, counting only the fees the holder pays. It shows the break-even and simulates the sale, all without a wallet. Its receipt can be reopened from one signature.
+Last Bid compares sell against burn per exact balance, excluding charges attributed to another payer and treating unattributed positive charges as provisional. It shows the break-even and simulates the sale, all without a wallet. The fixture-tested receipt lookup starts from one close signature.
 
 ## Evidence and limits
 
@@ -97,7 +97,7 @@ Last Bid compares sell against burn per exact balance, counting only the fees th
 - "Beat the fees" means quoted output minus reported swap fees. Close and burn costs are not included.
 - That run did not check signer count or the source account's end state. The current check does both.
 
-**Recorded examples** ([source rows](census/execution-check-2026-12-11.json), [model](web/ui/model.ts)). The +41,544 and −6,663 lamport figures are estimated margins: the 11 Dec quoted output minus Jupiter's reported swap fees. They are not payouts. WarHound's bid is the largest of these three examples, not of the study.
+**Recorded examples** ([source rows](census/execution-check-2026-12-11.json), [model](web/ui/model.ts)). The sub-cent quotes are from 10 Dec. The new quotes, reported swap fees and unsigned simulations are from 11 Dec. The +41,544 and −6,663 lamport margins use those 11 Dec estimates. WarHound had the largest bid of the three examples. The CoinGecko values are separate 12 Dec observations recorded in the model. The census retains the earlier quote and simulation records.
 
 **Holdout comparison** ([protocol](docs/proof/comparison.md)). The protocol was written and committed before any holdout observation. It compares the full rule with simpler gross floors and fee rules, on up to five independent consenting holders. Recruitment runs until 14 Dec 08:00 UTC. <!-- STUDY-RESULTS --> The study has not run yet, so there are no results to report.
 
@@ -123,7 +123,7 @@ npm run dev:web
 
 In Windows PowerShell, use `npm.cmd run setup` and `npm.cmd run dev:web` if execution policy blocks the npm shim. Open [localhost:3000](http://localhost:3000).
 
-- **`dev:web` strips every provider key.** Example mode and the wallet-free check work. Without a CoinGecko key the bid's dollar value shows as unknown and market data comes from public GeckoTerminal.
+- **`dev:web` strips provider keys.** Example and the wallet-free check are available. Keyless inventory dollar values stay unknown. Token market data uses GeckoTerminal, and the detailed comparison and holder check can convert a bid with a fresh public CoinGecko SOL/USD rate.
 - **For CoinGecko data and cost basis**, copy [`.env.example`](.env.example) to `web/.env.local` and set `COINGECKO_API_KEY` (a Pro or Analyst key). `JUPITER_API_KEY` and `MAINNET_RPC_URL` are optional. Then run `npm --prefix web run dev`.
 
 Never commit keys. The template holds names only.
@@ -145,7 +145,9 @@ On 12 Dec at commit `7caffbe`:
 `npm run test:ci` also builds the web app and runs a loopback HTTP smoke. The browser smoke (`web/tests/browser-smoke.cjs`) covers these cases against a running server:
 - cold entry, keyboard use and a 375 px layout;
 - provider failure;
-- that the wallet-free check never offers a signing button.
+- serial batch progress, stop, market classifications and unavailable outcomes;
+- answer-first review and keyboard access to comparison details and Developer tools;
+- the wallet-free check's holder-specific market comparison and absence of signing controls.
 
 ## Appendix: Devnet program
 

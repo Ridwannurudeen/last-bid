@@ -70,18 +70,23 @@ async function marketMark(
     h.mint;
   const priceUrl =
     (pro ? "https://pro-api.coingecko.com" : "https://api.coingecko.com") +
-    "/api/v3/simple/price?ids=solana&vs_currencies=usd";
+    "/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true";
   const source = pro ? "coingecko" : "geckoterminal";
   const [token, sol] = await Promise.allSettled([
-    deadline(deps.fetchJson(url, headers)),
+    deadline(deps.fetchJson(url, headers)).then((read) => ({ ...read, at: deps.now() })),
     deadline(deps.fetchJson(priceUrl, headers)),
   ]);
-  const at = deps.now();
-  const a =
+  const at = token.status === "fulfilled" ? token.value.at : deps.now();
+  const tokenData =
     token.status === "fulfilled" && token.value.status === 200
-      ? token.value.payload?.data?.attributes
+      ? token.value.payload?.data
       : null;
-  if (!a || typeof a !== "object")
+  const a = tokenData?.attributes;
+  if (
+    tokenData?.id !== "solana_" + h.mint ||
+    tokenData.type !== "token" ||
+    a?.address !== h.mint
+  )
     return {
       available: false,
       source,
@@ -92,11 +97,24 @@ async function marketMark(
           : "No token data was returned for this mint.",
       at,
     };
-  const price = decimal(a.price_usd);
-  const solUsd =
+  const price = decimal(a.price_usd), reserve = decimal(a.total_reserve_in_usd);
+  const solData =
     sol.status === "fulfilled" && sol.value.status === 200
-      ? decimal(sol.value.payload?.solana?.usd)
+      ? sol.value.payload?.solana
       : null;
+  const clock = Date.parse(deps.now()), timestamp = solData?.last_updated_at * 1000;
+  const rate = decimal(solData?.usd);
+  const solUsd = rate?.c && Number.isSafeInteger(solData.last_updated_at) &&
+    timestamp >= clock - 10 * 60 * 1000 && timestamp <= clock + 10000 &&
+    (pro || typeof solData.usd === "number") ? rate : null;
+  const trade = a.last_trade_timestamp;
+  const tradeSeconds = typeof trade === "string" && /^\d{1,12}$/.test(trade) ? Number(trade) : trade;
+  const mark = price && h.decimals !== null && h.decimals >= 0 && h.decimals <= 255
+    ? { c: price.c * BigInt(h.amount), s: price.s + BigInt(h.decimals) } : null;
+  const bid = solUsd ? { c: BigInt(outLamports) * solUsd.c, s: solUsd.s + 9n } : null;
+  const markScaled = mark && bid ? mark.c * 10n ** bid.s : null;
+  const bidScaled = mark && bid ? bid.c * 10n ** mark.s : null;
+  const share = markScaled && bidScaled !== null ? bidScaled * 100n / markScaled : null;
   return {
     available: true,
     source,
@@ -104,25 +122,19 @@ async function marketMark(
     priceUrl,
     name: text(a.name),
     symbol: text(a.symbol),
-    priceUsd: text(a.price_usd),
-    reserveUsd: text(a.total_reserve_in_usd),
-    volume24hUsd: text(a.volume_usd?.h24),
-    markMicros:
-      price === null || h.decimals === null
-        ? null
-        : String(
-            (price.c * BigInt(h.amount) * 1000000n) /
-              10n ** (price.s + BigInt(h.decimals)),
-          ),
+    priceUsd: price ? text(a.price_usd) : null,
+    reserveUsd: reserve ? text(a.total_reserve_in_usd) : null,
+    volume24hUsd: decimal(a.volume_usd?.h24) ? text(a.volume_usd.h24) : null,
+    lastTradeAt: Number.isSafeInteger(tradeSeconds) && tradeSeconds > 0 && tradeSeconds * 1000 <= Date.parse(at) + 120000
+      ? new Date(tradeSeconds * 1000).toISOString() : null,
+    markMicros: mark === null ? null : String((mark.c * 1000000n) / 10n ** mark.s),
     solUsdMicros:
       solUsd === null ? null : String((solUsd.c * 1000000n) / 10n ** solUsd.s),
-    bidMicros:
-      solUsd === null
-        ? null
-        : String(
-            (BigInt(outLamports) * solUsd.c * 1000000n) /
-              (1000000000n * 10n ** solUsd.s),
-          ),
+    solUsdAt: solUsd === null ? null : new Date(timestamp).toISOString(),
+    bidMicros: bid === null ? null : String((bid.c * 1000000n) / 10n ** bid.s),
+    bidPercent: share === null ? null : share === 0n && bidScaled! > 0n ? "under 1%" : String(share) + "%",
+    bidRelation: markScaled === null || bidScaled === null ? null :
+      bidScaled === markScaled ? "equal" : bidScaled < markScaled ? "bid_below_mark" : "bid_above_mark",
     at,
   };
 }

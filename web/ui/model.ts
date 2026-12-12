@@ -98,10 +98,21 @@ export function simulatedAdvantage(e:ExitTerms,s:SimulationView){
 export function shownVerdict(e:ExitTerms,s?:SimulationView){
   const v=exitComparison(e).verdict;
   if(s?.status==='failed')return 'failed' as const;
+  if(s&&(s.status==='unavailable'||s.solChangeLamports==null))return 'unknown' as const;
   const m=s&&v!=='unknown'?simulatedAdvantage(e,s):null;
   if(m===null)return v;
   const by=m>0n?'sell' as const:m<0n?'burn' as const:'tie' as const,floor=exitComparison(e).atMinimum;
   return by==='sell'&&floor!==null&&floor<=0n?'depends' as const:by;
+}
+export function exitAnswer(e:ExitTerms,s?:SimulationView){
+  const verdict=s?shownVerdict(e,s):'unknown';
+  const margin=s&&verdict!=='unknown'?simulatedAdvantage(e,s):null;
+  const headline={sell:'Selling was estimated to return more.',burn:'Burning was estimated to return more.',tie:'Selling and burning were estimated to cost the same.',depends:'The better choice depends on the fill.',failed:'This sale failed simulation.',unknown:'There is no clear answer for this balance.'}[verdict];
+  const amount=margin===null?'The difference is unknown.':verdict==='depends'?sols(margin)+' ahead in simulation. Selling loses its advantage at the minimum output.':margin===0n?'0 SOL difference.':sols(margin<0n?-margin:margin)+(margin>0n?' ahead of burning.':' ahead of selling.');
+  const certainty=verdict==='failed'?'The unsigned sale would not go through as quoted.':!e.quote.feesComplete?'Fees are incomplete, so the better choice is unknown.':
+    s?.status!=='passed'?'Unsigned simulation was unavailable.':margin===null?'The unsigned simulation did not report the wallet’s SOL change.':
+    'The unsigned simulation passed. No sale has been made.'+(e.quote.minOutLamports===null?' Jupiter gave no minimum output.':'');
+  return {verdict,headline,amount,certainty};
 }
 export function previewGaps(e:ExitTerms,market:{available:boolean;reason?:string},s:SimulationView){
   return [
@@ -123,17 +134,18 @@ export type Recorded={name:string;symbol:string;mint:string;amount:string;decima
   bidMicros:string;quotedAt:string;outLamports:string;feeLamports:string|null;simulated:'ok'|'failed';checkedAt:string;
   market:{priceUsd:string|null;reserveUsd:string;volume24hUsd:string;at:string};lesson:string};
 // Three balances from one public wallet: the 10 Dec scan and the 11 Dec unsigned simulation
-// (census/historical-gate-2026-12-10.json, census/execution-check-2026-12-11.json) and a CoinGecko read on 12 Dec.
+// (census/historical-gate-2026-12-10.json, census/execution-check-2026-12-11.json).
+// The market fields are separate 12 Dec observations. The census has no saved response for that read.
 export const recorded:Recorded[]=[
   {name:'Solana Inu',symbol:'SI',mint:'6VeWFMeM1d8jzwpfDbmtKBeBo858TTARZo2fiwzK4p5J',amount:'22782531489555220',decimals:9,costMicros:'555788810',costSource:'Verified Solana swap, priced with CoinGecko history',
     bidMicros:'2844',quotedAt:'2026-12-10T10:09:05Z',outLamports:'47682',feeLamports:'6138',simulated:'ok',checkedAt:'2026-12-11T19:19:47Z',
-    market:{priceUsd:null,reserveUsd:'2.01',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'Market data calls it dead. The quote still beat the reported fees, so selling was estimated to return more than burning.'},
+    market:{priceUsd:null,reserveUsd:'2.01',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'The 12 Dec market observation showed no price. The 11 Dec quote beat the reported fees, so selling was estimated to return more than burning.'},
   {name:'Super Inu Protocol',symbol:'SI',mint:'Da5eYVWVGDrruccvTfoCVjisyDJ3fLzwjXCTdujwbcCW',amount:'28736608626127',decimals:6,costMicros:'329392609',costSource:'CoinGecko wallet trades',
     bidMicros:'122',quotedAt:'2026-12-10T10:09:54Z',outLamports:'2045',feeLamports:'8708',simulated:'ok',checkedAt:'2026-12-11T19:19:57Z',
-    market:{priceUsd:null,reserveUsd:'0.0000005',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'A bid exists, but the fees are larger. Burning is the better choice here.'},
+    market:{priceUsd:null,reserveUsd:'0.0000005',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'The 12 Dec market observation showed no price. On 11 Dec, the reported fees exceeded the bid.'},
   {name:'WarHound',symbol:'WRHND',mint:'GTZPzH1b6TGm62WbGYcCT4BhvVBhBRtYQqx7rSzwpump',amount:'2644814473',decimals:6,costMicros:null,costSource:null,
     bidMicros:'12725',quotedAt:'2026-12-10T10:12:26Z',outLamports:'225337',feeLamports:null,simulated:'failed',checkedAt:'2026-12-11T19:20:35Z',
-    market:{priceUsd:'0.0000046',reserveUsd:'3282.72',volume24hUsd:'10.82',at:'2026-12-12T06:10Z'},lesson:'The largest bid of these three and live reserves on 12 Dec, yet the 11 Dec sale failed simulation. A quote alone is not a sale.'},
+    market:{priceUsd:'0.0000046',reserveUsd:'3282.72',volume24hUsd:'10.82',at:'2026-12-12T06:10Z'},lesson:'WarHound had the largest 11 Dec bid of these three and failed simulation that day. The separate 12 Dec market observation showed indexed reserves.'},
 ];
 // The exit saved for recovery in this browser keeps the sale, never the provider market data.
 export function recoveryRecord<T extends {row:{mint:string;address:string;amount:string;decimals:number};order:object}>(x:T,wallet:string){
@@ -155,26 +167,55 @@ export function usdText(s:string|null|undefined){
 }
 export const gapText=(ms:number|null|undefined)=>typeof ms!=='number'||!Number.isFinite(ms)||ms<0?'unavailable':ms<60000?(ms/1000).toFixed(1)+' s':(ms/60000).toFixed(1)+' min';
 type Lots={amount?:string|null;costMicros?:string|null;lots?:unknown[]};
-export type MarketComparison={sourceAccount:string;mint:string;market:{source:string;at:string;available:boolean;priceUsd:string|null;indexedPoolReservesUsd:string|null;volume24hUsd:string|null;lastTradeAt:string|null};
+export type MarketComparison={sourceAccount:string;mint:string;amountRaw?:string;market:{source:string;at:string;available:boolean;priceUsd:string|null;indexedPoolReservesUsd:string|null;volume24hUsd:string|null;lastTradeAt:string|null};
   bid:{kind:string;outLamports:string|null;at:string|null};solUsd:{source:string;usd:string;at:string;url:string}|null;observationGapMs:number|null;markUsd:string|null;bidUsd:string|null;agreement:string;relation:string|null};
 export type CostBasis={walletEstimate:Lots&{complete?:boolean}|null;confirmedPurchase:{source:string;sourceAccount:string;signature:string;amount:string;paidMint:string;paidAmount:string;usdMicros?:string|null}|null;
   remainingLots:Lots&{priceReferences?:unknown[];reason?:string|null}|null};
+export type ExitMarket={available:boolean;source:string;url?:string;reason?:string;priceUsd?:string|null;reserveUsd?:string|null;volume24hUsd?:string|null;markMicros?:string|null;bidMicros?:string|null;bidPercent?:string|null;bidRelation?:string|null;solUsdMicros?:string|null;solUsdAt?:string|null;lastTradeAt?:string|null;at:string};
+export function marketRule(m:ExitMarket){
+  if(!m.available)return 'unknown' as const;
+  const reserve=m.reserveUsd?.trim()?Number(m.reserveUsd):NaN;
+  const known=Number.isFinite(reserve)&&reserve>=0;
+  return !m.priceUsd||known&&reserve<500?'worthless' as const:known?'valuable' as const:'unknown' as const;
+}
+export function scanDecision(check?:{terms:ExitTerms;market:ExitMarket;simulation:SimulationView}){
+  const market=check?marketRule(check.market):null;
+  if(!check||check.simulation.status==='unavailable'||check.simulation.status==='passed'&&check.simulation.solChangeLamports==null)
+    return {market,verdict:'unchecked' as const,margin:null};
+  const verdict=shownVerdict(check.terms,check.simulation);
+  return {market,verdict,margin:verdict==='unknown'?null:simulatedAdvantage(check.terms,check.simulation)};
+}
+export function summarizeScanDecisions(rows:ReturnType<typeof scanDecision>[]){
+  const wins=rows.filter(r=>r.market==='worthless'&&r.verdict==='sell'&&r.margin!==null);
+  return {worthless:rows.filter(r=>r.market==='worthless').length,sell:wins.length,margin:wins.length?wins.reduce((total,r)=>total+r.margin!,0n):null,
+    failedValuable:rows.filter(r=>r.market==='valuable'&&r.verdict==='failed').length,notChecked:rows.filter(r=>r.verdict==='unchecked').length,
+    marketUnknown:rows.filter(r=>r.market==='unknown').length};
+}
+export function marketNumbers(m:ExitMarket,outLamports:string){
+  const mark=isUInt(m.markMicros)?BigInt(m.markMicros):null,bid=isUInt(m.bidMicros)?BigInt(m.bidMicros):null;
+  const belowPrecision=bid===0n&&outLamports!=='0';
+  return {mark,bidText:belowPrecision?'<$0.000001':bid===null?'unavailable':fineMoney(m.bidMicros),percent:m.bidPercent??null,relation:m.bidRelation??null};
+}
 const when=(at:string|null|undefined)=>at?at.slice(0,16).replace('T',' ')+' UTC':'time unknown';
 const sourceName=(s:string)=>s==='coingecko_trades'?'CoinGecko wallet trades':s==='rpc_derived'?'Solana transaction':'unknown source';
 // Display-only view of the scan's CoinGecko mark against the Jupiter bid and its three cost-basis kinds.
 // It is never stored, saved for recovery or exported.
-export function evidenceView(j:{marketComparison?:MarketComparison|null;costBasis?:CostBasis|null}|null,source:string,mint:string){
+export function evidenceView(j:{marketComparison?:MarketComparison|null;costBasis?:CostBasis|null}|null,source:string,mint:string,holder?:{quote:{outLamports:string;at:string};market:ExitMarket},expectedAmount?:string){
   const m=j?.marketComparison;
-  if(!m||m.sourceAccount!==source||m.mint!==mint)return null;
-  const coingecko=m.market.source==='coingecko',c=j?.costBasis,p=c?.confirmedPurchase&&c.confirmedPurchase.sourceAccount===source?c.confirmedPurchase:null;
+  if(!m||m.sourceAccount!==source||m.mint!==mint||expectedAmount!==undefined&&m.amountRaw!==expectedAmount)return null;
+  const coingecko=(holder?.market.source??m.market.source)==='coingecko',c=j?.costBasis,p=c?.confirmedPurchase&&c.confirmedPurchase.sourceAccount===source?c.confirmedPurchase:null;
+  const market=holder?.market,amounts=holder?marketNumbers(holder.market,holder.quote.outLamports):null;
+  const lastTrade=market?market.lastTradeAt:m.market.lastTradeAt;
+  const relation=amounts?amounts.relation:m.relation??(m.agreement==='agree'?'equal':null);
   const lots=(x:Lots|null|undefined)=>Array.isArray(x?.lots)?x.lots.length:0;
   const paid=(x:NonNullable<typeof p>)=>isUInt(x.paidAmount)?x.paidMint==='So11111111111111111111111111111111111111112'?sols(x.paidAmount):x.paidMint==='EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'?units(x.paidAmount,6)+' USDC':'unknown amount':'unknown amount';
   return {
-    comparison:{provider:coingecko?'CoinGecko':'GeckoTerminal',providerUrl:coingecko?'https://www.coingecko.com/en/api':'https://www.geckoterminal.com/',marketAt:m.market.at,bidAt:m.bid.at,
-      mark:usdText(m.markUsd),bid:usdText(m.bidUsd),bidLamports:m.bid.outLamports,
-      agreement:m.agreement==='agree'?'The bid equals the market mark exactly.':m.relation==='bid_below_mark'?'The bid is below the market mark.':m.relation==='bid_above_mark'?'The bid is above the market mark.':'Comparison unavailable: a mark or a SOL rate is missing.',
-      gap:gapText(m.observationGapMs),solRate:m.solUsd?usdText(m.solUsd.usd)+' per SOL, CoinGecko, '+when(m.solUsd.at):'unavailable',
-      reserves:m.market.available?usdText(m.market.indexedPoolReservesUsd):'unavailable',volume:m.market.available?usdText(m.market.volume24hUsd):'unavailable',lastTrade:m.market.lastTradeAt?when(m.market.lastTradeAt):'unavailable'},
+    comparison:{provider:coingecko?'CoinGecko':'GeckoTerminal',providerUrl:coingecko?'https://www.coingecko.com/en/api':'https://www.geckoterminal.com/',marketAt:market?.at??m.market.at,bidAt:holder?.quote.at??m.bid.at,
+      mark:market?(market.markMicros==='0'?'<$0.000001':isUInt(market.markMicros)?fineMoney(market.markMicros):'unavailable'):usdText(m.markUsd),bid:amounts?.bidText??usdText(m.bidUsd),bidLamports:holder?.quote.outLamports??m.bid.outLamports,
+      ...(holder?{percent:amounts?.percent??null}:{}),
+      agreement:relation==='equal'?'The bid equals the market mark exactly.':relation==='bid_below_mark'?'The bid is below the market mark.':relation==='bid_above_mark'?'The bid is above the market mark.':'Comparison unavailable: a mark or a SOL rate is missing.',
+      gap:gapText(holder&&market?(market.available?Math.abs(Date.parse(market.at)-Date.parse(holder.quote.at)):null):m.observationGapMs),solRate:market?(isUInt(market.solUsdMicros)?money(market.solUsdMicros)+' per SOL, CoinGecko, '+when(market.solUsdAt):'unavailable'):m.solUsd?usdText(m.solUsd.usd)+' per SOL, CoinGecko, '+when(m.solUsd.at):'unavailable',
+      reserves:market?usdText(market.reserveUsd):m.market.available?usdText(m.market.indexedPoolReservesUsd):'unavailable',volume:market?usdText(market.volume24hUsd):m.market.available?usdText(m.market.volume24hUsd):'unavailable',lastTrade:lastTrade?when(lastTrade):'unavailable'},
     cost:[
       {kind:'Wallet estimate',cost:isUInt(c?.walletEstimate?.costMicros)?money(c!.walletEstimate!.costMicros):'unavailable',signature:null,
         detail:c?.walletEstimate?lots(c.walletEstimate)+' lots from CoinGecko wallet trades across the whole wallet · history '+(c.walletEstimate.complete?'complete':'incomplete'):'unavailable'},

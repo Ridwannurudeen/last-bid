@@ -98,7 +98,7 @@ test('the shown verdict defers to the simulation: a failed sale is never called 
   const terms=(out='40000')=>({quote:{outLamports:out,minOutLamports:'39000',networkFeeLamports:'6000',feesComplete:true},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}});
   assert.equal(shownVerdict(terms()),'sell');
   assert.equal(shownVerdict(terms(),{status:'failed'}),'failed');
-  assert.equal(shownVerdict(terms(),{status:'unavailable',reason:'down'}),'sell');
+  assert.equal(shownVerdict(terms(),{status:'unavailable',reason:'down'}),'unknown');
   assert.equal(shownVerdict(terms(),{status:'passed',solChangeLamports:'34000'}),'sell');
   assert.equal(shownVerdict(terms(),{status:'passed',solChangeLamports:'-1'}),'burn');
   assert.equal(shownVerdict(terms(),{status:'passed',solChangeLamports:'0'}),'tie');
