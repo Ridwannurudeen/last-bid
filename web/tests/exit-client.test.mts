@@ -45,3 +45,13 @@ test('the browser recomputes the evidence hash it will anchor',async()=>{
   const evidence={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:wallet.toBase58(),source:source.toBase58(),quote:{outLamports:'40',at:'2026-12-11T00:00:00Z'}};
   assert.equal(await exitEvidenceHash(evidence),hash(evidence));
 });
+
+test('the sell-or-burn comparison counts the close and burn fees, calls a tie a tie and refuses to judge incomplete fees',async()=>{
+  const {exitComparison,recorded}=await import('../ui/model.ts');
+  const terms=(out:string,fees=true,min:string|null='30000')=>({quote:{outLamports:out,minOutLamports:min,networkFeeLamports:'6000',feesComplete:fees},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}});
+  assert.deepEqual(exitComparison(terms('40000')),{advantage:34000n,atMinimum:24000n,verdict:'sell'});
+  assert.equal(exitComparison(terms('6000')).verdict,'tie');
+  assert.equal(exitComparison(terms('2045')).verdict,'burn');
+  assert.deepEqual(exitComparison(terms('40000',false,null)),{advantage:34000n,atMinimum:null,verdict:'unknown'});
+  for(const r of recorded)if(r.feeLamports)assert.equal(BigInt(r.outLamports)-BigInt(r.feeLamports),r.name==='Solana Inu'?41544n:-6663n);
+});

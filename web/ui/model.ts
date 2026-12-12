@@ -73,3 +73,33 @@ export function receiptCsv(items:Receipt[]) {
   return [['Network','Finalized (observed UTC)','Wallet','Mint','Token account','Raw units','Decimals','Price (lamports)','Account rent returned (lamports)','Vault/transaction program charge (lamports)','Network fee (lamports)','Evidence hash','Signature'],
     ...items.map(r=>['Solana '+clusterName(r.cluster),r.finalizedAt,r.wallet,r.mint,r.source,r.amount,String(r.decimals),r.summary.priceLamports,r.summary.rentRefundLamports,r.summary.feeLamports,r.summary.networkFeeLamports,r.evidenceHash,r.signature])].map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
+export type ExitTerms={quote:{outLamports:string;minOutLamports:string|null;networkFeeLamports:string;feesComplete:boolean};closeFeeLamports:string;burnAlternative:{feeLamports:string}};
+// Sell-and-close against burn-and-close. Both return the same account deposit, so it cancels.
+export function exitComparison(e:ExitTerms){
+  const sale=(out:string)=>BigInt(out)-BigInt(e.quote.networkFeeLamports)-BigInt(e.closeFeeLamports)+BigInt(e.burnAlternative.feeLamports);
+  const advantage=sale(e.quote.outLamports);
+  return {advantage,atMinimum:e.quote.minOutLamports===null?null:sale(e.quote.minOutLamports),
+    verdict:!e.quote.feesComplete?'unknown' as const:advantage>0n?'sell' as const:advantage===0n?'tie' as const:'burn' as const};
+}
+export function fineMoney(value:string|null|undefined){
+  if(!isUInt(value))return 'Unknown';
+  const n=BigInt(value);
+  if(n>=10000n)return money(value);
+  return n===0n?'$0.00':'$'+(Number(n)/1e6).toPrecision(2);
+}
+export type Recorded={name:string;symbol:string;mint:string;amount:string;decimals:number;costMicros:string|null;costSource:string|null;
+  bidMicros:string;quotedAt:string;outLamports:string;feeLamports:string|null;simulated:'ok'|'failed';checkedAt:string;
+  market:{priceUsd:string|null;reserveUsd:string;volume24hUsd:string;at:string};lesson:string};
+// Three balances from one public wallet: the 10 Dec scan and the 11 Dec unsigned simulation
+// (census/historical-gate-2026-12-10.json, census/execution-check-2026-12-11.json) and a CoinGecko read on 12 Dec.
+export const recorded:Recorded[]=[
+  {name:'Solana Inu',symbol:'SI',mint:'6VeWFMeM1d8jzwpfDbmtKBeBo858TTARZo2fiwzK4p5J',amount:'22782531489555220',decimals:9,costMicros:'555788810',costSource:'Verified Solana swap, priced with CoinGecko history',
+    bidMicros:'2844',quotedAt:'2026-12-10T10:09:05Z',outLamports:'47682',feeLamports:'6138',simulated:'ok',checkedAt:'2026-12-11T19:19:47Z',
+    market:{priceUsd:null,reserveUsd:'2.01',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'Market data calls it dead. The bid still beats the fees, so selling returns more than burning.'},
+  {name:'Super Inu Protocol',symbol:'SI',mint:'Da5eYVWVGDrruccvTfoCVjisyDJ3fLzwjXCTdujwbcCW',amount:'28736608626127',decimals:6,costMicros:'329392609',costSource:'CoinGecko wallet trades',
+    bidMicros:'122',quotedAt:'2026-12-10T10:09:54Z',outLamports:'2045',feeLamports:'8708',simulated:'ok',checkedAt:'2026-12-11T19:19:57Z',
+    market:{priceUsd:null,reserveUsd:'0.0000005',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'A bid exists, but the fees are larger. Burning is the better choice here.'},
+  {name:'WarHound',symbol:'WRHND',mint:'GTZPzH1b6TGm62WbGYcCT4BhvVBhBRtYQqx7rSzwpump',amount:'2644814473',decimals:6,costMicros:null,costSource:null,
+    bidMicros:'12725',quotedAt:'2026-12-10T10:12:26Z',outLamports:'225337',feeLamports:null,simulated:'failed',checkedAt:'2026-12-11T19:20:35Z',
+    market:{priceUsd:'0.0000046',reserveUsd:'3282.72',volume24hUsd:'10.82',at:'2026-12-12T06:10Z'},lesson:'The biggest bid and live reserves, yet the sale failed simulation. A quote alone is not a sale.'},
+];
