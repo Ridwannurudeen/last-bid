@@ -24,26 +24,36 @@ const known = (x: unknown) => Number.isSafeInteger(x) && (x as number) >= 0;
 const fee = (x: unknown) => (known(x) ? BigInt(x as number) : 0n);
 // One signature at the Solana base fee: the close-and-memo receipt, or a burn-and-close.
 const BASE_FEE_LAMPORTS = "5000";
-const SCALE = 10n ** 18n;
-function scaled(x: unknown) {
+const MARKET_DEADLINE_MS = 4000;
+// A decimal or exponent string as an exact integer coefficient and power-of-ten scale.
+function decimal(x: unknown) {
   if (typeof x !== "string" && typeof x !== "number") return null;
-  let s = String(x);
-  if (/e/i.test(s)) {
-    const n = Number(s);
-    if (!Number.isFinite(n) || n < 0) return null;
-    s = n.toFixed(30);
-  }
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
+  const m = /^(\d+)(?:\.(\d*))?(?:e([+-]?\d{1,3}))?$/i.exec(String(x));
   if (!m) return null;
-  return (
-    BigInt(m[1]) * SCALE + BigInt(((m[2] ?? "") + "0".repeat(18)).slice(0, 18))
-  );
+  const digits = m[1] + (m[2] ?? ""),
+    scale = (m[2] ?? "").length - Number(m[3] ?? 0);
+  return scale < 0
+    ? { c: BigInt(digits) * 10n ** BigInt(-scale), s: 0n }
+    : { c: BigInt(digits), s: BigInt(scale) };
 }
 const text = (x: unknown) =>
   typeof x === "string" || typeof x === "number" ? String(x) : null;
+class Late extends Error {}
+function deadline<T>(work: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Late("Market data did not arrive in time.")),
+        MARKET_DEADLINE_MS,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
-// CoinGecko's on-chain view of the same balance, beside the executable bid. A missing mark is
-// recorded as unavailable and never blocks the sale.
+// CoinGecko's on-chain view of the same balance, shown beside the bid. It is kept out of the
+// anchored evidence, and a missing or slow read never blocks the sale.
 async function marketMark(
   deps: ExitDeps,
   h: { mint: string; amount: string; decimals: number | null },
@@ -61,59 +71,59 @@ async function marketMark(
     (pro ? "https://pro-api.coingecko.com" : "https://api.coingecko.com") +
     "/api/v3/simple/price?ids=solana&vs_currencies=usd";
   const source = pro ? "coingecko" : "geckoterminal";
+  const [token, sol] = await Promise.allSettled([
+    deadline(deps.fetchJson(url, headers)),
+    deadline(deps.fetchJson(priceUrl, headers)),
+  ]);
   const at = deps.now();
-  try {
-    const [token, sol] = await Promise.all([
-      deps.fetchJson(url, headers),
-      deps.fetchJson(priceUrl, headers),
-    ]);
-    const a = token.payload?.data?.attributes;
-    if (token.status !== 200 || !a || typeof a !== "object")
-      return {
-        available: false,
-        source,
-        url,
-        reason: "No token data was returned for this mint.",
-        at,
-      };
-    const price = scaled(a.price_usd);
-    const solUsd = sol.status === 200 ? scaled(sol.payload?.solana?.usd) : null;
-    return {
-      available: true,
-      source,
-      url,
-      priceUrl,
-      name: text(a.name),
-      symbol: text(a.symbol),
-      priceUsd: text(a.price_usd),
-      reserveUsd: text(a.total_reserve_in_usd),
-      volume24hUsd: text(a.volume_usd?.h24),
-      markMicros:
-        price === null || h.decimals === null
-          ? null
-          : String(
-              (price * BigInt(h.amount) * 1000000n) /
-                (SCALE * 10n ** BigInt(h.decimals)),
-            ),
-      solUsdMicros:
-        solUsd === null ? null : String((solUsd * 1000000n) / SCALE),
-      bidMicros:
-        solUsd === null
-          ? null
-          : String(
-              (BigInt(outLamports) * solUsd * 1000000n) / (1000000000n * SCALE),
-            ),
-      at,
-    };
-  } catch (e) {
+  const a =
+    token.status === "fulfilled" && token.value.status === 200
+      ? token.value.payload?.data?.attributes
+      : null;
+  if (!a || typeof a !== "object")
     return {
       available: false,
       source,
       url,
-      reason: e instanceof Error ? e.message : "Market data unavailable.",
+      reason:
+        token.status === "rejected" && token.reason instanceof Error
+          ? token.reason.message
+          : "No token data was returned for this mint.",
       at,
     };
-  }
+  const price = decimal(a.price_usd);
+  const solUsd =
+    sol.status === "fulfilled" && sol.value.status === 200
+      ? decimal(sol.value.payload?.solana?.usd)
+      : null;
+  return {
+    available: true,
+    source,
+    url,
+    priceUrl,
+    name: text(a.name),
+    symbol: text(a.symbol),
+    priceUsd: text(a.price_usd),
+    reserveUsd: text(a.total_reserve_in_usd),
+    volume24hUsd: text(a.volume_usd?.h24),
+    markMicros:
+      price === null || h.decimals === null
+        ? null
+        : String(
+            (price.c * BigInt(h.amount) * 1000000n) /
+              10n ** (price.s + BigInt(h.decimals)),
+          ),
+    solUsdMicros:
+      solUsd === null ? null : String((solUsd.c * 1000000n) / 10n ** solUsd.s),
+    bidMicros:
+      solUsd === null
+        ? null
+        : String(
+            (BigInt(outLamports) * solUsd.c * 1000000n) /
+              (1000000000n * 10n ** solUsd.s),
+          ),
+    at,
+  };
 }
 
 async function holding(deps: ExitDeps, wallet: string, source: string) {
@@ -183,16 +193,31 @@ export async function exitOrder(
     p?.outputMint !== SOL ||
     p?.inAmount !== h.amount ||
     p?.taker !== wallet ||
-    (p?.signatureFeePayer !== undefined && p.signatureFeePayer !== wallet) ||
+    (typeof p?.signatureFeePayer === "string" &&
+      p.signatureFeePayer !== wallet) ||
     typeof p?.transaction !== "string" ||
     !p.transaction ||
     !raw(p?.outAmount)
   )
     throw Error("The sale quote could not be verified for this exact balance.");
+  const quotedAt = deps.now();
+  // Jupiter names a payer for each charge. Only the holder's own charges count against the
+  // sale; a positive charge with no stated payer is counted but leaves the fees incomplete.
+  const charges = (
+    [
+      ["signature", p.signatureFeeLamports, p.signatureFeePayer],
+      ["priority", p.prioritizationFeeLamports, p.prioritizationFeePayer],
+      ["rent", p.rentFeeLamports, p.rentFeePayer],
+    ] as const
+  ).map(([kind, lamports, payer]) => ({
+    kind,
+    lamports: known(lamports) ? String(lamports) : null,
+    payer: typeof payer === "string" ? payer : null,
+  }));
   const networkFeeLamports = String(
-    fee(p.signatureFeeLamports) +
-      fee(p.prioritizationFeeLamports) +
-      fee(p.rentFeeLamports),
+    charges
+      .filter((c) => c.payer === null || c.payer === wallet)
+      .reduce((sum, c) => sum + fee(Number(c.lamports)), 0n),
   );
   const market = await marketMark(deps, h, p.outAmount as string);
   const evidence = {
@@ -212,15 +237,13 @@ export async function exitOrder(
       minOutLamports: raw(p.otherAmountThreshold)
         ? (p.otherAmountThreshold as string)
         : null,
+      charges,
       networkFeeLamports,
-      feesComplete: [
-        p.signatureFeeLamports,
-        p.prioritizationFeeLamports,
-        p.rentFeeLamports,
-      ].every(known),
-      at: deps.now(),
+      feesComplete: charges.every(
+        (c) => c.lamports !== null && (c.lamports === "0" || c.payer !== null),
+      ),
+      at: quotedAt,
     },
-    market,
     accountDepositLamports: h.lamports,
     closeFeeLamports: BASE_FEE_LAMPORTS,
     burnAlternative: {
@@ -232,6 +255,7 @@ export async function exitOrder(
   return {
     evidence,
     evidenceHash: hash(evidence),
+    market,
     transaction: p.transaction as string,
     outLamports: p.outAmount as string,
     networkFeeLamports,
@@ -354,13 +378,25 @@ export async function exitReceipt(
   };
 }
 
+// Lookup outcomes the receipt route must tell apart: not finalized yet, a different kind of
+// transaction, or a Last Bid exit receipt that fails its checks.
+export class ExitLookupError extends Error {
+  readonly code: "pending" | "other" | "invalid";
+  constructor(message: string, code: "pending" | "other" | "invalid") {
+    super(message);
+    this.code = code;
+  }
+}
 const RECEIPT_MEMO = /^last-bid:exit:v1:([a-f0-9]{64}):([1-9A-HJ-NP-Za-km-z]{64,88})$/;
 const keyOf = (k: any) => (typeof k === "string" ? k : k?.pubkey);
 function solChange(tx: any) {
   const before = tx.meta?.preBalances?.[0],
     after = tx.meta?.postBalances?.[0];
   if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after))
-    throw Error("The transaction balances could not be read.");
+    throw new ExitLookupError(
+      "The transaction balances could not be read.",
+      "invalid",
+    );
   return {
     feeLamports: String(fee(tx.meta?.fee)),
     solChangeLamports: String(BigInt(after) - BigInt(before)),
@@ -373,7 +409,8 @@ function solChange(tx: any) {
 // Reopen a finished exit from its closing receipt alone: read the memo, the close and the
 // referenced swap at finalized commitment, and report what the holder's SOL balance did.
 export async function exitRecord(signature: string, deps: ExitDeps) {
-  if (!SIGNATURE.test(signature)) throw Error("Invalid receipt signature.");
+  if (!SIGNATURE.test(signature))
+    throw new ExitLookupError("Invalid receipt signature.", "invalid");
   const read = async (s: string) => {
     const tx = await deps.rpc("getTransaction", [
       s,
@@ -384,10 +421,12 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
       },
     ]);
     if (!tx)
-      throw Error(
+      throw new ExitLookupError(
         "This transaction is not finalized on mainnet yet, or the signature is not on mainnet.",
+        "pending",
       );
-    if (tx.meta?.err !== null) throw Error("This transaction failed on chain.");
+    if (tx.meta?.err !== null)
+      throw new ExitLookupError("This transaction failed on chain.", "invalid");
     return tx;
   };
   const close = await read(signature);
@@ -397,8 +436,9 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
   )?.parsed;
   const m = RECEIPT_MEMO.exec(memo ?? "");
   if (!m)
-    throw Error(
+    throw new ExitLookupError(
       "This is not a Last Bid exit receipt. Paste the signature of the closing receipt, not the sale.",
+      "other",
     );
   const [, evidenceHash, swapSignature] = m;
   const signer = close.transaction.message.accountKeys?.[0];
@@ -416,13 +456,13 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     shut.owner !== wallet ||
     shut.destination !== wallet
   )
-    throw Error("The receipt does not close the holder's own token account.");
+    throw new ExitLookupError("The receipt does not close the holder's own token account.", "invalid");
   const swap = await read(swapSignature);
   const keys: unknown[] = (swap.transaction?.message?.accountKeys ?? []).map(
     keyOf,
   );
   if (keys[0] !== wallet)
-    throw Error("The sale was not signed by the receipt wallet.");
+    throw new ExitLookupError("The sale was not signed by the receipt wallet.", "invalid");
   const index = keys.indexOf(shut.account);
   const find = (list: unknown) =>
     Array.isArray(list)
@@ -438,7 +478,7 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     (before.owner !== undefined && before.owner !== wallet) ||
     !(after === undefined || after?.uiTokenAmount?.amount === "0")
   )
-    throw Error("The sale did not sell the full balance of the closed account.");
+    throw new ExitLookupError("The sale did not sell the full balance of the closed account.", "invalid");
   const s = solChange(swap),
     c = solChange(close);
   return {

@@ -1,7 +1,7 @@
 import {ReviewError,clusterOf,confirmedReceipts} from '../../../lib/server/devnet';
 import {pubkey} from '../../../../src/core.ts';
 import {unavailable} from '../../../lib/server/market';
-import {exitRecord} from '../../../lib/server/exit';
+import {exitRecord,ExitLookupError} from '../../../lib/server/exit';
 import {exitDeps} from '../../../lib/server/exit-deps';
 import {getEvidence,hasDurableEvidence} from '../../../lib/server/evidence-store';
 import {hash} from '../../../../src/core.ts';
@@ -16,10 +16,15 @@ export async function GET(req:Request) {
   if(cluster==='mainnet-beta'&&source===null){
     try{
       const record=await exitRecord(sig,exitDeps);
-      const stored=hasDurableEvidence()?await getEvidence(record.evidenceHash):null;
-      return Response.json({...record,evidence:stored&&hash(stored)===record.evidenceHash?stored:null},{headers});
+      const durable=hasDurableEvidence(),stored=durable?await getEvidence(record.evidenceHash):null;
+      const evidence=stored&&hash(stored)===record.evidenceHash?stored:null;
+      return Response.json({...record,evidence,evidenceState:evidence?'matched':durable?'not-found':'not-archived'},{headers});
     }catch(e){
-      if(!(e instanceof Error&&e.message.startsWith('This is not a Last Bid exit receipt')))return unavailable(e instanceof Error?e.message:'The exit receipt could not be read.',404);
+      // Both readers read finalized transactions, so pending is pending for either. Any other
+      // finalized transaction may still be a program sale; the program reader decides.
+      if(!(e instanceof ExitLookupError))return unavailable('Solana could not be reached to read this receipt. Try again shortly.',503);
+      if(e.code==='pending')return Response.json({status:'pending'},{status:202,headers});
+      if(e.code==='invalid')return unavailable(e.message,404);
     }
   }
   try{

@@ -55,3 +55,12 @@ test('the sell-or-burn comparison counts the close and burn fees, calls a tie a 
   assert.deepEqual(exitComparison(terms('40000',false,null)),{advantage:34000n,atMinimum:null,verdict:'unknown'});
   for(const r of recorded)if(r.feeLamports)assert.equal(BigInt(r.outLamports)-BigInt(r.feeLamports),r.name==='Solana Inu'?41544n:-6663n);
 });
+
+test('a sale that wins at the quote but not at the slippage floor is not called a win, and a one-lamport margin decides',async()=>{
+  const {exitComparison}=await import('../ui/model.ts');
+  const terms=(out:string,min:string|null)=>({quote:{outLamports:out,minOutLamports:min,networkFeeLamports:'6000',feesComplete:true},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}});
+  assert.equal(exitComparison(terms('6001','6001')).verdict,'sell');
+  assert.equal(exitComparison(terms('6001','6000')).verdict,'depends');
+  assert.equal(exitComparison(terms('6001',null)).verdict,'sell');
+  assert.equal(exitComparison(terms('5999','5000')).verdict,'burn');
+});

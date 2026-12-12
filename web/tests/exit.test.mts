@@ -12,7 +12,7 @@ const wallet=pk('wallet'),source=pk('source'),mint=pk('mint'),other=pk('other');
 const blockhash=pk('blockhash'),swapSignature='5'.repeat(88);
 const account=(info:Record<string,unknown>={})=>({value:{owner:TOKEN,lamports:2039280,data:{parsed:{info:{mint,owner:wallet,state:'initialized',tokenAmount:{amount:'1000'},...info}}}}});
 const order=(extra:Record<string,unknown>={})=>({status:200,payload:{inputMint:mint,outputMint:SOL,inAmount:'1000',outAmount:'40000',taker:wallet,
-  transaction:'AQID',requestId:'r-1',lastValidBlockHeight:'99',signatureFeeLamports:5000,prioritizationFeeLamports:29,rentFeeLamports:0,router:'metis',...extra}});
+  transaction:'AQID',requestId:'r-1',lastValidBlockHeight:'99',signatureFeeLamports:5000,signatureFeePayer:wallet,prioritizationFeeLamports:29,prioritizationFeePayer:wallet,rentFeeLamports:0,rentFeePayer:null,router:'metis',...extra}});
 function deps({source:src=account(),quote=order(),tx=null as unknown,after=account({tokenAmount:{amount:'0'}})}={}){
   const calls:string[]=[];let reads=0;
   return {calls,deps:{
@@ -112,15 +112,15 @@ test('CoinGecko marks the same balance beside the Jupiter bid, and a missing mar
   const token={data:{attributes:{name:'Fixture',symbol:'FIX',price_usd:'0.25',total_reserve_in_usd:'2.0074',volume_usd:{h24:'0.0'}}}};
   const r=await exitOrder({wallet,source},{...fresh(),coingeckoHeaders:{'x-cg-pro-api-key':'fixture'},fetchJson:market(token,{solana:{usd:150}})});
   assert.deepEqual(
-    {...r.evidence.market,url:undefined,priceUrl:undefined},
+    {...r.market,url:undefined,priceUrl:undefined},
     {available:true,source:'coingecko',url:undefined,priceUrl:undefined,name:'Fixture',symbol:'FIX',
       priceUsd:'0.25',reserveUsd:'2.0074',volume24hUsd:'0.0',markMicros:'250000',solUsdMicros:'150000000',bidMicros:'6000',at:'2026-12-11T12:00:00.000Z'});
-  assert.equal(r.evidenceHash,hash(r.evidence));
+  assert.equal('market' in r.evidence,false);
   const noPrice=await exitOrder({wallet,source},{...fresh(),fetchJson:market({data:{attributes:{price_usd:null,total_reserve_in_usd:'2'}}},{solana:{usd:150}})});
-  assert.equal(noPrice.evidence.market.markMicros,null);
-  assert.equal(noPrice.evidence.market.reserveUsd,'2');
+  assert.equal(noPrice.market.markMicros,null);
+  assert.equal(noPrice.market.reserveUsd,'2');
   const down=await exitOrder({wallet,source},{...fresh(),fetchJson:market(null,null)});
-  assert.equal(down.evidence.market.available,false);
+  assert.equal(down.market.available,false);
   assert.equal(down.transaction,'AQID');
 });
 
@@ -149,4 +149,54 @@ test('a closing receipt signature reopens the whole exit without a wallet: memo,
   await assert.rejects(exitRecord(closeSignature,reader(closeTx(memoText,'transfer'))),/close/);
   await assert.rejects(exitRecord(closeSignature,reader(closeTx(),{...swapTx,meta:{...swapTx.meta,postTokenBalances:[tb('1')]}})),/full balance/);
   await assert.rejects(exitRecord(closeSignature,reader(closeTx(),{...swapTx,transaction:{message:{accountKeys:[key(other,true),key(source)]}}})),/wallet/);
+});
+
+test('only fees the holder pays count against the sale, and a positive fee with no stated payer is incomplete',async()=>{
+  const r=await exitOrder({wallet,source},deps({quote:order({signatureFeePayer:wallet,prioritizationFeePayer:wallet,rentFeeLamports:2000,rentFeePayer:other})}).deps);
+  assert.equal(r.networkFeeLamports,'5029');
+  assert.equal(r.evidence.quote.feesComplete,true);
+  assert.deepEqual(r.evidence.quote.charges,[{kind:'signature',lamports:'5000',payer:wallet},{kind:'priority',lamports:'29',payer:wallet},{kind:'rent',lamports:'2000',payer:other}]);
+  const unstated=await exitOrder({wallet,source},deps({quote:order({signatureFeePayer:wallet,prioritizationFeePayer:wallet,rentFeeLamports:2000})}).deps);
+  assert.equal(unstated.networkFeeLamports,'7029');
+  assert.equal(unstated.evidence.quote.feesComplete,false);
+  const zero=await exitOrder({wallet,source},deps({quote:order({signatureFeeLamports:0,signatureFeePayer:null,prioritizationFeeLamports:0,prioritizationFeePayer:null})}).deps);
+  assert.equal(zero.evidence.quote.feesComplete,true);
+  assert.equal(zero.networkFeeLamports,'0');
+});
+
+test('CoinGecko observations stay out of the anchored evidence, keep exact decimals and survive a failed SOL price',async()=>{
+  const big=()=>deps({source:account({tokenAmount:{amount:'10000000000000000000',decimals:0}}),quote:order({inAmount:'10000000000000000000'})}).deps;
+  const priced=(price:unknown,sol:unknown={solana:{usd:150}})=>async(url:string)=>
+    url.includes('/simple/price')?(sol instanceof Error?Promise.reject(sol):{status:200,payload:sol}):url.includes('/networks/solana/tokens/')?{status:200,payload:{data:{attributes:{price_usd:price,total_reserve_in_usd:null}}}}:order({inAmount:'10000000000000000000'});
+  for(const [price,micros] of [['0.0000001','1000000000000000000'],['1e-7','1000000000000000000'],[1e-7,'1000000000000000000'],['0.0000000000000000009','9000000'],['9E-19','9000000']] as const){
+    const r=await exitOrder({wallet,source},{...big(),fetchJson:priced(price)});
+    assert.equal(r.market.markMicros,micros,String(price));
+    assert.equal('market' in r.evidence,false);
+    assert.equal(r.evidenceHash,hash(r.evidence));
+  }
+  const noSol=await exitOrder({wallet,source},{...big(),fetchJson:priced('0.25',Error('down'))});
+  assert.equal(noSol.market.available,true);
+  assert.equal(noSol.market.markMicros,'2500000000000000000000000');
+  assert.equal(noSol.market.bidMicros,null);
+  assert.equal(noSol.market.reserveUsd,null);
+});
+
+test('the quote time is taken when Jupiter answers, and a slow market read is dropped instead of delaying the sale',async()=>{
+  let tick=0;
+  const slow=async(url:string)=>url.startsWith('https://api.jup.ag')?order():new Promise<never>(()=>{});
+  const started=Date.now();
+  const r=await exitOrder({wallet,source},{...deps().deps,now:()=>'t'+(++tick),fetchJson:slow});
+  assert.ok(Date.now()-started<6000);
+  assert.equal(r.evidence.quote.at,'t1');
+  assert.equal(r.market.available,false);
+});
+
+test('receipt lookup outcomes are typed: pending, another receipt kind and provider outages stay distinct',async()=>{
+  const {ExitLookupError}=await import('../lib/server/exit.ts');
+  const sigX='4'.repeat(88);
+  const reader=(fn:()=>unknown)=>({...deps().deps,rpc:async()=>fn()});
+  await assert.rejects(exitRecord(sigX,reader(()=>null)),(e:unknown)=>e instanceof ExitLookupError&&e.code==='pending');
+  const plain={meta:{err:null,preBalances:[1],postBalances:[1]},transaction:{message:{accountKeys:[],instructions:[]}}};
+  await assert.rejects(exitRecord(sigX,reader(()=>plain)),(e:unknown)=>e instanceof ExitLookupError&&e.code==='other');
+  await assert.rejects(exitRecord(sigX,reader(()=>{throw Error('Solana RPC unavailable.');})),(e:unknown)=>!(e instanceof ExitLookupError));
 });

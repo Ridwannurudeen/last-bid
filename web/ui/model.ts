@@ -77,9 +77,10 @@ export type ExitTerms={quote:{outLamports:string;minOutLamports:string|null;netw
 // Sell-and-close against burn-and-close. Both return the same account deposit, so it cancels.
 export function exitComparison(e:ExitTerms){
   const sale=(out:string)=>BigInt(out)-BigInt(e.quote.networkFeeLamports)-BigInt(e.closeFeeLamports)+BigInt(e.burnAlternative.feeLamports);
-  const advantage=sale(e.quote.outLamports);
-  return {advantage,atMinimum:e.quote.minOutLamports===null?null:sale(e.quote.minOutLamports),
-    verdict:!e.quote.feesComplete?'unknown' as const:advantage>0n?'sell' as const:advantage===0n?'tie' as const:'burn' as const};
+  const advantage=sale(e.quote.outLamports),atMinimum=e.quote.minOutLamports===null?null:sale(e.quote.minOutLamports);
+  // Selling only wins outright if it still wins at the slippage floor.
+  return {advantage,atMinimum,
+    verdict:!e.quote.feesComplete?'unknown' as const:advantage>0n?(atMinimum!==null&&atMinimum<=0n?'depends' as const:'sell' as const):advantage===0n?'tie' as const:'burn' as const};
 }
 export function fineMoney(value:string|null|undefined){
   if(!isUInt(value))return 'Unknown';
@@ -95,11 +96,11 @@ export type Recorded={name:string;symbol:string;mint:string;amount:string;decima
 export const recorded:Recorded[]=[
   {name:'Solana Inu',symbol:'SI',mint:'6VeWFMeM1d8jzwpfDbmtKBeBo858TTARZo2fiwzK4p5J',amount:'22782531489555220',decimals:9,costMicros:'555788810',costSource:'Verified Solana swap, priced with CoinGecko history',
     bidMicros:'2844',quotedAt:'2026-12-10T10:09:05Z',outLamports:'47682',feeLamports:'6138',simulated:'ok',checkedAt:'2026-12-11T19:19:47Z',
-    market:{priceUsd:null,reserveUsd:'2.01',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'Market data calls it dead. The bid still beats the fees, so selling returns more than burning.'},
+    market:{priceUsd:null,reserveUsd:'2.01',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'Market data calls it dead. The quote still beat the reported fees, so selling was estimated to return more than burning.'},
   {name:'Super Inu Protocol',symbol:'SI',mint:'Da5eYVWVGDrruccvTfoCVjisyDJ3fLzwjXCTdujwbcCW',amount:'28736608626127',decimals:6,costMicros:'329392609',costSource:'CoinGecko wallet trades',
     bidMicros:'122',quotedAt:'2026-12-10T10:09:54Z',outLamports:'2045',feeLamports:'8708',simulated:'ok',checkedAt:'2026-12-11T19:19:57Z',
     market:{priceUsd:null,reserveUsd:'0.0000005',volume24hUsd:'0.0',at:'2026-12-12T06:10Z'},lesson:'A bid exists, but the fees are larger. Burning is the better choice here.'},
   {name:'WarHound',symbol:'WRHND',mint:'GTZPzH1b6TGm62WbGYcCT4BhvVBhBRtYQqx7rSzwpump',amount:'2644814473',decimals:6,costMicros:null,costSource:null,
     bidMicros:'12725',quotedAt:'2026-12-10T10:12:26Z',outLamports:'225337',feeLamports:null,simulated:'failed',checkedAt:'2026-12-11T19:20:35Z',
-    market:{priceUsd:'0.0000046',reserveUsd:'3282.72',volume24hUsd:'10.82',at:'2026-12-12T06:10Z'},lesson:'The biggest bid and live reserves, yet the sale failed simulation. A quote alone is not a sale.'},
+    market:{priceUsd:'0.0000046',reserveUsd:'3282.72',volume24hUsd:'10.82',at:'2026-12-12T06:10Z'},lesson:'The largest bid of these three and live reserves on 12 Dec, yet the 11 Dec sale failed simulation. A quote alone is not a sale.'},
 ];
