@@ -1,18 +1,24 @@
-# How wallet cleaners decide a token is dead
+# How wallet cleaners choose between selling and burning
 
-Checked December 11, 2026, against code at the pinned commits below. Both open-source cleaners that apply a numeric rule decide "dead" from CoinGecko price, value or liquidity. Neither asks the exact-balance sale route before choosing the burn. [Raw audit with every row and source](research/burn-rule-audit-raw.md)
+The rules below describe how cleaners classify balances or offer actions for holder approval. Sources are pinned code or the product's own docs. Live rival fills and burn outcomes remain unverified. [December 11 audit and sources](research/burn-rule-audit-raw.md)
 
-| Cleaner | Burns when | Asks for a sale route before burning? |
+| Cleaner | Rule and evidence | Checked |
 | --- | --- | --- |
-| [last-call](https://github.com/LeonardoRyuta/last-call/blob/6468c47/src/core/analyze.ts#L182) @`6468c47` | No price, no reserve, or pool reserve under **$500** (`constants.ts:27`) | A route test exists (`analyze.ts:183`), but the app passes an empty map to it (`Results.tsx:37`). The live rule is the reserve test. |
-| [sol-cleanup](https://github.com/spacesudo/sol-cleanup/blob/40b963e/backend/src/sol_cleanup/classify.py#L39-L52) @`40b963e` | Honeypot flag, no price, liquidity under **$1,000**, or holding value under **$0.10**, "less than a swap fee" (`config.py:20-21`) | No. A Jupiter quote is requested only for tokens already classified sellable. |
-| [Sol Incinerator](https://docs.sol-incinerator.com/tool-guide/tokens) | Whatever the user selects. Frozen tokens are excluded. | No route check in the documented burn flow. |
-| [lyric777/solana-dust-cleaner](https://github.com/lyric777/solana-dust-cleaner) @`fba5c86` | Any balance above zero (`main.rs:108`) | No. |
+| last-call | A loss position qualifies for burn if price or reserve is missing or reserve is below **$500**. The app passes an empty map to the sale-route test. [Rule at `6468c47`](https://github.com/LeonardoRyuta/last-call/blob/6468c47/src/core/analyze.ts#L182) · [App call](https://github.com/LeonardoRyuta/last-call/blob/6468c47/src/ui/Results.tsx#L37) | 2026-12-11 |
+| sol-cleanup | A honeypot flag, missing price, liquidity under **$1,000**, or holding value under **$0.10** qualifies a balance for burn. Jupiter quotes are requested only for balances already classified as sellable. [Rule at `40b963e`](https://github.com/spacesudo/sol-cleanup/blob/40b963e/backend/src/sol_cleanup/classify.py#L39-L52) | 2026-12-11 |
+| lyric777/solana-dust-cleaner | A positive balance qualifies for burn before account closure. [CLI at `fba5c86`](https://github.com/lyric777/solana-dust-cleaner/blob/fba5c86/src/main.rs#L108) | 2026-12-11 |
+| Pristine | Keeps the largest account per mint and can skip routing below a known CoinGecko value of **$0.0005**. Requests a Jupiter build with the owner as taker and the full raw amount. The planner uses a **20,000-lamport** gross sale floor and simulates planned transactions. Failed sales below **1,000,000 lamports** can be replanned as burns if the burn itself simulates successfully. [Account selection and prefilter at `aa2986b`](https://github.com/jooskiii/longtail/blob/aa2986b/src/tx/plan.ts#L55-L116) · [Jupiter build](https://github.com/jooskiii/longtail/blob/aa2986b/src/tx/jupiter.ts#L62-L76) · [Sale floor](https://github.com/jooskiii/longtail/blob/aa2986b/src/tx/plan.ts#L149-L182) · [Simulation fallback](https://github.com/jooskiii/longtail/blob/aa2986b/src/tx/plan.ts#L273-L347) | 2026-12-12 |
+| TailSweep | Requests Jupiter quotes for selected small, positive balances, subject to candidate filters and a time and count cap. It combines a **100,000-lamport** gross sale floor with CoinGecko data. The separate dry run simulates planned transactions. Its published 40-wallet sample study disables quotes. [Sale floor at `06c00c2`](https://github.com/ethochain-rgb/tailsweep/blob/06c00c2/src/sweep.js#L8-L17) · [Classification](https://github.com/ethochain-rgb/tailsweep/blob/06c00c2/src/sweep.js#L64-L133) · [Dry run](https://github.com/ethochain-rgb/tailsweep/blob/06c00c2/README.md#how-solana-is-used) · [Sample settings](https://github.com/ethochain-rgb/tailsweep/blob/06c00c2/scripts/sample-study.js#L31-L34) | 2026-12-12 |
+| SOLTidy | Its guide says it asks Jupiter for full-balance SOL quotes, hides outputs below **25,000 lamports** by default and offers those balances for burn in the home cleanup. The Sell Dust tool shows estimated net proceeds, enforces minimum output and simulates the sale with its account close in the same transaction. The tool can retry simulation with the account left open if the close alone fails. [Sell Dust tool](https://soltidy.com/tools/sell-dust-tokens) · [Dust and home cleanup guide](https://soltidy.com/blog/what-are-dust-tokens-on-solana) | 2026-12-12 |
+| Sol Incinerator | The burn tool accepts holder-selected tokens and excludes frozen accounts. Its separate Tax Loss Harvester documents a buyer that pays **one lamport per eligible selected asset**. The v2 batch sale API requires eligible canonical associated token accounts and documents destination setup rent, a **2%** charge on recovered source rent and optional partner fees. [Burn guide](https://docs.sol-incinerator.com/tool-guide/incinerator/pro-mode/tokens) · [Tax Loss Harvester](https://sol-incinerator.com/tax) · [v2 API, Sell Endpoints](https://api.dashboard.sol-incinerator.com/docs/v2) | 2026-12-12 |
 
-Last Bid inverts that order. It asks Jupiter for the exact full balance with the holder as taker and simulates the transaction first. Only then does it show selling against burning. The [execution check](../census/EXECUTION.md) found the gap is real:
+The [comparison protocol](proof/comparison.md) tests the gross floors as proxies. A measured rival comparison needs matched inputs, account grouping, eligibility, venues and fees.
+
+## December 11 execution check
+
+The historical [execution check](../census/EXECUTION.md) requested Jupiter orders for exact full balances with the holder as taker and simulated the unsigned transactions.
+
 - 222 of 225 unchanged balances executed in simulation.
-- 26 executable balances quoted under $0.10 still returned more SOL than the swap's reported fees, 0.0103 SOL in total.
+- For 26 executable balances with earlier quotes under $0.10, the new quoted output exceeded Jupiter's then-reported swap charges by 0.0103 SOL in total. Reported swap charges started at 5,048 lamports.
 
-If a cleaner's value estimate matched the quote, a value-under-$0.10 rule would burn those 26 balances. Reported swap fees started at 5,048 lamports.
-
-Both hackathon repositories were created on December 8 and 9, 2026, and may change. Re-check the pinned lines before citing them. Phantom, Solflare, Purge, haul and longtail could not be verified from a primary source and are left out.
+Those are historical swap margins. The holdout comparison covers separate wallets and includes the costs and refunds of both disposal paths.
