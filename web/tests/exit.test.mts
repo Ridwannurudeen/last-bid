@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {PublicKey,Transaction} from '@solana/web3.js';
-import {exitOrder,exitReceipt,MEMO_PROGRAM} from '../lib/server/exit.ts';
+import {exitOrder,exitReceipt,exitRecord,MEMO_PROGRAM} from '../lib/server/exit.ts';
 import {archiveEvidence,getEvidence} from '../lib/server/evidence-store.ts';
 import {hash,SOL,TOKEN} from '../../src/core.ts';
 
@@ -92,4 +92,61 @@ test('exit evidence archives to the durable store so its anchored hash can be re
   const id=await archiveEvidence(evidence,'mainnet-beta',env,redis);
   assert.equal(id,hash(evidence));
   assert.deepEqual(await getEvidence(id,env,redis),evidence);
+});
+
+const market=(token:unknown,sol:unknown)=>async(url:string)=>
+  url.includes('/simple/price')?{status:200,payload:sol}:url.includes('/networks/solana/tokens/')?{status:200,payload:token}:order({otherAmountThreshold:'39000'});
+test('the exit order states the minimum output, every cost on both sides and whether the swap fees are complete',async()=>{
+  const r=await exitOrder({wallet,source},deps({quote:order({otherAmountThreshold:'39000'})}).deps);
+  assert.equal(r.evidence.quote.minOutLamports,'39000');
+  assert.equal(r.evidence.quote.feesComplete,true);
+  assert.equal(r.evidence.closeFeeLamports,'5000');
+  assert.equal(r.evidence.burnAlternative.feeLamports,'5000');
+  const partial=await exitOrder({wallet,source},deps({quote:order({prioritizationFeeLamports:undefined})}).deps);
+  assert.equal(partial.evidence.quote.feesComplete,false);
+  assert.equal(partial.evidence.quote.minOutLamports,null);
+});
+
+test('CoinGecko marks the same balance beside the Jupiter bid, and a missing mark never blocks the sale',async()=>{
+  const fresh=()=>deps({source:account({tokenAmount:{amount:'1000',decimals:3}})}).deps;
+  const token={data:{attributes:{name:'Fixture',symbol:'FIX',price_usd:'0.25',total_reserve_in_usd:'2.0074',volume_usd:{h24:'0.0'}}}};
+  const r=await exitOrder({wallet,source},{...fresh(),coingeckoHeaders:{'x-cg-pro-api-key':'fixture'},fetchJson:market(token,{solana:{usd:150}})});
+  assert.deepEqual(
+    {...r.evidence.market,url:undefined,priceUrl:undefined},
+    {available:true,source:'coingecko',url:undefined,priceUrl:undefined,name:'Fixture',symbol:'FIX',
+      priceUsd:'0.25',reserveUsd:'2.0074',volume24hUsd:'0.0',markMicros:'250000',solUsdMicros:'150000000',bidMicros:'6000',at:'2026-12-11T12:00:00.000Z'});
+  assert.equal(r.evidenceHash,hash(r.evidence));
+  const noPrice=await exitOrder({wallet,source},{...fresh(),fetchJson:market({data:{attributes:{price_usd:null,total_reserve_in_usd:'2'}}},{solana:{usd:150}})});
+  assert.equal(noPrice.evidence.market.markMicros,null);
+  assert.equal(noPrice.evidence.market.reserveUsd,'2');
+  const down=await exitOrder({wallet,source},{...fresh(),fetchJson:market(null,null)});
+  assert.equal(down.evidence.market.available,false);
+  assert.equal(down.transaction,'AQID');
+});
+
+test('a closing receipt signature reopens the whole exit without a wallet: memo, close, swap and the holder\'s SOL changes',async()=>{
+  const {evidence}=await exitOrder({wallet,source},deps().deps);
+  const evidenceHash=hash(evidence),closeSignature='4'.repeat(88);
+  const memoText='last-bid:exit:v1:'+evidenceHash+':'+swapSignature;
+  const key=(pubkey:string,signer=false)=>({pubkey,signer,writable:true,source:'transaction'});
+  const closeTx=(memo=memoText,type='closeAccount',owner=wallet)=>({slot:9,blockTime:1765454400,meta:{err:null,fee:5000,preBalances:[1000000,2039280,1,1],postBalances:[3034280,0,1,1]},
+    transaction:{message:{accountKeys:[key(wallet,true),key(source),key(TOKEN),key(MEMO_PROGRAM)],instructions:[
+      {program:'spl-token',programId:TOKEN,parsed:{type,info:{account:source,destination:wallet,owner}}},
+      {program:'spl-memo',programId:MEMO_PROGRAM,parsed:memo}]}}});
+  const tb=(amount:string)=>({accountIndex:1,mint,owner:wallet,uiTokenAmount:{amount}});
+  const swapTx={slot:8,blockTime:1765454390,meta:{err:null,fee:5029,preBalances:[1000000,2039280],postBalances:[1034971,2039280],preTokenBalances:[tb('1000')],postTokenBalances:[tb('0')]},
+    transaction:{message:{accountKeys:[key(wallet,true),key(source)]}}};
+  const reader=(close:unknown,swap:unknown=swapTx)=>({...deps().deps,rpc:async(method:string,params:unknown[])=>{
+    if(method!=='getTransaction')throw Error('unexpected '+method);
+    return params[0]===closeSignature?close:params[0]===swapSignature?swap:null;
+  }});
+  const r=await exitRecord(closeSignature,reader(closeTx()));
+  assert.deepEqual(r,{kind:'jupiter-exit',cluster:'mainnet-beta',signature:closeSignature,swapSignature,wallet,source,mint,amount:'1000',evidenceHash,
+    swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2025-12-11T11:59:50.000Z'},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2025-12-11T12:00:00.000Z'},
+    netSolChangeLamports:'2069251'});
+  await assert.rejects(exitRecord(closeSignature,reader(null)),/not finalized/);
+  await assert.rejects(exitRecord(closeSignature,reader(closeTx('hello'))),/Last Bid exit receipt/);
+  await assert.rejects(exitRecord(closeSignature,reader(closeTx(memoText,'transfer'))),/close/);
+  await assert.rejects(exitRecord(closeSignature,reader(closeTx(),{...swapTx,meta:{...swapTx.meta,postTokenBalances:[tb('1')]}})),/full balance/);
+  await assert.rejects(exitRecord(closeSignature,reader(closeTx(),{...swapTx,transaction:{message:{accountKeys:[key(other,true),key(source)]}}})),/wallet/);
 });
