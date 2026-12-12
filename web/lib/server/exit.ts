@@ -2,6 +2,7 @@ import {
   PublicKey,
   Transaction,
   TransactionInstruction,
+  VersionedTransaction,
 } from "@solana/web3.js";
 import { hash, pubkey, raw, SOL, TOKEN, TOKEN22 } from "../../../src/core.ts";
 
@@ -142,7 +143,7 @@ async function holding(deps: ExitDeps, wallet: string, source: string) {
     !pubkey(i.mint) ||
     !raw(i.tokenAmount?.amount)
   )
-    throw Error("This token account is not held by the connected wallet.");
+    throw Error("This token account is not held by this wallet.");
   if (
     i.state !== "initialized" ||
     i.delegate ||
@@ -163,9 +164,12 @@ async function holding(deps: ExitDeps, wallet: string, source: string) {
   };
 }
 
-export async function exitOrder(
+// The checks both the signable order and the wallet-free preview share: the holder's own
+// transferable account, an exact-balance taker quote, and the charges the holder pays.
+async function quoteExit(
   { wallet, source }: { wallet: string; source: string },
   deps: ExitDeps,
+  needTransaction: boolean,
 ) {
   if (!pubkey(wallet) || !pubkey(source))
     throw Error("Enter a valid wallet and token account address.");
@@ -195,8 +199,7 @@ export async function exitOrder(
     p?.taker !== wallet ||
     (typeof p?.signatureFeePayer === "string" &&
       p.signatureFeePayer !== wallet) ||
-    typeof p?.transaction !== "string" ||
-    !p.transaction ||
+    (needTransaction && (typeof p?.transaction !== "string" || !p.transaction)) ||
     !raw(p?.outAmount)
   )
     throw Error("The sale quote could not be verified for this exact balance.");
@@ -219,7 +222,6 @@ export async function exitOrder(
       .filter((c) => c.payer === null || c.payer === wallet)
       .reduce((sum, c) => sum + fee(Number(c.lamports)), 0n),
   );
-  const market = await marketMark(deps, h, p.outAmount as string);
   const evidence = {
     schema: "last-bid-exit/1",
     mode: "mainnet-readonly",
@@ -253,14 +255,151 @@ export async function exitOrder(
     },
   };
   return {
+    h,
     evidence,
-    evidenceHash: hash(evidence),
-    market,
-    transaction: p.transaction as string,
-    outLamports: p.outAmount as string,
     networkFeeLamports,
-    accountDepositLamports: h.lamports,
+    transaction:
+      typeof p.transaction === "string" && p.transaction
+        ? (p.transaction as string)
+        : null,
+    unsignedReason: text(p.errorMessage),
   };
+}
+
+export async function exitOrder(
+  { wallet, source }: { wallet: string; source: string },
+  deps: ExitDeps,
+) {
+  const q = await quoteExit({ wallet, source }, deps, true);
+  const market = await marketMark(deps, q.h, q.evidence.quote.outLamports);
+  return {
+    evidence: q.evidence,
+    evidenceHash: hash(q.evidence),
+    market,
+    transaction: q.transaction as string,
+    outLamports: q.evidence.quote.outLamports,
+    networkFeeLamports: q.networkFeeLamports,
+    accountDepositLamports: q.h.lamports,
+  };
+}
+
+// Simulate the holder's own unsigned quote over read-only RPC. Signatures are not checked and
+// the blockhash is replaced, so nothing here can be signed or sent.
+async function simulateSale(
+  deps: ExitDeps,
+  source: string,
+  transaction: string | null,
+  unsignedReason: string | null,
+) {
+  if (!transaction)
+    return {
+      status: "unavailable" as const,
+      reason:
+        "Jupiter returned no transaction for this wallet" +
+        (unsignedReason ? ": " + unsignedReason.slice(0, 200) : "."),
+      at: deps.now(),
+    };
+  let v;
+  try {
+    v = (
+      await deps.rpc("simulateTransaction", [
+        transaction,
+        {
+          encoding: "base64",
+          sigVerify: false,
+          replaceRecentBlockhash: true,
+          commitment: "confirmed",
+          accounts: { encoding: "base64", addresses: [source] },
+        },
+      ])
+    )?.value;
+  } catch (e) {
+    return {
+      status: "unavailable" as const,
+      reason: e instanceof Error ? e.message : "Simulation unavailable.",
+      at: deps.now(),
+    };
+  }
+  const at = deps.now();
+  if (!v || typeof v !== "object")
+    return {
+      status: "unavailable" as const,
+      reason: "The simulation returned no result.",
+      at,
+    };
+  if (v.err !== null && v.err !== undefined)
+    return {
+      status: "failed" as const,
+      reason: JSON.stringify(v.err).slice(0, 200),
+      logs: (Array.isArray(v.logs) ? v.logs : [])
+        .filter((l: unknown) => typeof l === "string")
+        .slice(-3)
+        .map((l: string) => l.slice(0, 200)),
+      at,
+    };
+  const after = v.accounts?.[0],
+    data =
+      after && Array.isArray(after.data) && typeof after.data[0] === "string"
+        ? Buffer.from(after.data[0], "base64")
+        : null;
+  const sourceAfter =
+    after === null
+      ? "0"
+      : data && data.length >= 72
+        ? String(data.readBigUInt64LE(64))
+        : null;
+  if (sourceAfter !== null && sourceAfter !== "0")
+    return {
+      status: "failed" as const,
+      reason: "The simulated sale did not empty the token account.",
+      logs: [],
+      at,
+    };
+  const pre = v.preBalances?.[0],
+    post = v.postBalances?.[0];
+  return {
+    status: "passed" as const,
+    solChangeLamports:
+      Number.isSafeInteger(pre) && Number.isSafeInteger(post)
+        ? String(BigInt(post) - BigInt(pre))
+        : null,
+    feeLamports: known(v.fee) ? String(v.fee) : null,
+    sourceAfter,
+    unitsConsumed: Number.isSafeInteger(v.unitsConsumed)
+      ? (v.unitsConsumed as number)
+      : null,
+    at,
+  };
+}
+
+// The live comparison for any public address, without a wallet. The response carries the terms,
+// the simulation and the market view, never the transaction itself.
+export async function exitPreview(
+  { wallet, source }: { wallet: string; source: string },
+  deps: ExitDeps,
+) {
+  const q = await quoteExit({ wallet, source }, deps, false);
+  if (q.transaction) {
+    let tx: VersionedTransaction | null = null;
+    try {
+      tx = VersionedTransaction.deserialize(Buffer.from(q.transaction, "base64"));
+    } catch {
+      tx = null;
+    }
+    if (
+      !tx ||
+      tx.message.header.numRequiredSignatures !== 1 ||
+      tx.message.staticAccountKeys[0]?.toBase58() !== wallet
+    )
+      throw Error(
+        "The quoted sale is not paid and signed only by this wallet.",
+      );
+  }
+  const [market, simulation] = await Promise.all([
+    marketMark(deps, q.h, q.evidence.quote.outLamports),
+    simulateSale(deps, source, q.transaction, q.unsignedReason),
+  ]);
+  return { terms: q.evidence, market, simulation };
 }
 
 function soldExactBalance(

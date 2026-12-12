@@ -1,7 +1,8 @@
 import {MarketSources,referenceInputs} from './report-sources.ts';
-import {createRecord,reportCsv} from '../../../src/report.ts';
-import type {ChainReceipt,Currency,Report,ReportCluster} from '../../../src/report.ts';
-import {pubkey} from '../../../src/core.ts';
+import {createRecord,exitReportCsv,exitReportPdf,exitReportRecord,reportCsv} from '../../../src/report.ts';
+import type {ChainReceipt,Currency,ExitReceipt,ExitReport,Report,ReportCluster} from '../../../src/report.ts';
+import {hash,pubkey} from '../../../src/core.ts';
+import {ExitLookupError} from './exit.ts';
 import {reportPdf} from '../../../src/report-pdf.ts';
 
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff'};
@@ -13,6 +14,7 @@ type ReportDeps={
   confirmedReceipt?:(signature:string,cluster:ReportCluster)=>Promise<ChainReceipt|null>;
   getEvidence:(id:string)=>Promise<unknown>;
   newMarket?:()=>MarketSources;
+  exits?:{read:(signature:string)=>Promise<ExitReceipt>;durable:()=>boolean};
 };
 export function reportHandler(deps:ReportDeps){
 let active=0;
@@ -34,6 +36,31 @@ return async function GET(req:Request){
   if(active>=3)return err('Report generation is busy. Try again shortly.',429);
   active++;
   try {
+    // A Jupiter exit is read from its closing receipt first, as the receipt lookup does. Any other
+    // transaction falls through to the program reader unchanged.
+    if(cluster==='mainnet-beta'&&source===null&&deps.exits){
+      const exits=deps.exits;
+      let found:(ExitReceipt|null)[];
+      try {
+        found=await Promise.all(signatures.map(s=>exits.read(s).catch(e=>{if(e instanceof ExitLookupError&&e.code!=='invalid')return null;throw e;})));
+      } catch(e){return e instanceof ExitLookupError?err(e.message,409):err('Solana could not be reached to read this receipt. Try again shortly.',503);}
+      if(found.some(Boolean)){
+        if(!found.every(Boolean))return err('A report must contain exit receipts or Last Bid program sales, not both.',400);
+        if(new Set(found.map(r=>r!.wallet)).size!==1)return err('A combined report must contain one wallet only.',400);
+        const records=[];
+        for(const r of found as ExitReceipt[]){
+          const stored=await deps.getEvidence(r.evidenceHash).catch(()=>null);
+          const matched=!!stored&&typeof stored==='object'&&hash(stored)===r.evidenceHash;
+          records.push(exitReportRecord(r,stored,matched?'matched':exits.durable()?'not-found':'not-archived'));
+        }
+        const report:ExitReport={schema:'last-bid-exit-export/1',cluster:'mainnet-beta',records};
+        const send=(body:BodyInit,type:string)=>new Response(body,{headers:{...headers,'content-type':type,
+          'content-disposition':'attachment; filename="last-bid-jupiter-exit-record.'+format+'"'}});
+        if(format==='csv')return send(exitReportCsv(report),'text/csv; charset=utf-8');
+        if(format==='pdf')return send(new Uint8Array(exitReportPdf(report)),'application/pdf');
+        return send(JSON.stringify(report,null,2)+'\n','application/json; charset=utf-8');
+      }
+    }
     let settlements:(ChainReceipt[]|null)[];
     try {
       settlements=await Promise.all(signatures.map(async s=>{

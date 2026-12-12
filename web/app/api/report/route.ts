@@ -1,7 +1,9 @@
 import {confirmedReceipts} from '../../../lib/server/devnet.ts';
-import {getEvidence} from '../../../lib/server/evidence-store.ts';
+import {getEvidence,hasDurableEvidence} from '../../../lib/server/evidence-store.ts';
+import {exitRecord} from '../../../lib/server/exit.ts';
+import {exitDeps} from '../../../lib/server/exit-deps.ts';
 import {reportHandler} from '../../../lib/server/report-handler.ts';
 
 export const runtime='nodejs';
 export const maxDuration=55;
-export const GET=reportHandler({confirmedReceipts,getEvidence});
+export const GET=reportHandler({confirmedReceipts,getEvidence,exits:{read:s=>exitRecord(s,exitDeps),durable:()=>hasDurableEvidence()}});

@@ -26,7 +26,7 @@ export function reportPdf(report:Report):Buffer {
     body='0.97 0.968 0.94 rg 0 0 612 792 re f\n0.08 0.21 0.17 rg 0 677 612 115 re f\n';
     body+=line('LAST BID   /   '+label,42,750,12,true,'0.79 0.90 0.84');
     body+=line(devnet?'Test settlement receipt':'Token disposal record',42,710,30,true,'1 1 1');
-    body+=line('PAGE '+(pages.length+1),42,33,9,true)+line('Data by CoinGecko API  |  coingecko.com/en/api',284,33,9,false);
+    body+=line('PAGE '+(pages.length+1),42,33,9,true)+line('Powered by CoinGecko API  |  coingecko.com/en/api',284,33,10,true);
     y=640;
   };
   function put(text:string, size=10,bold=false){

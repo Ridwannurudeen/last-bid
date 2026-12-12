@@ -127,8 +127,8 @@ const assert=require('node:assert/strict');
     await configured.getByRole('button',{name:'Read vault'}).click();
     const inventory=configured.getByRole('region',{name:'Mainnet custody vault'});
     const held=inventory.getByRole('listitem').filter({hasText:'Resale is on hold.'});
-    const unknown=inventory.getByRole('listitem').filter({hasText:'Resale availability could not be verified.'});
-    const available=inventory.getByRole('listitem').filter({hasText:'Public resale is open.'});
+    const unknown=inventory.getByRole('listitem').filter({hasText:'Resale hold could not be verified.'});
+    const available=inventory.getByRole('listitem').filter({hasText:'Purchase reviews are open.'});
     await held.waitFor();
     assert.equal(await held.locator('time').getAttribute('datetime'),lockedAt);
     assert.equal(await held.getByRole('button',{name:'Review purchase'}).isDisabled(),true);
@@ -168,6 +168,88 @@ const assert=require('node:assert/strict');
     assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),true);
     await mobile.getByRole('button',{name:/Rust Club/}).click();
     assert.equal(await mobile.getByText('No route returned',{exact:true}).isVisible(),true);
-    console.log(JSON.stringify({desktop:'Passed',mobile:'Passed at 390px (including horizontal overflow check)',api:'Read-only address, paginated mainnet selection and rejected batch (mocked); real unconfigured vault; receipt/lot preview, Wallet Standard discovery, independent held/unknown/available vault mints and prohibited buy-back; no signing or broadcast',consoleErrors:errors}));
+    // Cold entry: a fresh context lands on the fee question with no wallet, storage or API calls.
+    const cold=await browser.newContext({viewport:{width:1280,height:900}});
+    const entry=await cold.newPage(),coldApis=[];
+    entry.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))coldApis.push(r.url())});
+    await entry.goto(base,{waitUntil:'networkidle'});
+    await entry.getByRole('heading',{name:'Would this bid cover the fees?'}).waitFor();
+    for(const t of ['Recorded 10–11 Dec · unsigned','Yes, by 41,544 lamports','No, short by 6,663 lamports','Not answered: this attempt failed simulation'])
+      assert.equal(await entry.getByText(t,{exact:true}).isVisible(),true,t);
+    const [first,second]=await entry.locator('.recorded-pair .recorded-case').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().toJSON()));
+    assert.ok(Math.abs(first.top-second.top)<2&&second.left>first.right,'pair side by side on desktop');
+    assert.match(await entry.locator('.recorded-case').nth(2).innerText(),/WarHound/);
+    assert.equal(coldApis.length,0);
+    // Keyboard: the main actions are reachable with Tab alone and work with Enter.
+    const reached=new Set();
+    for(let i=0;i<40;i++){await entry.keyboard.press('Tab');reached.add(await entry.evaluate(()=>(document.activeElement?.textContent||'').trim()));}
+    for(const name of ['Scan an address','See three real examples','Example','Live scan','Mainnet sell'])assert.ok([...reached].some(t=>t.startsWith(name)),'Tab reaches '+name);
+    await cold.close();
+    // 375px, Live scan, wallet-free preview: no horizontal scroll, the pair stacks, provider failure and refusal are labeled.
+    const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+    const phoneErrors=[];phone.on('pageerror',e=>phoneErrors.push(String(e)));
+    await phone.goto(base,{waitUntil:'networkidle'});
+    const fits=()=>phone.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);
+    assert.equal(await fits(),true,'375px landing');
+    const [top,bottom]=await phone.locator('.recorded-pair .recorded-case').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().toJSON()));
+    assert.ok(bottom.top>=top.bottom,'pair stacks on a phone');
+    const holder=wallet,account=holdings[1],dustMint=holdings[0];
+    await phone.route('**/api/scan?*',route=>route.fulfill({json:{wallet:holder,mode:'mainnet-readonly',notes:[],rows:[{mint:dustMint,address:account,amount:'22782531489555220',decimals:9,status:'market_signal',
+      transfer:{kind:'ok'},quote:{kind:'dust',outLamports:'47682',outMicros:'2844'},pools:{kind:'low',observed:[]},trades:{kind:'stale',latest:null},purchase:{kind:'unknown'},costMicros:null,label:'Dust fixture'}]}}));
+    const replies=[{status:503,json:{error:'Jupiter did not answer in time.'}},{status:409,json:{error:'No sale route was returned for this full balance.'}},
+      {status:200,json:{terms:{schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:holder,source:account,mint:dustMint,amount:'22782531489555220',
+        quote:{at:'2026-12-12T10:21:00.000Z',outLamports:'47682',minOutLamports:null,networkFeeLamports:'5198',feesComplete:false,charges:[{kind:'signature',lamports:'5000',payer:holder},{kind:'priority',lamports:null,payer:null}]},
+        accountDepositLamports:'2039280',closeFeeLamports:'5000',burnAlternative:{proceedsLamports:'0',feeLamports:'5000',saleRecord:false}},
+        market:{available:false,source:'geckoterminal',url:'https://api.geckoterminal.com/api/v2/networks/solana/tokens/'+dustMint,reason:'Market data did not arrive in time.',at:'2026-12-12T10:21:01.000Z'},
+        simulation:{status:'unavailable',reason:'Solana RPC unavailable.',at:'2026-12-12T10:21:01.000Z'}}}];
+    // Complete fees and a winning quote, but the simulation failed: never shown as a sale that pays.
+    const complete=JSON.parse(JSON.stringify(replies[2].json));
+    complete.terms.quote={...complete.terms.quote,minOutLamports:'47205',feesComplete:true,charges:[{kind:'signature',lamports:'5000',payer:holder},{kind:'priority',lamports:'198',payer:holder}]};
+    complete.market={available:true,source:'coingecko',url:'https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/'+dustMint,priceUsd:null,reserveUsd:'2.01',volume24hUsd:'0',markMicros:null,bidMicros:'7',at:'2026-12-12T10:21:01.000Z'};
+    complete.simulation={status:'failed',reason:'{"InstructionError":[3,{"Custom":6001}]}',logs:['Program log: slippage tolerance exceeded'],at:'2026-12-12T10:21:01.000Z'};
+    replies.push({status:200,json:complete});
+    const previewBodies=[];
+    await phone.route('**/api/exit',route=>{previewBodies.push(route.request().postDataJSON());const r=replies.shift();return route.fulfill({status:r.status,json:r.json});});
+    await phone.getByRole('button',{name:'Live scan'}).click();
+    await phone.getByLabel('Public Solana address').fill(holder);
+    await phone.getByRole('button',{name:'Scan holdings'}).click();
+    await phone.getByRole('button',{name:/Dust fixture/}).click();
+    const check=phone.getByRole('button',{name:'Check the last bid (no wallet)'});
+    await check.click();
+    const panel=phone.getByRole('region',{name:'Live comparison, no wallet'});
+    await panel.getByText('Not available',{exact:true}).waitFor();
+    await panel.getByText(/Jupiter did not answer in time\./).waitFor();
+    await check.click();
+    await panel.getByText('Refusal',{exact:true}).waitFor();
+    await panel.getByText(/No sale route was returned.*Nothing was quoted for signing\./).waitFor();
+    await check.focus();await phone.keyboard.press('Enter');
+    for(const label of ['Quote','Simulation','Missing evidence'])await panel.getByText(label,{exact:true}).waitFor();
+    await panel.getByText(/Not run: Solana RPC unavailable\./).waitFor();
+    await panel.getByText('Keep',{exact:true}).waitFor();
+    await panel.getByText(/ties at 42,484 extra lamports of cost/).waitFor();
+    for(const gap of ['Jupiter did not state every fee or who pays it.','Jupiter stated no minimum output.','Simulation unavailable: Solana RPC unavailable.','Market data unavailable: Market data did not arrive in time.'])await panel.getByText(gap,{exact:true}).waitFor();
+    assert.equal(await panel.getByRole('button',{name:/sign|approve/i}).count(),0);
+    await check.click();
+    await panel.getByText(/Failed, unsigned/).waitFor();
+    await panel.getByText(/this sale failed simulation, so it would not go through as quoted/).waitFor();
+    assert.equal(await panel.getByText(/Selling returns more than burning|selling still pays/).count(),0);
+    assert.deepEqual(previewBodies.map(b=>[b.step,b.wallet,b.source]),Array(4).fill(['preview',holder,account]));
+    await phone.route('**/api/evidence',route=>{
+      assert.deepEqual(route.request().postDataJSON(),{wallet:holder,source:account});
+      return route.fulfill({json:{evidence:{},hash:'0'.repeat(64),marketComparison:{sourceAccount:account,mint:dustMint,amountRaw:'22782531489555220',decimals:9,
+        market:{source:'geckoterminal',url:'https://api.geckoterminal.com/api/v2/networks/solana/tokens/'+dustMint,at:'2026-12-12T10:21:02.000Z',available:true,status:200,priceUsd:null,indexedPoolReservesUsd:'2.01',volume24hUsd:null,lastTradeAt:null},
+        bid:{kind:'quoted',source:'jupiter',outLamports:'47682',url:null,at:'2026-12-12T10:21:00.000Z',status:200},solUsd:null,observationGapMs:2000,markUsd:null,bidUsd:null,agreement:'unavailable',relation:null},
+        costBasis:{walletEstimate:null,confirmedPurchase:null,remainingLots:null}}});
+    });
+    await phone.getByRole('button',{name:'Compare the market mark and cost basis'}).click();
+    await phone.getByText('Comparison unavailable: a mark or a SOL rate is missing.',{exact:true}).waitFor();
+    for(const kind of ['Wallet estimate','Confirmed buy','Remaining lots'])await phone.locator('.market-evidence dt',{hasText:kind}).waitFor();
+    assert.equal(await phone.getByRole('link',{name:'GeckoTerminal'}).count(),1);
+    assert.equal(await phone.evaluate(()=>localStorage.length),0);
+    assert.equal(await fits(),true,'375px with the preview open');
+    if(output)await phone.screenshot({path:join(output,'mobile-375-preview.png'),fullPage:true});
+    assert.deepEqual(phoneErrors,[]);
+    await phone.close();
+    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Fee question first, opposite answers side by side, control third, no API calls',keyboard:'Main actions reached by Tab; preview opened with Enter',phone375:'No horizontal scroll on landing and with the preview open; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, a failed simulation never shown as a win, nothing signable',marketEvidence:'Mark vs bid and three cost-basis kinds shown, actual source credited, nothing saved',mobile:'Passed at 390px (including horizontal overflow check)',api:'Read-only address, paginated mainnet selection and rejected batch (mocked); real unconfigured vault; receipt/lot preview, Wallet Standard discovery, independent held/unknown/available vault mints and prohibited buy-back; no signing or broadcast',consoleErrors:errors}));
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

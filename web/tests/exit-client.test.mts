@@ -64,3 +64,83 @@ test('a sale that wins at the quote but not at the slippage floor is not called 
   assert.equal(exitComparison(terms('6001',null)).verdict,'sell');
   assert.equal(exitComparison(terms('5999','5000')).verdict,'burn');
 });
+
+test('break-even conditions come from the recorded data: the first case ties at 41,544 extra lamports, the second needs more than 6,663 against burning',async()=>{
+  const {recorded,recordedMargin,breakEven,breakEvenText}=await import('../ui/model.ts');
+  assert.deepEqual(recorded.map(r=>r.name),['Solana Inu','Super Inu Protocol','WarHound']);
+  assert.deepEqual(recorded.map(recordedMargin),[41544n,-6663n,null]);
+  assert.deepEqual(breakEven(recordedMargin(recorded[0])!),{side:'sell',lamports:41544n});
+  assert.deepEqual(breakEven(recordedMargin(recorded[1])!),{side:'burn',lamports:6663n});
+  assert.deepEqual(breakEven(0n),{side:'tie',lamports:0n});
+  assert.match(breakEvenText(breakEven(41544n)),/ties at 41,544 extra lamports/);
+  assert.match(breakEvenText(breakEven(-6663n)),/more than 6,663 lamports/);
+  assert.match(breakEvenText(breakEven(1n)),/ties at 1 extra lamport\b/);
+  assert.match(breakEvenText(breakEven(0n)),/even/);
+});
+
+test('a passed simulation gives its own margin over burning, and every missing input is named',async()=>{
+  const {simulatedAdvantage,previewGaps}=await import('../ui/model.ts');
+  const terms=(fees=true,min:string|null='30000')=>({quote:{outLamports:'40000',minOutLamports:min,networkFeeLamports:'6000',feesComplete:fees},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}});
+  assert.equal(simulatedAdvantage(terms(),{status:'passed',solChangeLamports:'33971'}),33971n);
+  assert.equal(simulatedAdvantage({...terms(),closeFeeLamports:'5001'},{status:'passed',solChangeLamports:'1'}),0n);
+  assert.equal(simulatedAdvantage(terms(),{status:'passed',solChangeLamports:null}),null);
+  assert.equal(simulatedAdvantage(terms(),{status:'failed'}),null);
+  const ok=previewGaps(terms(),{available:true},{status:'passed',solChangeLamports:'1'});
+  assert.equal(ok.length,1);
+  assert.match(ok[0],/No cleaner's actual burn terms/);
+  const gaps=previewGaps(terms(false,null),{available:false,reason:'down'},{status:'unavailable',reason:'Solana RPC unavailable.'});
+  assert.deepEqual(gaps.slice(0,4),['Jupiter did not state every fee or who pays it.','Jupiter stated no minimum output.','Simulation unavailable: Solana RPC unavailable.','Market data unavailable: down']);
+  assert.match(previewGaps(terms(),{available:true},{status:'passed',solChangeLamports:null}).join(' '),/did not report the wallet's SOL change/);
+});
+
+test('the shown verdict defers to the simulation: a failed sale is never called a win, and a passed simulation can overturn the quote',async()=>{
+  const {shownVerdict}=await import('../ui/model.ts');
+  const terms=(out='40000')=>({quote:{outLamports:out,minOutLamports:'39000',networkFeeLamports:'6000',feesComplete:true},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}});
+  assert.equal(shownVerdict(terms()),'sell');
+  assert.equal(shownVerdict(terms(),{status:'failed'}),'failed');
+  assert.equal(shownVerdict(terms(),{status:'unavailable',reason:'down'}),'sell');
+  assert.equal(shownVerdict(terms(),{status:'passed',solChangeLamports:'34000'}),'sell');
+  assert.equal(shownVerdict(terms(),{status:'passed',solChangeLamports:'-1'}),'burn');
+  assert.equal(shownVerdict(terms(),{status:'passed',solChangeLamports:'0'}),'tie');
+  assert.equal(shownVerdict(terms('2000'),{status:'passed',solChangeLamports:'1'}),'sell');
+  assert.equal(shownVerdict({...terms(),quote:{...terms().quote,feesComplete:false}},{status:'passed',solChangeLamports:'34000'}),'unknown');
+});
+
+test('the browser recovery record keeps the sale but drops the provider market data',async()=>{
+  const {recoveryRecord}=await import('../ui/model.ts');
+  const saved=JSON.parse(recoveryRecord({row:{address:'a'},order:{evidenceHash:'h',market:{available:true,priceUsd:'1',source:'coingecko'}},swapSignature:'s'},'w'));
+  assert.deepEqual(saved,{row:{address:'a'},order:{evidenceHash:'h',market:null},swapSignature:'s',wallet:'w'});
+});
+
+test('the CoinGecko comparison and the three cost-basis kinds display only for the selected account, with missing values unavailable',async()=>{
+  const {evidenceView,usdText,gapText}=await import('../ui/model.ts');
+  assert.equal(usdText('0.002843921'),'$0.00284');
+  assert.equal(usdText('0.5'),'$0.50');
+  assert.equal(usdText('1234.565'),'$1,234.57');
+  assert.equal(usdText('0.000'),'$0');
+  assert.equal(usdText(null),'unavailable');
+  assert.equal(usdText('1e-7'),'unavailable');
+  assert.equal(gapText(null),'unavailable');assert.equal(gapText(1500),'1.5 s');assert.equal(gapText(125000),'2.1 min');
+  const market={source:'geckoterminal',url:'https://api.geckoterminal.com/api/v2/networks/solana/tokens/M',at:'2026-12-12T10:00:02.000Z',available:true,status:200,priceUsd:null,indexedPoolReservesUsd:'2.01',volume24hUsd:null,lastTradeAt:null};
+  const body={marketComparison:{sourceAccount:'S',mint:'M',amountRaw:'5',decimals:0,market,bid:{kind:'quoted',source:'jupiter',outLamports:'47682',url:null,at:'2026-12-12T10:00:00.500Z',status:200},
+      solUsd:{source:'coingecko',usd:'150.25',at:'2026-12-12T09:59:00.000Z',url:'https://api.coingecko.com/api/v3/simple/price'},observationGapMs:1500,markUsd:null,bidUsd:'0.0071642205',agreement:'unavailable',relation:null},
+    costBasis:{walletEstimate:{amount:'5',costMicros:'555788810',lots:[{amount:'5'}],complete:true,coverage:[],sources:[]},confirmedPurchase:null,
+      remainingLots:{amount:'5',costMicros:null,lots:[{amount:'3'},{amount:'2'}],priceReferences:[{signature:'x'}],coverage:{limit:50,listed:3,examined:3,truncated:false},reason:'A historical USD reference is unavailable for a remaining lot'}}};
+  assert.equal(evidenceView(body,'other','M'),null);
+  assert.equal(evidenceView(body,'S','other'),null);
+  const v=evidenceView(body,'S','M')!;
+  assert.deepEqual(v.comparison,{provider:'GeckoTerminal',providerUrl:'https://www.geckoterminal.com/',marketAt:'2026-12-12T10:00:02.000Z',bidAt:'2026-12-12T10:00:00.500Z',
+    mark:'unavailable',bid:'$0.00716',bidLamports:'47682',agreement:'Comparison unavailable: a mark or a SOL rate is missing.',gap:'1.5 s',
+    solRate:'$150.25 per SOL, CoinGecko, 2026-12-12 09:59 UTC',reserves:'$2.01',volume:'unavailable',lastTrade:'unavailable'});
+  assert.deepEqual(v.cost.map(c=>[c.kind,c.cost]),[['Wallet estimate','$555.79'],['Confirmed buy','unavailable'],['Remaining lots','unavailable']]);
+  assert.match(v.cost[0].detail,/CoinGecko wallet trades/);
+  assert.match(v.cost[2].detail,/2 lots.*historical USD reference/);
+  const below={...body,marketComparison:{...body.marketComparison,market:{...market,source:'coingecko',priceUsd:'1'},markUsd:'5',agreement:'disagree',relation:'bid_below_mark'},
+    costBasis:{...body.costBasis,confirmedPurchase:{source:'rpc_derived',sourceAccount:'S',signature:'5'.repeat(88),slot:9,blockTime:1765454400,amount:'5',paidMint:'So11111111111111111111111111111111111111112',paidAmount:'1000000'}}};
+  const w=evidenceView(below,'S','M')!;
+  assert.equal(w.comparison!.provider,'CoinGecko');
+  assert.equal(w.comparison!.agreement,'The bid is below the market mark.');
+  assert.equal(w.cost[1].cost,'unavailable');
+  assert.match(w.cost[1].detail,/Solana transaction.*0.001 SOL paid/);
+  assert.equal(w.cost[1].signature,'5'.repeat(88));
+});

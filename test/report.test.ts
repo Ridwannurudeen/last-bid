@@ -196,3 +196,81 @@ test('grouped report keeps both sales and attributes the packet fee only once',a
   assert.match(csv,/Allocated network fee/);assert.match(csv,/shared packet fee \(15001 lamports total\)/);
   assert.equal((await (await get(new Request(url+'&source='+USDC))).json()).records[0].receipt.source,USDC);
 });
+
+// A Jupiter exit read from its closing receipt (exitRecord output). Synthetic values only.
+const exitSig='4'.repeat(88),swapSig='5'.repeat(88),laterSig='6'.repeat(88),laterSwap='7'.repeat(88);
+const exitEvidence={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:signer,source:SOL,mint:USDC,amount:'1000'};
+const exitRead=(over:Record<string,unknown>={})=>({kind:'jupiter-exit' as const,cluster:'mainnet-beta' as const,signature:exitSig,swapSignature:swapSig,wallet:signer,source:SOL,mint:USDC,amount:'1000',
+  evidenceHash:hash(exitEvidence),swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2026-12-11T11:59:50.000Z'},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2069251',...over});
+const csvRows=(text:string)=>text.trim().split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"/g)].map(m=>m[1].replaceAll('""','"')));
+
+test('exit receipts export as a Jupiter sale with the same numbers in JSON, CSV and PDF, and the program reader is untouched',async()=>{
+  const {reportHandler}=await import('../web/lib/server/report-handler.ts');
+  const {ExitLookupError}=await import('../web/lib/server/exit.ts');
+  const later=exitRead({signature:laterSig,swapSignature:laterSwap,evidenceHash:'e'.repeat(64),swap:{feeLamports:'6000',solChangeLamports:'-12000',at:null},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-12T08:00:00.000Z'},netSolChangeLamports:'2022280'});
+  const reads=new Map<string,unknown>([[exitSig,exitRead()],[laterSig,later]]);
+  const get=reportHandler({
+    confirmedReceipts:async()=>{throw Error('This cluster has no configured Last Bid program.');},
+    getEvidence:async id=>id===hash(exitEvidence)?exitEvidence:null,
+    exits:{read:async s=>{const r=reads.get(s);if(!r)throw new ExitLookupError('Not an exit.','other');return r as ReturnType<typeof exitRead>;},durable:()=>true},
+  });
+  const url='http://localhost/api/report?cluster=mainnet-beta&signature='+exitSig+'&signature='+laterSig;
+  const json=await get(new Request(url));
+  assert.equal(json.status,200);
+  const j=await json.json();
+  assert.equal(j.schema,'last-bid-exit-export/1');
+  assert.equal(j.records.length,2);
+  const [a,b]=j.records;
+  assert.equal(a.kind,'jupiter-exit');
+  assert.match(a.label,/through Jupiter/);assert.match(a.label,/Not a Last Bid program sale/);
+  assert.deepEqual([a.evidenceState,b.evidenceState],['matched','not-found']);
+  assert.deepEqual(a.evidence,exitEvidence);assert.equal(b.evidence,null);
+  assert.deepEqual({sale:a.sale,receipt:a.receipt,net:a.netSolChangeLamports},{sale:{signature:swapSig,at:'2026-12-11T11:59:50.000Z',solChangeLamports:'34971',feeLamports:'5029'},
+    receipt:{signature:exitSig,at:'2026-12-11T12:00:00.000Z',solChangeLamports:'2034280',feeLamports:'5000'},net:'2069251'});
+  const csv=await get(new Request(url+'&format=csv'));
+  assert.match(csv.headers.get('content-disposition')!,/jupiter-exit-record\.csv/);
+  const [head,...rows]=csvRows(await csv.text());
+  assert.equal(rows.length,2);
+  const pdf=await get(new Request(url+'&format=pdf'));
+  assert.equal(pdf.headers.get('content-type'),'application/pdf');
+  const text=Buffer.from(await pdf.arrayBuffer()).toString('ascii');
+  const pointer=Number(/startxref\n(\d+)\n/.exec(text)![1]);
+  assert.equal(text.slice(pointer,pointer+4),'xref');
+  for(const [i,r] of j.records.entries()){
+    const row=Object.fromEntries(head.map((h,k)=>[h,rows[i][k]]));
+    const fields:[string,string|null,string][]=[['Wallet',r.wallet,'Wallet'],['Mint',r.mint,'Mint'],['Token account',r.source,'Token account'],['Raw units',r.amount,'Raw units sold'],
+      ['Sale signature',r.sale.signature,'Sale signature'],['Sale time (UTC)',r.sale.at,'Sale time (UTC)'],['Sale SOL change incl. fee (lamports)',r.sale.solChangeLamports,'Sale SOL change, fee included (lamports)'],['Sale fee (lamports)',r.sale.feeLamports,'Sale fee (lamports)'],
+      ['Receipt signature',r.receipt.signature,'Receipt signature'],['Receipt time (UTC)',r.receipt.at,'Receipt time (UTC)'],['Receipt SOL change incl. fee (lamports)',r.receipt.solChangeLamports,'Receipt SOL change, fee included (lamports)'],['Receipt fee (lamports)',r.receipt.feeLamports,'Receipt fee (lamports)'],
+      ['Net SOL change (lamports)',r.netSolChangeLamports,'Net SOL change across both (lamports)'],['Evidence SHA-256',r.evidenceHash,'Evidence SHA-256'],['Stored evidence copy',r.evidenceState,'Stored evidence copy']];
+    for(const [column,value,label] of fields){
+      assert.equal(row[column],value??'',column);
+      assert.ok(text.includes('('+(label+': '+(value??'unknown')).replace(/[()\\]/g,'\\$&')+')'),label+' in PDF');
+    }
+    assert.equal(row.Kind,r.label);
+  }
+  assert.ok(text.includes('Not a Last Bid program sale'));
+  assert.equal(BigInt(b.sale.solChangeLamports)+BigInt(b.receipt.solChangeLamports),BigInt(b.netSolChangeLamports));
+  const program=reportHandler({confirmedReceipt:async s=>s===signature?tx:null,getEvidence:async()=>null,
+    exits:{read:async()=>{throw new ExitLookupError('Not an exit.','other');},durable:()=>false},newMarket:()=>new MarketSources('fixture-key',async()=>Response.json({prices:[]}))});
+  const p=await program(new Request('http://localhost/api/report?cluster=mainnet-beta&signature='+signature));
+  assert.equal(p.status,200);
+  assert.equal((await p.json()).schema,'last-bid-export/1');
+});
+
+test('exit exports keep pending, invalid, outage, mixed and unarchived cases apart',async()=>{
+  const {reportHandler}=await import('../web/lib/server/report-handler.ts');
+  const {ExitLookupError}=await import('../web/lib/server/exit.ts');
+  const main='http://localhost/api/report?cluster=mainnet-beta&signature=';
+  const with_=(read:(s:string)=>Promise<ReturnType<typeof exitRead>>,durable=false)=>reportHandler({confirmedReceipt:async s=>s===signature?tx:null,getEvidence:async()=>null,exits:{read,durable:()=>durable},
+    newMarket:()=>new MarketSources('fixture-key',async()=>Response.json({prices:[]}))});
+  assert.equal((await with_(async()=>{throw new ExitLookupError('Not finalized.','pending');})(new Request(main+exitSig))).status,409);
+  const invalid=await with_(async()=>{throw new ExitLookupError('The sale did not sell the full balance of the closed account.','invalid');})(new Request(main+exitSig));
+  assert.equal(invalid.status,409);assert.match((await invalid.json()).error,/full balance/);
+  assert.equal((await with_(async()=>{throw Error('Solana RPC unavailable.');})(new Request(main+exitSig))).status,503);
+  const mixed=with_(async s=>{if(s===exitSig)return exitRead();throw new ExitLookupError('Not an exit.','other');});
+  assert.equal((await mixed(new Request(main+exitSig+'&signature='+signature))).status,400);
+  const plain=await (await with_(async()=>exitRead())(new Request(main+exitSig))).json();
+  assert.equal(plain.records[0].evidenceState,'not-archived');
+  const broken=await with_(async()=>exitRead({netSolChangeLamports:'1'}))(new Request(main+exitSig));
+  assert.equal(broken.status,503);
+});

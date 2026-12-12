@@ -200,3 +200,75 @@ test('receipt lookup outcomes are typed: pending, another receipt kind and provi
   await assert.rejects(exitRecord(sigX,reader(()=>plain)),(e:unknown)=>e instanceof ExitLookupError&&e.code==='other');
   await assert.rejects(exitRecord(sigX,reader(()=>{throw Error('Solana RPC unavailable.');})),(e:unknown)=>!(e instanceof ExitLookupError));
 });
+
+// A real, unsigned v0 swap stand-in paid by the holder; the preview must simulate it and never return it.
+const {SystemProgram,TransactionMessage,VersionedTransaction}=await import('@solana/web3.js');
+const swapBytes=(payer=wallet)=>Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:new PublicKey(payer),recentBlockhash:blockhash,
+  instructions:[SystemProgram.transfer({fromPubkey:new PublicKey(payer),toPubkey:new PublicKey(other),lamports:1})]}).compileToV0Message()).serialize()).toString('base64');
+const tokenAccount=(amount:bigint)=>{const b=Buffer.alloc(165);b.writeBigUInt64LE(amount,64);return {lamports:2039280,owner:TOKEN,data:[b.toString('base64'),'base64']};};
+const simulated=(extra:Record<string,unknown>={})=>({context:{slot:1},value:{err:null,logs:['Program log: ok'],fee:5000,preBalances:[1000000,0],postBalances:[1035000,0],accounts:[tokenAccount(0n)],unitsConsumed:91000,...extra}});
+function previewDeps({quote=order({transaction:swapBytes()}),sim=simulated() as unknown}={}){
+  const calls:{method:string;params:unknown[]}[]=[];
+  return {calls,deps:{...deps().deps,
+    rpc:async(method:string,params:unknown[])=>{
+      calls.push({method,params});
+      if(method==='getAccountInfo')return account();
+      if(method==='simulateTransaction'){if(sim instanceof Error)throw sim;return sim;}
+      throw Error('unexpected '+method);
+    },
+    fetchJson:async(url:string)=>url.startsWith('https://api.jup.ag')?quote:{status:503,payload:null},
+  }};
+}
+
+test('a wallet-free preview simulates the holder\'s exact quote over read-only RPC and returns no transaction bytes',async()=>{
+  const {exitPreview}=await import('../lib/server/exit.ts');
+  const tx=swapBytes(),{deps:d,calls}=previewDeps({quote:order({transaction:tx,otherAmountThreshold:'39000'})});
+  const r=await exitPreview({wallet,source},d);
+  assert.deepEqual(Object.keys(r).sort(),['market','simulation','terms']);
+  assert.equal(JSON.stringify(r).includes(tx),false);
+  assert.equal(r.terms.quote.outLamports,'40000');
+  assert.equal(r.terms.quote.minOutLamports,'39000');
+  assert.equal(r.terms.quote.networkFeeLamports,'5029');
+  assert.equal(r.market.available,false);
+  assert.deepEqual(r.simulation,{status:'passed',solChangeLamports:'35000',feeLamports:'5000',sourceAfter:'0',unitsConsumed:91000,at:'2026-12-11T12:00:00.000Z'});
+  const sim=calls.find(c=>c.method==='simulateTransaction')!;
+  assert.equal(sim.params[0],tx);
+  assert.deepEqual(sim.params[1],{encoding:'base64',sigVerify:false,replaceRecentBlockhash:true,commitment:'confirmed',accounts:{encoding:'base64',addresses:[source]}});
+  assert.deepEqual(calls.map(c=>c.method),['getAccountInfo','simulateTransaction']);
+});
+
+test('the preview reports a failed simulation with its reason, and an account left holding tokens as a failure',async()=>{
+  const {exitPreview}=await import('../lib/server/exit.ts');
+  const failed=await exitPreview({wallet,source},previewDeps({sim:simulated({err:{InstructionError:[3,{Custom:6001}]},logs:['a','b','Program log: slippage exceeded','Program failed'],accounts:null})}).deps);
+  assert.equal(failed.simulation.status,'failed');
+  assert.match(failed.simulation.reason!,/Custom.*6001/);
+  assert.deepEqual(failed.simulation.logs,['b','Program log: slippage exceeded','Program failed']);
+  const partial=await exitPreview({wallet,source},previewDeps({sim:simulated({accounts:[tokenAccount(7n)]})}).deps);
+  assert.equal(partial.simulation.status,'failed');
+  assert.match(partial.simulation.reason!,/did not empty/);
+});
+
+test('the preview keeps the comparison when the simulation is unavailable or Jupiter returns no transaction for this wallet',async()=>{
+  const {exitPreview}=await import('../lib/server/exit.ts');
+  const down=await exitPreview({wallet,source},previewDeps({sim:Error('Solana RPC unavailable.')}).deps);
+  assert.deepEqual(down.simulation,{status:'unavailable',reason:'Solana RPC unavailable.',at:'2026-12-11T12:00:00.000Z'});
+  assert.equal(down.terms.quote.outLamports,'40000');
+  const {deps:noTx,calls}=previewDeps({quote:order({transaction:'',errorMessage:'Insufficient funds'})});
+  const unfunded=await exitPreview({wallet,source},noTx);
+  assert.equal(unfunded.simulation.status,'unavailable');
+  assert.match(unfunded.simulation.reason!,/Insufficient funds/);
+  assert.equal(calls.some(c=>c.method==='simulateTransaction'),false);
+  const odd=await exitPreview({wallet,source},previewDeps({sim:{context:{slot:1},value:{err:null,accounts:[tokenAccount(0n)]}}}).deps);
+  assert.deepEqual(odd.simulation,{status:'passed',solChangeLamports:null,feeLamports:null,sourceAfter:'0',unitsConsumed:null,at:'2026-12-11T12:00:00.000Z'});
+});
+
+test('the preview refuses with no route, a transaction someone else pays, or an account the wallet does not hold, and never simulates then',async()=>{
+  const {exitPreview}=await import('../lib/server/exit.ts');
+  const {deps:none,calls}=previewDeps({quote:{status:400,payload:{errorCode:'NO_ROUTES_FOUND'}}});
+  await assert.rejects(exitPreview({wallet,source},none),/No sale route/);
+  assert.equal(calls.some(c=>c.method==='simulateTransaction'),false);
+  const {deps:paid,calls:paidCalls}=previewDeps({quote:order({transaction:swapBytes(other)})});
+  await assert.rejects(exitPreview({wallet,source},paid),/paid and signed only by this wallet/);
+  assert.equal(paidCalls.some(c=>c.method==='simulateTransaction'),false);
+  await assert.rejects(exitPreview({wallet,source},{...previewDeps().deps,rpc:async()=>account({owner:other})}),/not held by this wallet/);
+});

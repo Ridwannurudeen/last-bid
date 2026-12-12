@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 import {hash,pubkey,raw} from './core.ts';
 
 export type ReportCluster='mainnet-beta'|'devnet';
@@ -163,4 +164,88 @@ export function reportCsv(report:Report){
     }
   }
   return parts.join('\r\n')+'\r\n';
+}
+
+// A sale through Jupiter, read back from its closing receipt. It carries the holder's observed
+// SOL changes in lamports only: no fiat values and no CoinGecko data.
+type ExitSide={feeLamports:string;solChangeLamports:string;at:string|null};
+export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;swap:ExitSide;close:ExitSide;netSolChangeLamports:string};
+export type EvidenceState='matched'|'not-found'|'not-archived';
+const signedInt=(v:unknown)=>typeof v==='string'&&/^-?\d{1,20}$/.test(v);
+export function exitReportRecord(r:ExitReceipt,evidence:unknown,evidenceState:EvidenceState){
+  const side=(s:ExitSide)=>raw(s?.feeLamports)&&signedInt(s.solChangeLamports)&&(s.at===null||parseIso(s.at)!==null);
+  if(r.kind!=='jupiter-exit'||r.cluster!=='mainnet-beta'||![r.signature,r.swapSignature].every(s=>SIG.test(s))||!EVID.test(r.evidenceHash)||
+    ![r.wallet,r.mint,r.source].every(pubkey)||!raw(r.amount)||!side(r.swap)||!side(r.close)||!signedInt(r.netSolChangeLamports)||
+    BigInt(r.swap.solChangeLamports)+BigInt(r.close.solChangeLamports)!==BigInt(r.netSolChangeLamports))throw Error('Invalid exit receipt');
+  return {
+    schema:'last-bid-exit-record/1',kind:r.kind,cluster:r.cluster,
+    label:'Sale through Jupiter, closed with a Last Bid receipt. Not a Last Bid program sale.',
+    wallet:r.wallet,mint:r.mint,source:r.source,amount:r.amount,
+    sale:{signature:r.swapSignature,at:r.swap.at,solChangeLamports:r.swap.solChangeLamports,feeLamports:r.swap.feeLamports},
+    receipt:{signature:r.signature,at:r.close.at,solChangeLamports:r.close.solChangeLamports,feeLamports:r.close.feeLamports},
+    netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,evidence:evidenceState==='matched'?evidence:null,
+    explorer:['https://explorer.solana.com/tx/'+r.swapSignature,'https://explorer.solana.com/tx/'+r.signature],
+    notes:['Observed wallet SOL changes per transaction. Each already includes its fee.','Lamports only. No fiat values. Not tax advice.',
+      ...(evidenceState==='matched'?[]:['Compare the evidence hash with the JSON saved before the sale.'])],
+  };
+}
+export type ExitReportRecord=ReturnType<typeof exitReportRecord>;
+export type ExitReport={schema:'last-bid-exit-export/1';cluster:'mainnet-beta';records:ExitReportRecord[]};
+export function exitReportCsv(report:ExitReport){
+  const parts=[['Kind','Wallet','Mint','Token account','Raw units','Sale signature','Sale time (UTC)','Sale SOL change incl. fee (lamports)','Sale fee (lamports)',
+    'Receipt signature','Receipt time (UTC)','Receipt SOL change incl. fee (lamports)','Receipt fee (lamports)','Net SOL change (lamports)','Evidence SHA-256','Stored evidence copy','Note'].map(v=>quote(v)).join(',')];
+  for(const r of report.records)parts.push([r.label,r.wallet,r.mint,r.source,r.amount,r.sale.signature,r.sale.at??'',r.sale.solChangeLamports,r.sale.feeLamports,
+    r.receipt.signature,r.receipt.at??'',r.receipt.solChangeLamports,r.receipt.feeLamports,r.netSolChangeLamports,r.evidenceHash,r.evidenceState,r.notes.join(' ')+' Blank means unknown.']
+    .map((v,i)=>quote(v,[4,7,8,11,12,13].includes(i))).join(','));
+  return parts.join('\r\n')+'\r\n';
+}
+const pdfText=(s:string)=>s.normalize('NFKD').replace(/[^ -~]/g,'?').replace(/[()\\]/g,'\\$&');
+export function exitReportPdf(report:ExitReport):Buffer{
+  const lines:[string,number,boolean][]=[];
+  const put=(s:string,size=10,bold=false)=>lines.push([s,size,bold]);
+  for(const [i,r] of report.records.entries()){
+    // A form feed starts a new page when the whole record would not fit.
+    put('\f',0);
+    put('EXIT '+(i+1)+'   /   SALE THROUGH JUPITER',14,true);put(r.label,9);
+    put('Wallet: '+r.wallet);put('Mint: '+r.mint);put('Token account: '+r.source);put('Raw units sold: '+r.amount);
+    put('Sale signature: '+r.sale.signature,8);put('Sale time (UTC): '+(r.sale.at??'unknown'));
+    put('Sale SOL change, fee included (lamports): '+r.sale.solChangeLamports);put('Sale fee (lamports): '+r.sale.feeLamports);
+    put('Receipt signature: '+r.receipt.signature,8);put('Receipt time (UTC): '+(r.receipt.at??'unknown'));
+    put('Receipt SOL change, fee included (lamports): '+r.receipt.solChangeLamports);put('Receipt fee (lamports): '+r.receipt.feeLamports);
+    put('Net SOL change across both (lamports): '+r.netSolChangeLamports,11,true);
+    put('Evidence SHA-256: '+r.evidenceHash,9);put('Stored evidence copy: '+r.evidenceState);
+    for(const n of r.notes)put(n,9);
+    put('',12);
+  }
+  const pages:string[]=[];let body='',y=0;
+  const page=()=>{
+    if(body)pages.push(body);
+    body='0.97 0.968 0.94 rg 0 0 612 792 re f\n0.08 0.21 0.17 rg 0 677 612 115 re f\n'+
+      'BT /FB 12 Tf 0.79 0.90 0.84 rg 42 750 Td (LAST BID   /   MAINNET / JUPITER EXIT RECORD) Tj ET\n'+
+      'BT /FB 30 Tf 1 1 1 rg 42 710 Td (Token exit record) Tj ET\n'+
+      'BT /FB 9 Tf 0.10 0.20 0.17 rg 42 33 Td (PAGE '+(pages.length+1)+') Tj ET\n';
+    y=640;
+  };
+  page();
+  for(const [s,size,bold] of lines){
+    if(s==='\f'){if(y<420)page();continue;}
+    if(y<65)page();
+    if(s)body+=`BT /${bold?'FB':'FR'} ${size} Tf 0.10 0.20 0.17 rg 42 ${y} Td (${pdfText(s)}) Tj ET\n`;
+    y-=size+6;
+  }
+  pages.push(body);
+  const objects=['<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'];
+  const kids:string[]=[];
+  for(const p of pages){
+    kids.push((objects.length+1)+' 0 R');
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /FR 3 0 R /FB 4 0 R >> >> /Contents ${objects.length+2} 0 R >>`);
+    objects.push(`<< /Length ${Buffer.byteLength(p,'ascii')} >>\nstream\n${p}endstream`);
+  }
+  objects[1]=`<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${pages.length} >>`;
+  let pdf='%PDF-1.4\n';const offsets:number[]=[];
+  for(const [i,o] of objects.entries()){offsets.push(Buffer.byteLength(pdf,'ascii'));pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n';}
+  const start=Buffer.byteLength(pdf,'ascii');
+  pdf+=`xref\n0 ${objects.length+1}\n0000000000 65535 f \n`+offsets.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+
+    `trailer\n<< /Root 1 0 R /Size ${objects.length+1} >>\nstartxref\n${start}\n%%EOF\n`;
+  return Buffer.from(pdf,'ascii');
 }
