@@ -1,14 +1,15 @@
-import {Net} from './providers.ts';
+import {compareMarket,Net} from './providers.ts';
 import {coinHistory,confirmIndexedPurchase,indexedRows,rpcHistory,fifo,type RpcHistoryCoverage} from './history.ts';
 import {classify, gate, hash, pubkey, threshold} from './core.ts';
 
 export const SOURCE_HISTORY_LIMIT=64;
-export interface ScanOptions {cap?:number; fallback?:boolean; signal?:AbortSignal; source?:string; cursor?:string; publicMode?:'inventory'|'estimates'; rpcHistoryLimit?:number}
+export interface ScanOptions {cap?:number; fallback?:boolean; signal?:AbortSignal; source?:string; cursor?:string; publicMode?:'inventory'|'estimates'; rpcHistoryLimit?:number; displayEvidence?:boolean}
 export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   if(!pubkey(wallet))throw Error('Provide a 32-byte Solana public address');
   if(options.rpcHistoryLimit!==undefined&&(!options.fallback||!pubkey(options.source)||!Number.isInteger(options.rpcHistoryLimit)||
     options.rpcHistoryLimit<1||options.rpcHistoryLimit>SOURCE_HISTORY_LIMIT))throw Error('An expanded RPC history budget requires one exact source account.');
   const diagnostic=options.publicMode==='estimates';
+  const displayEvidence=!!(options.source&&options.displayEvidence);
   if(options.publicMode&&net.credentials)throw Error('Public diagnostics require a keyless CoinGecko client');
   const mode=options.publicMode?'public-diagnostic':'mainnet-readonly';
   const begin=Date.now();
@@ -17,8 +18,9 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
     .sort((a,b)=>a.address<b.address?-1:a.address===b.address?0:1);
   const scope=remaining.slice(0,options.cap??20);
   // Do not request wallet history for an exact source the RPC did not verify as owned.
-  const h=scope.length?await coinHistory(net,wallet,options.fallback&&!options.source?6:3):
-    {complete:false,trades:[],pnl:'not requested: no verified source in this page',sources:[],coverage:[],pnlSource:undefined};
+  const historyRequest=scope.length?coinHistory(net,wallet,options.fallback&&!options.source?6:3):
+    Promise.resolve({complete:false,trades:[],pnl:'not requested: no verified source in this page',sources:[],coverage:[],pnlSource:undefined});
+  if(!displayEvidence)await historyRequest;
   const mintCount=new Map<string,number>();
   for(const a of accounts)mintCount.set(a.mint,1+(mintCount.get(a.mint)??0));
   const rows:any[]=[];
@@ -26,28 +28,37 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   for(const a of scope){
     if(options.signal?.aborted)break;
     const transfer=await net.transfer(a,wallet);
-    const quote=transfer.kind==='ok'?await net.quote(a.mint,a.amount,diagnostic):{kind:'unknown',reason:'Transferability unverified'};
+    const marketRead=displayEvidence?net.tokenMarket(a.mint):null;
+    const {solUsdRate,...quote}=transfer.kind==='ok'?await net.quote(a.mint,a.amount,diagnostic,displayEvidence):
+      {kind:'unknown',reason:'Transferability unverified',solUsdRate:undefined};
     let pools:any={kind:'unknown',reason:'Not queried: no actionable no-route or dust quote'};
     let trades:any={kind:'unknown',reason:'Not queried: no actionable no-route or dust quote'};
     if(['dust','no_route'].includes(quote.kind)){
       pools=await net.pools(a.mint);
       if(pools.kind==='low')trades=await net.trades(a.mint,Date.now(),(pools.observed??[]).map((p:any)=>p.address));
     }
-    const indexed=indexedRows(h,wallet,a);
+    const sameMint=displayEvidence?accounts.filter(x=>x.mint===a.mint):null;
+    const walletAmount=sameMint?sameMint.every(x=>x.decimals===a.decimals&&x.program===a.program)?
+      sameMint.reduce((total,x)=>total+BigInt(x.amount),0n):null:undefined;
+    const h=await historyRequest;
+    const indexed=indexedRows(h,wallet,a,walletAmount);
     const indexedPurchaseObserved=indexed.buys.length>0;
     const prospectiveSale=transfer.kind==='ok'&&['dust','no_route'].includes(quote.kind)&&pools.kind==='low'&&trades.kind==='stale';
-    const confirmedIndexed=prospectiveSale&&indexedPurchaseObserved?await confirmIndexedPurchase(net,wallet,a,indexed.candidates):null;
+    const eligibleIndexed=prospectiveSale&&indexedPurchaseObserved?await confirmIndexedPurchase(net,wallet,a,indexed.candidates):null;
+    const displayCandidates=prospectiveSale?indexed.displayCandidates.filter(c=>c.usdMicros===null):indexed.displayCandidates;
+    const displayIndexed=displayEvidence&&displayCandidates.length&&!eligibleIndexed?
+      await confirmIndexedPurchase(net,wallet,a,displayCandidates,true):eligibleIndexed;
     // Wallet-wide lots can inform the screen. A receipt's basis must reconcile to its source account.
     let cost=!options.source&&mintCount.get(a.mint)===1?indexed.cost:fifo([],BigInt(a.amount));
-    let chain:any=null;
-    // Limited to positive, exact accounting proof. Discover mode uses more requests than a judge preview.
-    if(options.fallback&&(cost.costMicros===null||!indexedPurchaseObserved||prospectiveSale&&!confirmedIndexed)&&a.program&&
-      (diagnostic||net.credentials||['dust','no_route'].includes(quote.kind))){
-      chain=await rpcHistory(net,wallet,a,options.rpcHistoryLimit,diagnostic);
+    const legacyFallback=options.fallback&&(cost.costMicros===null||!indexedPurchaseObserved||prospectiveSale&&!eligibleIndexed)&&a.program&&
+      (diagnostic||net.credentials||['dust','no_route'].includes(quote.kind));
+    const history=legacyFallback||displayEvidence&&options.fallback?await rpcHistory(net,wallet,a,options.rpcHistoryLimit,diagnostic):null;
+    const chain=legacyFallback?history:null;
+    if(chain){
       if(cost.costMicros===null)cost=chain.cost;
       if(options.rpcHistoryLimit!==undefined)sourceRpc={coverage:chain.coverage,reason:chain.reason};
     }
-    const purchase=confirmedIndexed?{kind:'purchased',source:'coingecko_trades',sourceAccount:a.address,signatures:[confirmedIndexed]}:
+    const purchase=eligibleIndexed?{kind:'purchased',source:'coingecko_trades',sourceAccount:a.address,signatures:[eligibleIndexed]}:
       chain?.buys.length?{kind:'purchased',source:'rpc_derived',sourceAccount:a.address,signatures:chain.buys}:
       {kind:'unknown',reason:indexedPurchaseObserved?'Wallet trades found. A purchase into this account has not been verified.':'No matched buy in the examined records; may be incomplete'};
     const status=classify({transfer,quote,pools,trades,purchase});
@@ -55,8 +66,14 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
       ...(diagnostic?{usdReferences:chain?.usdReferences??[]}:{}),
       ...(chain?.rpcPurchases?.length?{rpcPurchases:chain.rpcPurchases}:{}),
       transfer,quote,pools,trades,purchase,cost,thresholds:{dustMicros:String(threshold.dustMicros),poolMicros:String(threshold.poolMicros),staleSecs:threshold.staleSecs},checkedAt:new Date().toISOString()};
-    rows.push({...a,status,transfer,quote,pools,trades,purchase,indexedPurchaseObserved,...cost,evidence,evidenceHash:hash(evidence)});
+    const indexedDetail=indexed.displayCandidates.find(c=>c.signature===displayIndexed);
+    const costBasis=displayEvidence?{walletEstimate:{...indexed.walletEstimate,complete:h.complete,coverage:h.coverage,sources:h.sources},
+      confirmedPurchase:indexedDetail?{...indexedDetail,source:'coingecko_trades',sourceAccount:a.address}:history?.purchases[0]??null,
+      remainingLots:history?{...history.remainingLots,coverage:history.coverage,reason:history.reason}:null}:null;
+    const display=marketRead?{marketComparison:compareMarket(a,quote,await marketRead,solUsdRate??null),costBasis}:{};
+    rows.push({...a,status,transfer,quote,pools,trades,purchase,indexedPurchaseObserved,...cost,evidence,evidenceHash:hash(evidence),...display});
   }
+  const h=await historyRequest;
   const nextCursor=rows.length&&rows.length<remaining.length?rows.at(-1)?.address??null:null;
   return {wallet,mode,rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
     history:{complete:h.complete,coverage:h.coverage,pnl:h.pnl,sources:h.sources,pnlSource:h.pnlSource??null,

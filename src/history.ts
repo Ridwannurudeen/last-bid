@@ -14,10 +14,12 @@ export function units(v:unknown, decimals:number):bigint|null {
   return raw(candidate)?BigInt(candidate):null;
 }
 type Trade={signature:string; ts:number; delta:bigint; usd:bigint|null; source:string; pool?:string; position?:number};
+type FifoCost={costMicros:string|null;lotDates:string[];costSource:string|null;
+  lots:{amount:string;costMicros:string|null;acquiredAt:string;source:string;signature:string;pool?:string}[]};
 
 // This is an analytical estimate. It is not a US tax-lot selection or a claim that index history is complete.
-export function fifo(events:Trade[], amount:bigint) {
-  const unknown={costMicros:null,lotDates:[],costSource:null,lots:[]};
+export function fifo(events:Trade[], amount:bigint, includeUnpricedLots=false):FifoCost {
+  const unknown:FifoCost={costMicros:null,lotDates:[],costSource:null,lots:[]};
   const ordered=[...events].sort((a,b)=>a.ts-b.ts||(a.position??0)-(b.position??0));
   const lots:{amount:bigint;cost:bigint|null;source:string;ts:number;signature:string;pool?:string}[]=[];
   if(ordered.some((e,i)=>i>0&&e.ts===ordered[i-1].ts&&
@@ -42,9 +44,11 @@ export function fifo(events:Trade[], amount:bigint) {
     if(toConsume)return unknown;
   }
   if(!lots.length||lots.reduce((a,b)=>a+b.amount,0n)!==amount)return unknown;
-  let cost=0n;
-  for(const lot of lots){if(lot.cost===null)return unknown;cost+=lot.cost;}
-  return {costMicros:String(cost),lotDates:[...new Set(lots.map(l=>new Date(l.ts).toISOString()))],costSource:[...new Set(lots.map(l=>l.source))].join('+'),lots:lots.map(l=>({amount:String(l.amount),costMicros:String(l.cost),acquiredAt:new Date(l.ts).toISOString(),source:l.source,signature:l.signature,...(l.pool?{pool:l.pool}:{})}))};
+  const fullyPriced=lots.every(l=>l.cost!==null);
+  if(!fullyPriced&&!includeUnpricedLots)return unknown;
+  return {costMicros:fullyPriced?String(lots.reduce((sum,l)=>sum+(l.cost??0n),0n)):null,
+    lotDates:[...new Set(lots.map(l=>new Date(l.ts).toISOString()))],costSource:fullyPriced?[...new Set(lots.map(l=>l.source))].join('+'):null,
+    lots:lots.map(l=>({amount:String(l.amount),costMicros:l.cost===null?null:String(l.cost),acquiredAt:new Date(l.ts).toISOString(),source:l.source,signature:l.signature,...(l.pool?{pool:l.pool}:{})}))};
 }
 
 const WALLET_HISTORY_WINDOW_SECONDS=30*24*3600;
@@ -105,11 +109,13 @@ export function validWalletPnl(body:any,wallet:string) {
     Array.isArray(a.networks)&&a.networks.every((row:any)=>row?.network==='solana')&&
     Array.isArray(a.token_stats)&&a.token_stats.every((row:any)=>row?.network==='solana'&&pubkey(row.address));
 }
-export type IndexedPurchase={signature:string;slot:number;blockTime:number;amount:string;usdMicros:string;paidMint:string};
-export function indexedRows(h:Awaited<ReturnType<typeof coinHistory>>,wallet:string,a:any) {
+type IndexedAcquisition={signature:string;slot:number;blockTime:number;amount:string;usdMicros:string|null;paidMint:string};
+export type IndexedPurchase=IndexedAcquisition&{usdMicros:string};
+export function indexedRows(h:Awaited<ReturnType<typeof coinHistory>>,wallet:string,a:any,walletAmount:bigint|null=BigInt(a.amount)) {
   const relevant=h.trades.filter(x=>x&& (x.from_token_address===a.mint||x.to_token_address===a.mint));
   const events:Trade[]=[];const buys:string[]=[];
   const candidates:IndexedPurchase[]=[];
+  const displayCandidates:(IndexedAcquisition&{paidAmount:string})[]=[];
   const counts=new Map<string,number>();
   for(const x of relevant)if(typeof x.tx_hash==='string')counts.set(x.tx_hash,(counts.get(x.tx_hash)??0)+1);
   let ambiguous=false;
@@ -118,18 +124,22 @@ export function indexedRows(h:Awaited<ReturnType<typeof coinHistory>>,wallet:str
     // Use tokens' actual direction, not buy/sell (which is pool-relative).
     const v=units(incoming?x.to_token_amount:x.from_token_amount,a.decimals), ts=Date.parse(x.block_timestamp), usd=micros(x.volume_in_usd);
     if(x.tx_from_address!==wallet||incoming===outgoing||!v||!Number.isFinite(ts)||typeof x.tx_hash!=='string'||x.is_anomalous!==false){ambiguous=true;continue;}
-    if(incoming&&[SOL,USDC].includes(x.from_token_address)&&usd!==null&&usd>0n){
-      buys.push(x.tx_hash);
+    if(incoming&&[SOL,USDC].includes(x.from_token_address)){
+      const usdMicros=usd!==null&&usd>0n?String(usd):null;
+      if(usdMicros!==null)buys.push(x.tx_hash);
       const paid=units(x.from_token_amount,x.from_token_address===SOL?9:USDC_DECIMALS);
       if(paid&&counts.get(x.tx_hash)===1&&base58Width(x.tx_hash,64)&&Number.isSafeInteger(x.block_number)&&x.block_number>0&&
         typeof x.block_timestamp==='string'&&ts>0&&Number.isSafeInteger(ts/1000)){
-        candidates.push({signature:x.tx_hash,slot:x.block_number,blockTime:ts/1000,amount:String(v),usdMicros:String(usd),paidMint:x.from_token_address});
+        const acquisition={signature:x.tx_hash,slot:x.block_number,blockTime:ts/1000,amount:String(v),paidMint:x.from_token_address};
+        displayCandidates.push({...acquisition,usdMicros,paidAmount:String(paid)});
+        if(usdMicros!==null)candidates.push({...acquisition,usdMicros});
       }
     }
     if(incoming&&![SOL,USDC].includes(x.from_token_address)){ambiguous=true;continue;}
     events.push({signature:x.tx_hash,ts,delta:incoming?v:-v,usd,source:'coingecko_trades',pool:pubkey(x.pool_address)?x.pool_address:undefined});
   }
-  return {buys:[...new Set(buys)],candidates,cost:h.complete&&!ambiguous?fifo(events,BigInt(a.amount)):fifo([],BigInt(a.amount))};
+  const cost=fifo(h.complete&&!ambiguous&&walletAmount!==null?events:[],walletAmount??0n);
+  return {buys:[...new Set(buys)],candidates,displayCandidates,cost,walletEstimate:{amount:walletAmount===null?null:String(walletAmount),...cost}};
 }
 
 async function finalizedTransaction(net:Net,row:{signature:string;slot:number;blockTime?:number|null}){
@@ -182,13 +192,13 @@ function sourceChange(tx:ParsedPurchase,wallet:string,a:SourceAccount){
   return {pre,post,delta:post-pre};
 }
 
-export async function confirmIndexedPurchase(net:Net,wallet:string,account:SourceAccount,candidates:readonly IndexedPurchase[]):Promise<string|null>{
+export async function confirmIndexedPurchase(net:Net,wallet:string,account:SourceAccount,candidates:readonly IndexedAcquisition[],includeUnpriced=false):Promise<string|null>{
   if(!validSource(wallet,account)||account.decimals>18)return null;
-  const unique=new Map<string,IndexedPurchase|null>();
+  const unique=new Map<string,IndexedAcquisition|null>();
   for(const c of candidates)unique.set(c.signature,unique.has(c.signature)?null:c);
-  const newest=[...unique.values()].filter((c):c is IndexedPurchase=>!!c&&base58Width(c.signature,64)&&
+  const newest=[...unique.values()].filter((c):c is IndexedAcquisition=>!!c&&base58Width(c.signature,64)&&
     Number.isSafeInteger(c.slot)&&c.slot>0&&Number.isSafeInteger(c.blockTime)&&c.blockTime>0&&
-    raw(c.amount)&&c.amount!=='0'&&raw(c.usdMicros)&&c.usdMicros!=='0'&&[SOL,USDC].includes(c.paidMint))
+    raw(c.amount)&&c.amount!=='0'&&(c.usdMicros===null?includeUnpriced:raw(c.usdMicros)&&c.usdMicros!=='0')&&[SOL,USDC].includes(c.paidMint))
     .sort((a,b)=>b.slot-a.slot);
   for(const row of newest.slice(0,4)){
     if(net.signal?.aborted)return null;
@@ -319,8 +329,9 @@ let pumpAddressHelper:Promise<typeof import('../web/lib/pump-addresses.ts')|null
 
 export const DEFAULT_RPC_HISTORY_LIMIT=12;
 export type RpcHistoryCoverage={limit:number;listed:number;examined:number;truncated:boolean};
+type RpcPurchase={source:'rpc_derived';sourceAccount:string;signature:string;slot:number;blockTime:number;amount:string;paidMint:string;paidAmount:string};
 export async function rpcHistory(net:Net,wallet:string,a:SourceAccount&{amount:string},limit=DEFAULT_RPC_HISTORY_LIMIT,publicDiagnostic=false) {
-  const events:Trade[]=[];const buys:string[]=[];
+  const events:Trade[]=[];const purchases:RpcPurchase[]=[];
   const usdReferences:{signature:string;url:string;date:string;at:string;micros:string}[]=[];
   const rpcPurchases:{signature:string;venue:'pump'|'pumpswap';grossSwapDebitLamports:string;consideration:'gross_swap_debit'}[]=[];
   const coverage:RpcHistoryCoverage={limit,listed:0,examined:0,truncated:false};
@@ -380,12 +391,14 @@ export async function rpcHistory(net:Net,wallet:string,a:SourceAccount&{amount:s
         expectedPost=change.pre;
         let usd:bigint|null=null;
         if(event.spent!==null){
-          buys.push(s.signature);
+          purchases.push({source:'rpc_derived',sourceAccount:a.address,signature:s.signature,slot:s.slot,blockTime:tx.blockTime,
+            amount:String(event.delta),paidMint:event.paidMint,paidAmount:String(event.spent)});
           const reference=await historicPrice(net,event.paidMint,event.ts,publicDiagnostic);
           if(reference){
             const {price,url,date,at}=reference;
-            usd=event.spent*price/(event.paidMint===USDC?10n**BigInt(USDC_DECIMALS):LAMPORTS);
-            if(publicDiagnostic)usdReferences.push({signature:s.signature,url,date,at,micros:String(price)});
+            const value=event.spent*price/(event.paidMint===USDC?10n**BigInt(USDC_DECIMALS):LAMPORTS);
+            if(value>0n)usd=value;
+            usdReferences.push({signature:s.signature,url,date,at,micros:String(price)});
           }
         }
         events.push({signature:s.signature,ts:event.ts,position:s.slot,delta:event.delta,usd,source:'rpc_derived'});
@@ -393,6 +406,12 @@ export async function rpcHistory(net:Net,wallet:string,a:SourceAccount&{amount:s
     }
   } catch {all=false;}
   if(net.signal?.aborted||expectedPost!==0n)all=false;
-  return {buys:net.signal?.aborted?[]:buys,coverage,cost:all?fifo(events,current):fifo([],current),reason:all?null:'RPC history incomplete or contains unsupported transfers/swaps',
+  const remaining=fifo(all?events:[],current,true);
+  const retained=new Set(remaining.lots.map(lot=>lot.signature));
+  return {buys:net.signal?.aborted?[]:purchases.map(p=>p.signature),purchases,coverage,
+    cost:remaining.costMicros===null?fifo([],current):remaining,
+    remainingLots:{amount:String(current),...remaining,priceReferences:usdReferences.filter(reference=>retained.has(reference.signature))},
+    reason:!remaining.lots.length?'RPC history incomplete or contains unsupported transfers/swaps':
+      remaining.costMicros===null?'A historical USD reference is unavailable for a remaining lot':null,
     ...(rpcPurchases.length?{rpcPurchases}:{}),...(publicDiagnostic?{usdReferences}:{})};
 }

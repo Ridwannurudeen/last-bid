@@ -13,11 +13,39 @@
 | `quote` | Jupiter Swap V2 order quote from raw `amount` to SOL with no taker. Includes `kind`, scoped URL, response status and observation time when available. A priced route includes output lamports, integer USD micros and the timestamped SOL/USD conversion. |
 | `pools` | `low`, `live` or `unknown`. A verified pool observation can carry addresses and USD reserve micros. Source URLs identify the exact mint and each inspected page. |
 | `trades` | `recent`, `stale` or `unknown`. Source URLs identify the mint and each covered pool, with the seven-day lookback and anomalous trades included. `latest` is a UTC timestamp or `null` when no trade was observed. |
-| `purchase`, `cost` | Purchase proof binds an observed buy signature to the exact source account. Cost estimates reconcile observed remaining lots and label CoinGecko trades or RPC derivation. Unknown cost is `null`. Purchase proof and a dollar estimate are independent. |
+| `purchase`, `cost` | Purchase proof binds an observed buy signature to the exact source account. Exact-account cost requires reconciled RPC history and a supported USD reference. The broader legacy screening report can carry a wallet-level estimate for a mint with one current account. Unknown cost is `null`. |
 | `thresholds`, `checkedAt` | The applied policy and UTC completion time. Each source retains its own observation time when available. |
 | `usdReferences`, `rpcPurchases` | Optional price provenance in diagnostics and scoped RPC acquisition details where verified. |
 
 An unsigned review adds `stage: "approved-unsigned"`, `cluster`, `programId`, `configVersion`, `approvalId`, `expiresAt`, `reviewedAt`, `marketChecked`, `purchaseChecked`, `priceLamports`, `feeLamports`, `rentRefundLamports` and `networkFeeLamports`. The evidence digest covers these fields with the rest of the record. A review becomes a sale record once a matching chain receipt finalizes. [On-chain approval and receipt format](../onchain/README.md#evidence-approval-v3)
+
+## Exact-account evidence display
+
+`POST /api/evidence` returns `marketComparison` and `costBasis` alongside `evidence` and `hash` for a source account verified in the requested wallet's RPC inventory. The two display fields sit outside the evidence object and its digest. Existing v1 records can contain the scanner's SOL/USD reference, pool and trade checks, and cost and purchase provenance. The display fields add no data to that record, the mint feed, archives or on-chain memos.
+
+| Field | Meaning |
+| --- | --- |
+| `marketComparison.sourceAccount`, `mint`, `amountRaw`, `decimals` | The verified account scope and full raw balance supplied to Jupiter. |
+| `marketComparison.market` | Exact-mint observation with provider, URL, response time `at`, availability and status. `priceUsd` comes from `price_usd`. `indexedPoolReservesUsd` is the requested token's USD reserves summed across indexed pools. `volume24hUsd` comes from `volume_usd.h24`, and `lastTradeAt` is the provider's `last_trade_timestamp` in UTC when supplied and valid. Missing fields are `null`. |
+| `marketComparison.bid` | Jupiter Swap V2 response time, URL and quote status for this mint and raw amount. `quoted` carries the full `outLamports`. A wallet-specific transaction, its account debit, fees, simulation and settlement require separate checks. |
+| `marketComparison.solUsd`, `observationGapMs` | Dated CoinGecko SOL/USD rate with the provider's `last_updated_at`, or `null` when unavailable. The gap is the absolute difference in milliseconds between the token-index and Jupiter response times when both observations are usable. The last trade and SOL price update have their own clocks. |
+| `marketComparison.markUsd`, `bidUsd`, `agreement`, `relation` | Exact decimal strings for token price × (`amountRaw` ÷ 10^`decimals`) and SOL price × (`outLamports` ÷ 10^9). Exact equality gives `agree`. Otherwise two known values give `disagree` with `bid_above_mark` or `bid_below_mark`. Missing inputs give `unavailable` and `relation: null`. The SOL output remains visible when conversion is unavailable. |
+| `costBasis.walletEstimate` | Indexed wallet FIFO for the total current balance of this mint. `coverage`, `complete` and `sources` describe the queried trade windows. It can supply a wallet estimate when indexed trades reconcile to that balance. A wallet estimate carries no attribution to a specific token account. |
+| `costBasis.confirmedPurchase` | A scoped buy with signature, slot, block time and raw received quantity. An indexed acquisition pairs a CoinGecko record with finalized Solana RPC confirmation of the exact recipient and amount. Any indexed paid amount and USD value come from CoinGecko. An RPC-derived acquisition checks actual paid units for a supported swap. |
+| `costBasis.remainingLots` | The exact-account FIFO result, RPC coverage and reason for missing results. Supported movements must reconcile from zero opening balance to the balance scanned. A reconciled lot can carry known raw units and a `null` cost when a historical USD reference is unavailable. `priceReferences` carries the dated CoinGecko reference for priced lots. |
+
+Token marks use [CoinGecko Onchain Token Data](https://docs.coingecko.com/reference/token-data-contract-address) with a Pro key or the [GeckoTerminal API](https://api.geckoterminal.com/docs/index.html) without one. The SOL conversion uses [CoinGecko Simple Price](https://docs.coingecko.com/reference/simple-price) in both cases. The no-taker bid comes from [Jupiter Swap V2](https://developers.jup.ag/docs/api-reference/swap/order.md). The mark comparison describes two amounts observed at separate times. Fees, reserves thresholds and the sell/burn decision have their own checks.
+
+### Fixed-bid example
+
+In the synthetic [source-account regression fixture](../test/evidence-source.test.ts), the scanned account holds 42 whole tokens. The same-mint wallet balance is 84. The CoinGecko token mark is $0.10 per token, or $4.20 for the lot. Jupiter quotes 50,000,000 lamports (0.05 SOL) for all 42 tokens. The dated $100/SOL reference puts the bid at $5.00, above the market mark in both readings.
+
+| Reading | Wallet estimate | Source-confirmed buy | Accounted-for remaining lots |
+| --- | --- | --- | --- |
+| Acquisition records supplied | $2.00 across 84 units from the CoinGecko wallet-trade index. | CoinGecko identifies a 42-unit buy and reports $1.00 for that trade. Finalized Solana RPC matches its signature, slot, time and the 42-unit gain in this source account. | Exact-account RPC history reconciles all 42 remaining units to a supported swap. Its 0.01 SOL payment and the CoinGecko historical $100/SOL reference give $1.00 in USD cost. |
+| Acquisition records deliberately withheld | Unknown. | Unknown. | Unknown cost. The current 42-unit holding and its 0.05 SOL quote are still observed. |
+
+The second account can see the same wallet estimate when the index is supplied. Its own acquisition and remaining cost stay unknown without source-specific records. If history is truncated, an individual buy can still be confirmed while remaining lots are unknown. The fixture establishes the display behavior under controlled inputs. Live quote execution, future prices, movements beyond the inspected history, executable savings and tax treatment remain unverified.
 
 ## Canonical bytes and hash
 

@@ -31,7 +31,7 @@ export async function mainnet(wallet:string,cursor?:string,source?:string){
   if(inflight.size>=2)throw new Error('Queue full');
   const signal=AbortSignal.timeout(42_000);
   const net=new Net(scanEnv,fetch,signal,budget,upstream);
-  const promise=scan(net,wallet,{cap:source?1:8,cursor,source,fallback:!!source,signal}).then(data=>{
+  const promise=scan(net,wallet,{cap:source?1:8,cursor,source,fallback:!!source,displayEvidence:!!source,signal}).then(data=>{
     for(const row of data.rows)recordMintObservation(row.evidence);
     if(cache.size>=cacheMax)cache.delete(cache.keys().next().value!);
     cache.set(key,{data,until:Date.now()+60_000});return data;

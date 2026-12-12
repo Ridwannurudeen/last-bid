@@ -7,6 +7,28 @@ const absolute=(base:string,path:string,params:Record<string,string>)=>base+path
 const sourceCache=new Map<string,{until:number,value:any}>();
 const metadataMintExtensions=new Set(['metadataPointer','tokenMetadata']);
 const accountExtensions=new Set(['immutableOwner']);
+const numberSource=Symbol('JSON number source');
+const exactFields=['price_usd','total_reserve_in_usd','h24'];
+function decimal(value:unknown){
+  if(typeof value!=='string')return null;
+  const m=/^(\d{1,256})(?:\.(\d{1,256}))?(?:e([+-]?\d{1,3}))?$/i.exec(value);
+  if(!m)return null;
+  const fraction=m[2]??'',coefficient=BigInt(m[1]+fraction),scale=BigInt(fraction.length)-BigInt(m[3]??0);
+  return scale<0n?{coefficient:coefficient*10n**(-scale),scale:0n}:{coefficient,scale};
+}
+function decimalText(value:unknown){
+  const text=typeof value==='object'&&value!==null&&numberSource in value?value[numberSource]:value;
+  return typeof text==='string'&&decimal(text)?text:null;
+}
+function formatDecimal(coefficient:bigint,scale:bigint){
+  if(scale===0n)return String(coefficient);
+  const digits=String(coefficient).padStart(Number(scale)+1,'0'),split=digits.length-Number(scale);
+  const fraction=digits.slice(split).replace(/0+$/,'');
+  return digits.slice(0,split)+(fraction?'.'+fraction:'');
+}
+type SpotRate={source:'coingecko';usd:string;at:string;url:string};
+type ScanQuote={kind:string;reason?:string;at?:string;url?:string;status?:number;outLamports?:string;outMicros?:string;
+  price?:{micros:string;at:string;url:string};solUsdRate?:SpotRate};
 function extensionNames(value:unknown):string[]|null {
   if(value===undefined)return [];
   if(!Array.isArray(value)||value.some(x=>!x||typeof x.extension!=='string'||!x.extension))return null;
@@ -23,7 +45,7 @@ export class Net {
   spacing:number;
   nextQuote=0;
   cacheScope:string|null;
-  price:{micros:string;at:string;url:string}|null=null;
+  price:(SpotRate&{micros:string})|null=null;
   private allowProRequest?:(signal:AbortSignal)=>Promise<boolean>;
   private allowUpstreamRequest?:(kind:'rpc'|'jupiter',signal:AbortSignal,destination:string)=>Promise<boolean>;
   constructor(env:Record<string,string|undefined>=process.env,request=fetch,signal?:AbortSignal,
@@ -38,7 +60,7 @@ export class Net {
     this.spacing=Number.isFinite(p)?Math.min(10000,Math.max(0,p)):0;
     this.cacheScope=request===fetch?createHash('sha256').update(env.COINGECKO_API_KEY||'public-gt').digest('hex'):null;
   }
-  async json(url:string,opts:RequestInit={}) {
+  async json(url:string,opts:RequestInit={},exactNumbers?:readonly string[]) {
     try {
       const timeout=AbortSignal.timeout(8500);
       const signal=this.signal?AbortSignal.any([this.signal,timeout]):timeout;
@@ -47,7 +69,9 @@ export class Net {
       if(pro&&this.allowProRequest&&!await this.allowProRequest(signal))return {status:429,payload:null,at:now()};
       if(upstream&&this.allowUpstreamRequest&&!await this.allowUpstreamRequest(upstream,signal,url))return {status:429,payload:null,at:now()};
       const r=await this.request(url,{cache:'no-store',...opts,...(pro||upstream?{redirect:'error' as const}:{}),signal});
-      return {status:r.status,payload:await r.json().catch(()=>null),at:now()};
+      const payload=exactNumbers?r.text().then(text=>JSON.parse(text,(key,value:unknown,context?:{source:string})=>
+        typeof value==='number'&&context&&exactNumbers.includes(key)?{[numberSource]:context.source}:value)):r.json();
+      return {status:r.status,payload:await payload.catch(()=>null),at:now()};
     } catch {return {status:0,payload:null,at:now()};}
   }
   async rpc(method:string,params:any[]) {
@@ -62,10 +86,10 @@ export class Net {
     }
     throw Error('RPC '+method+' unavailable ('+source+')');
   }
-  cg(path:string,params:Record<string,string>={},publicFallback=false) {
+  cg(path:string,params:Record<string,string>={},publicFallback=false,exactNumbers?:readonly string[]) {
     const gt=publicFallback&&!this.credentials;
     const url=absolute(gt?'https://api.geckoterminal.com/api/v2':'https://pro-api.coingecko.com/api/v3', (gt?'':'/onchain')+path,params);
-    return this.json(url,{headers:gt?{}:this.headers}).then(r=>({...r,url}));
+    return this.json(url,{headers:gt?{}:this.headers},exactNumbers).then(r=>({...r,url}));
   }
   async pace(){
     if(!this.spacing)return;
@@ -82,25 +106,40 @@ export class Net {
     if(!this.credentials&&!publicDiagnostic)return null;
     if(this.price&&Date.now()-Date.parse(this.price.at)<60000)return this.price;
     const url=absolute(this.credentials?'https://pro-api.coingecko.com':'https://api.coingecko.com','/api/v3/simple/price',{ids:'solana',vs_currencies:'usd',include_last_updated_at:'true'});
-    const r=await this.json(url,{headers:this.headers});
-    const c=r.payload?.solana;
-    if(!this.credentials&&typeof c?.usd!=='number')return null;
-    const value=micros(c?.usd);
+    const r=await this.json(url,{headers:this.headers},['usd']);
+    const c=r.payload?.solana,usd=decimalText(c?.usd),value=decimal(usd);
+    if(!this.credentials&&typeof c?.usd==='string')return null;
     const ts=c?.last_updated_at;
-    if(r.status!==200||value===null||value===0n||!Number.isInteger(ts)||ts*1000<Date.now()-10*60*1000||ts*1000>Date.now()+10000)return null;
-    this.price={micros:String(value),url,at:new Date(ts*1000).toISOString()};
+    if(r.status!==200||!usd||!value||!value.coefficient||!Number.isSafeInteger(ts)||ts*1000<Date.now()-10*60*1000||ts*1000>Date.now()+10000)return null;
+    this.price={source:'coingecko',usd,micros:String(value.coefficient*1000000n/10n**value.scale),url,at:new Date(ts*1000).toISOString()};
     return this.price;
   }
-  async quote(mint:string,amount:string,publicDiagnostic=false) {
+  async quote(mint:string,amount:string,publicDiagnostic=false,displayEvidence=false):Promise<ScanQuote> {
     await this.pace();
     const url=absolute('https://api.jup.ag','/swap/v2/order',{inputMint:mint,outputMint:SOL,amount});
     const r=await this.json(url,{headers:this.jup});
     const route=parseRoute(r,mint,SOL,amount,url);
     if(route.kind!=='quoted')return route;
-    const price=await this.solUsd(publicDiagnostic);
-    if(!price)return {kind:'unknown',reason:'Jupiter returned a SOL route, but a fresh CoinGecko SOL/USD conversion is unavailable.',outLamports:route.outAmount,url,at:r.at,status:r.status};
-    const outMicros=BigInt(route.outAmount!)*BigInt(price.micros)/1000000000n;
-    return {kind:outMicros<threshold.dustMicros?'dust':'sellable',outMicros:String(outMicros),outLamports:route.outAmount,price,url,at:r.at,status:r.status};
+    const rate=await this.solUsd(publicDiagnostic||displayEvidence);
+    const display=displayEvidence&&rate?{solUsdRate:{source:rate.source,usd:rate.usd,at:rate.at,url:rate.url}}:{};
+    const bid={outLamports:route.outAmount,url,at:r.at,status:r.status,...display};
+    if(!rate||rate.micros==='0'||!this.credentials&&!publicDiagnostic)
+      return {kind:'unknown',reason:'Jupiter returned a SOL route, but a fresh CoinGecko SOL/USD conversion is unavailable.',...bid};
+    const price={micros:rate.micros,url:rate.url,at:rate.at};
+    const outMicros=BigInt(route.outAmount)*BigInt(price.micros)/1000000000n;
+    return {kind:outMicros<threshold.dustMicros?'dust':'sellable',outMicros:String(outMicros),price,...bid};
+  }
+  async tokenMarket(mint:string) {
+    const r=await this.cg('/networks/solana/tokens/'+mint,{},true,exactFields);
+    const source=this.credentials?'coingecko' as const:'geckoterminal' as const;
+    const data=r.payload?.data,a=data?.attributes;
+    const available=r.status===200&&data?.id==='solana_'+mint&&data?.type==='token'&&a?.address===mint;
+    const timestamp=available?a.last_trade_timestamp:null;
+    const seconds=typeof timestamp==='string'&&/^\d{1,12}$/.test(timestamp)?Number(timestamp):timestamp;
+    const lastTradeAt=Number.isSafeInteger(seconds)&&seconds>0&&seconds*1000<=Date.parse(r.at)+120000?new Date(seconds*1000).toISOString():null;
+    return {available,source,url:r.url,at:r.at,status:r.status,priceUsd:available?decimalText(a.price_usd):null,
+      indexedPoolReservesUsd:available?decimalText(a.total_reserve_in_usd):null,
+      volume24hUsd:available?decimalText(a.volume_usd?.h24):null,lastTradeAt};
   }
   async accounts(wallet:string) {
     const sets=await Promise.all([TOKEN,TOKEN22].map(async program=>{
@@ -185,6 +224,28 @@ export class Net {
       return {kind:'unknown',reason:'Trade index did not confirm complete coverage for the requested period',sources};
     return {kind:'stale',latest:latest===null?null:new Date(latest).toISOString(),at,sources};
   }
+}
+
+export function compareMarket(a:{address:string;mint:string;amount:string;decimals:number},quote:ScanQuote,
+  market:Awaited<ReturnType<Net['tokenMarket']>>,solUsd:SpotRate|null) {
+  const price=decimal(market.priceUsd),rate=decimal(solUsd?.usd);
+  const outLamports=raw(quote.outLamports)?quote.outLamports:null;
+  const kind=outLamports!==null?'quoted':quote.kind==='no_route'?'no_route':'unknown';
+  const bid={kind,source:'jupiter' as const,
+    outLamports,url:quote.url??null,at:quote.at??null,status:quote.status??null};
+  const observationGapMs=market.available&&bid.kind==='quoted'&&bid.at?Math.abs(Date.parse(market.at)-Date.parse(bid.at)):null;
+  const mark=price&&raw(a.amount)&&Number.isInteger(a.decimals)&&a.decimals>=0&&a.decimals<=255?
+    {coefficient:price.coefficient*BigInt(a.amount),scale:price.scale+BigInt(a.decimals)}:null;
+  const bidValue=rate&&outLamports!==null?{coefficient:rate.coefficient*BigInt(outLamports),scale:rate.scale+9n}:null;
+  const markUsd=mark?formatDecimal(mark.coefficient,mark.scale):null;
+  const bidUsd=bidValue?formatDecimal(bidValue.coefficient,bidValue.scale):null;
+  let relation:'equal'|'bid_below_mark'|'bid_above_mark'|null=null;
+  if(mark&&bidValue){
+    const x=bidValue.coefficient*10n**mark.scale,y=mark.coefficient*10n**bidValue.scale;
+    relation=x===y?'equal':x<y?'bid_below_mark':'bid_above_mark';
+  }
+  const agreement=relation===null?'unavailable':relation==='equal'?'agree':'disagree';
+  return {sourceAccount:a.address,mint:a.mint,amountRaw:a.amount,decimals:a.decimals,market,bid,solUsd,observationGapMs,markUsd,bidUsd,agreement,relation};
 }
 
 export function parseRoute(r:any,mint:string,output:string,amount:string,url:string) {
