@@ -35,5 +35,10 @@ export async function GET(req:Request) {
       return r?Response.json(r,{headers}):unavailable('No sale for this source in the finalized packet.',404);
     }
     return Response.json(receipts.length===1?receipts[0]:{signature:sig,cluster,receipts},{headers});
-  }catch(e){return e instanceof ReviewError?unavailable(e.message,e.status):unavailable('No finalized Last Bid sale could be confirmed.',503);}
+  }catch(e){
+    // A finalized Mainnet signature that is not an exit receipt, read where no program is deployed.
+    if(cluster==='mainnet-beta'&&source===null&&e instanceof ReviewError&&e.status===503)
+      return unavailable('This signature is not a Last Bid receipt. Paste the signature of the closing receipt, not the sale.',404);
+    return e instanceof ReviewError?unavailable(e.message,e.status):unavailable('No finalized Last Bid sale could be confirmed.',503);
+  }
 }

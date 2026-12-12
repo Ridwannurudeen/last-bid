@@ -14,11 +14,11 @@ Nothing was signed or sent. [Rows and summary](execution-check-2026-12-11.json) 
 | Positive route below one cent | 31 | 30 | 0 | 1 | 0 |
 | **Total** | **234** | **222** | **1** | **2** | **9** |
 
-Of the 225 balances that had not moved, **222 (98.7%) produced a taker transaction that simulated cleanly**. The single failure returned custom program error 6001 inside the swap. Both rows without a usable transaction returned HTTP 400.
+Of the 225 balances whose amounts still matched, **222 (98.7%) produced a taker transaction that simulated cleanly** (unsigned; nothing was sent). The single failure returned custom program error 6001 inside the swap. Both rows without a usable transaction returned HTTP 400.
 
-Sub-cent does not mean worthless, but the amounts are small. Of the 30 sub-cent balances that executed, **16 returned more SOL than the signature, priority and rent fees Jupiter reported**. They netted a median of 51,879 lamports each and 819,424 lamports in total. The other 14 did not. Across all 222 executions, those reported fees ranged from 5,048 to 1,929,892 lamports, with a median of 9,679. A burn returns the same token-account deposit as a sale that closes the account, but no proceeds and no sale record.
+Sub-cent does not mean worthless, but the amounts are small. Of the 30 sub-cent balances that simulated cleanly, **16 were quoted above the signature, priority and rent fees Jupiter reported**, by 819,424 lamports in total. The other 14 were not. Across all 222 clean simulations, those reported fees ranged from 5,048 to 1,929,892 lamports. A burn returns the same token-account deposit as a sale that closes the account, with no proceeds.
 
-Forty of the executable balances had a December 10 quote below $0.10. **26 of those still netted positive SOL** in this check: a median of 85,488 lamports each and 0.0103 SOL in total. For balances this small, the sale record matters more than the proceeds.
+Forty of those balances had a December 10 quote below $0.10. **26 of those were still quoted above the reported fees** in this check, by 0.0103 SOL in total; 14 fell short. These are quoted outputs less reported fees, not measured payouts.
 
 ## Limits
 

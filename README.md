@@ -1,97 +1,159 @@
 # Last Bid
 
-**Would this bid cover the fees?** Check the last bid before you burn it. Wallet cleaners decide a Solana token is dead from its price, value or pool reserves, then burn it. Last Bid first asks Jupiter for the exact full balance with your wallet as the taker and simulates that sale. It then shows what selling returns compared with burning. If you sell, you sign the Jupiter swap, then a second transaction that closes the emptied account with a memo anchoring the evidence hash. The server never signs. Not tax advice.
+**Last Bid checks whether a Solana balance can cover the cost of selling, and shows what the holder can document.**
 
-**Why it matters:** on 11 December we rechecked 234 balances from four selected public wallets. 225 amounts still matched and 222 produced clean unsigned simulations. Among 40 of those quoted below $0.10 the day before, 26 beat Jupiter's reported swap fees and 14 fell short. No trades were sent in that study. A market-data rule alone cannot tell those apart, and a quote alone is not a sale: in our three worked examples, the largest bid failed simulation. [Execution check](census/EXECUTION.md) · [How other cleaners decide to burn](docs/BURN_RULES.md)
+Wallet cleaners burn tokens they call dead. Some decide from price, value or pool reserves alone. Last Bid asks Jupiter for the live bid on the exact balance, with the holder as the taker, and simulates that sale. It counts only the fees the holder pays and compares selling and closing the account against burning and closing it. The answer is sell, burn, tie, "depends on the fill" or "can't say". CoinGecko's on-chain data shows where a market-data rule would have called the balance dead, and it supplies the cost basis. If the holder sells, the emptied account is closed with a memo receipt. Anyone can reopen that receipt from its signature. Not tax advice.
 
-**Status:** the Jupiter sell-and-close path is built and tested against fixtures. A real mainnet sale has not been signed yet. The earlier vault program is deployed on Devnet at [`8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB`](https://explorer.solana.com/address/8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB?cluster=devnet) for test fixtures only. It is not deployed on mainnet.
+**Live app:** <!-- LIVE-APP-URL --> · **Demo video:** <!-- VIDEO-URL --> · **Repository:** <!-- REPO-URL -->
 
-## Run without a wallet
+**Status:** <!-- REAL-SALE --> The sell path is built and tested but not yet demonstrated with a real sale. The wallet-free check below works end to end: it reads live data, simulates the sale, and returns nothing that can be signed.
 
-Use Node 24.10+ and npm. From the repository root:
+| Desktop: the fee question | Phone, 375 px | The three recorded cards |
+| --- | --- | --- |
+| ![Example mode on desktop: two recorded balances answer "Would this bid cover the fees?"](web/docs/screenshots/01-exit-desk.png) | ![The same view on a 375 px phone](web/docs/screenshots/02-exit-desk-mobile.png) | ![All three recorded cards, including the WarHound control and the method note](web/docs/screenshots/03-fee-question.png) |
+
+## 60-second judge route
+
+No wallet needed. Use the live app or a local run (see [Run it locally](#run-it-locally)).
+
+1. **Example (10 s).** Open the app and press **See three real examples**. The page asks one question: **"Would this bid cover the fees?"** It shows two balances from one public wallet, recorded on 10 and 11 Dec, both unsigned. These cards need no key:
+   - **Solana Inu:** the 11 Dec quote beat Jupiter's reported swap fees by an estimated **+41,544 lamports**.
+   - **Super Inu Protocol:** the quote fell short by **−6,663 lamports**.
+
+   Each card has a break-even line: how much unstated cost would flip the answer. A third card, **WarHound**, is the control. It had the largest bid of the three, and its sale still failed simulation. A quote alone is not a sale.
+2. **Live scan (40 s).** Switch to **Live scan** and paste any public Solana address, such as your own. <!-- DEMO-ADDRESS -->
+   - Without a CoinGecko key on the server, the bid's dollar value shows as unknown, but the check still runs. Market data then comes from public GeckoTerminal.
+   - Expand a holding that has a Jupiter bid and press **Check the last bid (no wallet)**. The server asks Jupiter for the exact balance with that address as taker and simulates the sale over read-only RPC. It shows the quote, the fees the holder pays, the simulation result, the verdict and any missing evidence, each separately.
+   - Press **Compare the market mark and cost basis** to see CoinGecko's mark beside the bid and three kinds of cost basis.
+   - Nothing returned can be signed. Signing happens only in **Mainnet sell**, with the holder's own wallet.
+3. **Receipt lookup (10 s).** Scroll to **Find a finalized sale**, paste a receipt signature and press **Find sale**. <!-- REAL-SALE --> No mainnet receipt exists yet, so there is nothing to reopen until the first real sale is signed. The reader and its CSV, PDF and JSON exports are tested on fixtures.
+
+## How it works
+
+1. **Read the account.** Last Bid reads every token account from RPC under both token programs. It checks the exact raw balance and refuses frozen, delegated or unsupported accounts.
+2. **Ask for the bid.** It requests a Jupiter Swap v2 order to SOL for the full balance, with the holder as taker. JupiterZ quotes are excluded, because they need a market maker's co-signature.
+3. **Count what the holder pays.** Only charges whose payer is the holder count. A charge with no amount, or no payer, makes the fees incomplete.
+4. **Compare two exits.** Selling then closing the account is compared with burning then closing it. Both closes are assumed to cost one 5,000-lamport signature. The account deposit comes back either way, so it cancels out. **Keep** is shown as a third option and is not ranked.
+5. **Simulate.** The unsigned transaction is simulated with `sigVerify: false` and a replaced blockhash. A failed simulation is never shown as a win. If the simulated wallet change disagrees with the quote, the simulation wins.
+6. **Give one answer:**
+
+| Verdict | When |
+| --- | --- |
+| Sell | Selling beats burning after the holder's fees, at the quote and, when Jupiter states one, at the minimum output |
+| Burn | Burning leaves the holder better off |
+| Tie | The two exits come out exactly even |
+| Depends on the fill | Selling wins at the quote but not at Jupiter's minimum output after slippage |
+| Can't say | The fees are incomplete. The break-even line shows what would decide it |
+
+7. **Sell and keep a receipt (Mainnet sell only).** The holder signs the Jupiter swap. Then the holder signs a second transaction that closes the emptied account and writes a memo. The memo holds the evidence hash and the swap signature. The browser checks both transactions before the wallet is asked: the holder must be the only signer and payer, and the close may only return the deposit to the holder. The server never signs your Jupiter swap or close. If the page reloads between the two steps, the saved record lets the holder finish the close without selling twice.
+
+## How CoinGecko API is used
+
+**Powered by [CoinGecko API](https://www.coingecko.com/en/api).** Jupiter supplies the bid. CoinGecko says what the market and the holder's history show about the same balance.
+
+| Endpoint | What it does in Last Bid |
+| --- | --- |
+| `/simple/price?ids=solana` | Converts the Jupiter SOL bid to dollars. Without a fresh rate, the scan leaves the bid's dollar value unknown. |
+| `/onchain/networks/solana/tokens/{mint}` | The market mark beside the bid: `price_usd` × the decimal-adjusted balance, reserves summed across indexed pools, 24-hour volume and last trade. This drives the line "A cleaner that burns tokens with no price or under $500 of reserves would burn this one." |
+| `/onchain/networks/solana/tokens/{mint}/pools` | Checks indexed pool reserves, but only after a dust or no-route quote. |
+| `/onchain/networks/solana/tokens/{mint}/trades`, `/onchain/networks/solana/pools/{pool}/trades` | Seven-day activity, checked only when pool reserves are low. Missing coverage stays unknown. It never counts as inactive. |
+| `/onchain/networks/solana/wallets/{address}/trades` | Wallet trades for the **wallet estimate**, and for a **confirmed buy** into the exact account. |
+| `/coins/{id}/history` | The SOL or USDC price on the purchase date, which prices the **remaining lots** reconciled from the account's Solana history. |
+| `/onchain/wallets/{address}/pnl?networks=solana` | A coverage check only. It is never used as the cost basis. |
+| `/coins/solana/market_chart/range`, `/onchain/networks/solana/pools/{pool}/ohlcv/day` | Dated SOL conversion and pool context in Devnet program-sale reports only (appendix). Mainnet exit records are in lamports. |
+
+The three kinds of cost basis are shown apart and never merged. A buy into one account never supplies another account's cost. Missing history shows as unknown, never as zero.
+
+**What is stored.** In the bid check and the Mainnet sell path, CoinGecko values appear on screen only. They are not in the hashed evidence, the memo, the exit exports or the record saved for recovery. Three exceptions:
+- The three recorded examples carry a dated CoinGecko read from 12 Dec in the source code.
+- The Live scan's own evidence record includes CoinGecko-derived checks. It is held in memory for the mint feed, for up to 10 minutes.
+- The Devnet program path (appendix) hashes and anchors evidence that includes provider inputs.
+
+Without a key, token data falls back to public [GeckoTerminal](https://www.geckoterminal.com/), and the app credits it by name.
+
+## How Solana is used
+
+- Reads token accounts and raw balances under both the SPL Token and Token-2022 programs, with exact mint and account identity.
+- Simulates the holder's own unsigned Jupiter transaction on mainnet before any approval.
+- Mainnet sell: the holder signs two transactions with a Wallet Standard browser wallet. The first is the Jupiter swap. The second closes the empty token account and writes a Memo program receipt: `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`. No wallet has yet been tested end to end by a person.
+- Receipt lookup starts from the close signature. It rereads the memo, the close and the referenced swap at finalized commitment. Then it reports the wallet's observed SOL change in each transaction and the net change across both.
+
+## Others in this space
+
+Several tools already sell small balances instead of burning them. The rules below are summarised from pinned code or the products' own docs. [Sources and dates](docs/BURN_RULES.md)
+
+- **Sol Incinerator** has a burn tool and a separate Tax Loss Harvester. The harvester buys eligible assets for one lamport each and has a v2 batch sale API.
+- **Pristine** builds Jupiter sales with the owner as taker, above a 20,000-lamport gross floor, and simulates them.
+- **TailSweep** quotes selected small balances through Jupiter, with a 100,000-lamport gross floor and CoinGecko data.
+- **SOLTidy** quotes full balances through Jupiter and hides outputs below 25,000 lamports, which its home cleanup offers to burn. Its Sell Dust tool shows estimated net proceeds and simulates the sale and close together.
+- **last-call** and **sol-cleanup** classify balances for burn from reserves under $500, or liquidity under $1,000 or value under $0.10.
+
+Last Bid compares sell against burn per exact balance, counting only the fees the holder pays. It shows the break-even and simulates the sale, all without a wallet. Its receipt can be reopened from one signature.
+
+## Evidence and limits
+
+**11 Dec execution study** ([report](census/EXECUTION.md) · [rows](census/execution-check-2026-12-11.json)). On 11 Dec we rechecked 234 balances from four selected public wallets. 225 amounts still matched, and 222 of those produced clean unsigned simulations. 40 of the 222 had been quoted under $0.10 on 10 Dec. Of those, 26 beat Jupiter's reported swap fees and 14 fell short. The 26 added up to 10,306,615 lamports and the 14 to −645,679. No trades were sent in this study. Limits:
+- The wallets were deliberately selected, so the study is not a prevalence sample.
+- "Beat the fees" means quoted output minus reported swap fees. Close and burn costs are not included.
+- That run did not check signer count or the source account's end state. The current check does both.
+
+**Recorded examples** ([source rows](census/execution-check-2026-12-11.json), [model](web/ui/model.ts)). The +41,544 and −6,663 lamport figures are estimated margins: the 11 Dec quoted output minus Jupiter's reported swap fees. They are not payouts. WarHound's bid is the largest of these three examples, not of the study.
+
+**Holdout comparison** ([protocol](docs/proof/comparison.md)). The protocol was written and committed before any holdout observation. It compares the full rule with simpler gross floors and fee rules, on up to five independent consenting holders. Recruitment runs until 14 Dec 08:00 UTC. <!-- STUDY-RESULTS --> The study has not run yet, so there are no results to report.
+
+**Earlier five-wallet gate** ([report](census/REPORT.md)). The result is INCONCLUSIVE. It is kept for the record, and it does not support any claim here.
+
+## Built during Long Tail
+
+The repository's first commit is dated 9 Dec 2026, inside the hackathon window. <!-- OWNER-CONFIRM: no earlier project or code was reused --> Everything below was built in this repository:
+- the bid check, simulation and verdicts;
+- the CoinGecko market mark and cost basis;
+- the sell-and-close receipt with resume after reload;
+- the receipt reader and exports;
+- the studies.
+
+## Run it locally
+
+Use Node 24.10 or later and npm. From the repository root:
 
 ```sh
 npm run setup
 npm run dev:web
 ```
 
-Use `npm.cmd run setup` and `npm.cmd run dev:web` in Windows PowerShell if execution policy blocks the npm script shim. The preview binds to loopback and does not load a signer. Open [localhost:3000](http://localhost:3000) and press **See three real examples**. It opens on one question, "Would this bid cover the fees?", with two balances from one public wallet side by side (recorded 10–11 Dec, unsigned): Solana Inu's quote beat Jupiter's reported fees by 41,544 lamports, Super Inu Protocol's fell 6,663 short. Each card shows the break-even, the cost of unstated fees that would flip its answer. A third balance, WarHound, is the control: its larger quote failed simulation. No key or wallet is needed. Then switch to **Live scan** and enter any public address. Live scan is read-only and paginated. Expand a holding with a Jupiter quote and press **Check the last bid (no wallet)**: the server quotes the exact balance with that address as the taker, simulates it unsigned over read-only RPC and shows the quote, the simulation, any refusal and any missing evidence separately. It never returns a transaction to sign; signing happens only in **Mainnet sell**. Without an Analyst credential, unverified fields stay unknown. A prospective sale is not labeled sold until a finalized Last Bid receipt matches its exact transaction and source account.
+In Windows PowerShell, use `npm.cmd run setup` and `npm.cmd run dev:web` if execution policy blocks the npm shim. Open [localhost:3000](http://localhost:3000).
 
-- [Desktop exit desk](web/docs/screenshots/01-exit-desk.png)
-- [Mobile exit desk](web/docs/screenshots/02-exit-desk-mobile.png)
-- [Expanded evidence](web/docs/screenshots/03-market-evidence.png)
+- **`dev:web` strips every provider key.** Example mode and the wallet-free check work. Without a CoinGecko key the bid's dollar value shows as unknown and market data comes from public GeckoTerminal.
+- **For CoinGecko data and cost basis**, copy [`.env.example`](.env.example) to `web/.env.local` and set `COINGECKO_API_KEY` (a Pro or Analyst key). `JUPITER_API_KEY` and `MAINNET_RPC_URL` are optional. Then run `npm --prefix web run dev`.
 
-## Developer paths
+Never commit keys. The template holds names only.
 
-- [Local validator and web stack](docs/local-stack.md) to reproduce an entire sale on the same PC.
-- [Windows and WSL setup](docs/windows-local.md) for platform-specific test commands.
-- [Architecture and API boundaries](docs/architecture.md) for program, evidence, client, exports, vault and Action responsibilities.
-- [On-chain build and tests](onchain/README.md) for compiling the local-only program and exercising settlement. Node-only smoke tests do not represent a validator rehearsal.
-- [Loss Census](census/REPORT.md), [attestation crate](crates/lastbid-attest/README.md) and [evidence specification and mint feed](docs/EVIDENCE_SPEC.md) for independent use.
-
-## Judge paths
-
-1. **No wallet:** labeled example and real read-only RPC scan. Run `node scripts/market-smoke.ts` for a wallet-free live quote and indexed-pool control.
-2. **Devnet wallet commissioning:** use the approved public test-mint fixture in Phantom or Solflare. The operator dry-run and authorized setup commands are in [the launch runbook](docs/launch-checklist.md). Test tokens intentionally skip purchase and market checks. Submit only via the browser's separate user approval. Wait for the receipt, open custody, download CSV/PDF and self-contained JSON. Never treat a devnet output as fiat proceeds or traction.
-3. **Mainnet sell (real funds):** choose **Mainnet sell**, connect Phantom, Solflare or Backpack, expand a holding with a route and press **Check the last bid**. The review shows the quoted proceeds, the sale fees, the deposit returned on close and the difference from burning. The holder signs the Jupiter swap, then the closing receipt. Each is checked in the browser before the wallet is asked: the swap must be paid and signed only by the holder, and the receipt may only close that account back to the holder and write the reviewed memo. The vault program sale stays Devnet-only.
-
-For staging, follow the [protected VPS preview runbook](docs/vps-preview.md). Use a fresh signed-out browser to verify the approved origin. Check any external Blink client separately before listing it as supported.
-
-## Verification status
-
-| Check | Status |
-| --- | --- |
-| Exact local program build | Verified in Ubuntu WSL with the fixed fixture identity and a separate disposable ELF for the operator lifecycle. The suite exercised settlement, receipt parsing and hold behavior. |
-| Local evidence and read-only feed | Verified with the app over loopback. A wallet inventory fixture populated the mint feed, whose public observation hash recomputed. |
-| Five-wallet formal market gate | Historical authenticated replay verified. **INCONCLUSIVE** across 354 balances. The expanded census route results are **NOT VERIFIED**. |
-| Devnet wallet and Blink acceptance | The handoff records the deployed and initialized Devnet program and unsigned reviews. Finalized human-wallet sales in Phantom and Solflare and a named external Blink client are **NOT VERIFIED**. |
-| Hosted public preview and release | **NOT VERIFIED**. A real mainnet Jupiter exit and its receipt have not been signed yet. |
-
-## Three-minute video script
-
-| Time | Show and say |
-| --- | --- |
-| 0:00–0:20 | Show retained Solana balances. Explain how Last Bid checks whether a full balance has an executable route and how a finalized sale can give the owner a dated record. |
-| 0:20–0:50 | Open the Loss Census report. Say five wallets, 354 balances, 38 positive sub-cent routes, zero corroborated true no-route and an inconclusive gate. Name the sample, venues and December 10 window. Update the figures only after a newer run is verified. |
-| 0:50–1:20 | Paste a public wallet into preview and expand a real refusal. Let the displayed reason and its time-stamped sources explain what the app decided. |
-| 1:20–2:10 | In labeled Devnet, expand the eligible fixture, show the reviewed amount and fee, then approve in Phantom. Wait for finalized status, verify the receipt hash and export CSV and PDF. Capture this scene only after the actual wallet run passes. |
-| 2:10–2:35 | Open the Rust verifier, evidence specification and read-only mint feed. Recompute a feed observation hash on screen. |
-| 2:35–3:00 | Close with the expanded census and the invitation for wallets and reporting tools to try the public components. Say “Data by CoinGecko API” and “Not tax advice.” |
-
-## How CoinGecko API is used
-
-| Endpoint | Product decision |
-|---|---|
-| `/onchain/networks/solana/tokens/{mint}/pools` | Exact-mint indexed reserve check over bounded pagination. A meaningful pool blocks a vault-sale authorization. Total reserves are not a promise of sell depth. |
-| `/onchain/networks/solana/tokens/{mint}/trades`, `/onchain/networks/solana/pools/{pool}/trades` | Require a successful seven-day token/pool check before labeling no recent indexed trade. Timeouts and truncated/ambiguous coverage remain unknown. |
-| `/onchain/networks/solana/wallets/{address}/trades` | Wallet trade cursor pages establish observed buys and reconciled FIFO holdings. RPC corroboration is separately labeled when used. |
-| `/onchain/wallets/{address}/pnl?networks=solana` | Diagnostic source coverage only, not acquisition date or cost authority. |
-| `/simple/price`, `/coins/{id}/history` | Current SOL/USD conversion for the full-size Jupiter quote, and dated indicative costing for verified RPC acquisitions. |
-| `/coins/{id}/market_chart/range`, `/onchain/networks/solana/pools/{pool}/ohlcv/day` | Historical sale valuation and bounded pool context in reports. See [reporting methods](docs/reporting.md). |
-
-The scan quotes the full balance to SOL without a taker. **Check the last bid** asks Jupiter again with your wallet as the taker and reads CoinGecko's on-chain token data (`/onchain/networks/solana/tokens/{address}`: price, reserves summed across indexed pools, 24-hour volume), so the review shows the market's mark beside the quoted bid. The market data is shown only; it is kept out of the stored and anchored evidence. A missing or slow read never blocks a sale. Public GeckoTerminal is used when no key is configured. **Data by CoinGecko API** ([attribution](https://brand.coingecko.com/resources/attribution-guide)).
-
-## How Solana is used
-
-- Reads both token program inventories, protects against frozen/delegated/unsupported accounts, and matches precise mint and account identity. On mainnet the holder signs a Jupiter swap of the exact full balance (JupiterZ excluded, simulated first), then a close-and-memo receipt. The server never signs either.
-- The Anchor program verifies a short-lived signed market decision tied to the seller, source, full balance, program, evidence hash, expiry, approved terms and current configuration version. Devnet and Mainnet use separate attestors. The seller is the sole transaction signer.
-- The same sale transfers tokens into a program-controlled vault and closes the empty source account. The public vault supports a separate reviewed resale with exact inventory and expected price bound to the instruction. No token is burned; no seller is promised a buyback.
-- A Solana Action offers one reviewed transaction for the selected supported mint. The endpoint and Action metadata are implemented; wallet/registry/client acceptance must be verified separately before claiming a live Blink.
-- Mainnet exits: the close-and-memo transaction is the receipt. Paste its signature into **Find a finalized sale** and Last Bid rereads the memo, the close and the referenced swap at finalized commitment and reports the wallet's SOL change for each step. Devnet vault sales: the finalized CPI event is the receipt, with JSON, PDF and CSV exports. CSV columns are mapped for personal review, not a filing-ready tax form.
-
-## Verify and ship
+## Tests
 
 ```sh
 git config --local core.hooksPath .githooks
 python scripts/check-secrets.py
-npm run setup
+npm test
+npm --prefix web test
 npm run test:ci
 ```
 
-For the program suite in Ubuntu WSL2, build the local-only ELF per the on-chain guide, then run `npm run setup`, `npm run setup:program` and `npm run test:program`. The CI matrix runs the same web/data/HTTP command on Windows and Ubuntu, with no external signer.
+On 12 Dec at commit `7caffbe`:
+- `npm test` passed 112 of 112.
+- `npm --prefix web test` passed 98 of 98.
 
-Before making a repo public, run `gitleaks git --log-opts='--all' --redact=100 --no-banner .` against the exact repository and all refs to be shared. Configure the local hook after every fresh clone; the hook blocks known key patterns in staged files, but is not a substitute for checking Git history.
+`npm run test:ci` also builds the web app and runs a loopback HTTP smoke. The browser smoke (`web/tests/browser-smoke.cjs`) covers these cases against a running server:
+- cold entry, keyboard use and a 375 px layout;
+- provider failure;
+- that the wallet-free check never offers a signing button.
 
-[On-chain build and tests](onchain/README.md) · [Five-wallet probe and gate](docs/market-probe.md) · [Report method](docs/reporting.md) · [Release runbook](docs/launch-checklist.md) · [Submission draft](docs/SUBMISSION.md)
+## Appendix: Devnet program
 
-Use the [Consumer Apps rules](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data) and keep keys outside Git. Never use the included emulator program identity for a remote deployment. No real deployment, funding, wallet approval, public push or submission is performed by the test commands.
+An earlier design used an Anchor vault program. It sits outside the judged flow:
+- It is deployed on Devnet only, at [`8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB`](https://explorer.solana.com/address/8ySp7EjBYBpbpNV1LcLgBXJTkcbXCKdnvSGXpGCSZjwB?cluster=devnet), for test fixtures.
+- It uses a server evidence signer.
+- It is not deployed on mainnet.
+
+[On-chain build and tests](onchain/README.md) · [Local validator stack](docs/local-stack.md) · [Windows and WSL](docs/windows-local.md) · [Architecture](docs/architecture.md) · [Evidence specification](docs/EVIDENCE_SPEC.md) · [Report method](docs/reporting.md)
+
+Not tax advice. Records are documentation only.

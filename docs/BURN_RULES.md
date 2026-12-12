@@ -18,7 +18,7 @@ The [comparison protocol](proof/comparison.md) tests the gross floors as proxies
 
 The historical [execution check](../census/EXECUTION.md) requested Jupiter orders for exact full balances with the holder as taker and simulated the unsigned transactions.
 
-- 222 of 225 unchanged balances executed in simulation.
+- 222 of 225 still-matching balances produced a clean unsigned simulation.
 - For 26 executable balances with earlier quotes under $0.10, the new quoted output exceeded Jupiter's then-reported swap charges by 0.0103 SOL in total. Reported swap charges started at 5,048 lamports.
 
 Those are historical swap margins. The holdout comparison covers separate wallets and includes the costs and refunds of both disposal paths.

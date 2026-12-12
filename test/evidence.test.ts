@@ -154,7 +154,7 @@ test('no-key scanner keeps seven-day evidence unknown and does not sign',async()
   assert.equal(x.rows[0].evidenceHash.length,64);
   assert.equal(x.mode,'mainnet-readonly');
   assert.match(x.notes[0],/read-only/i);
-  assert.match(x.notes[0],/mainnet sales stay disabled unless the verified market gate passes/i);
+  assert.match(x.notes[0],/nothing is signed or sent from a scan/i);
   assert.equal(x.rows[0].signature,undefined);
 });
 
