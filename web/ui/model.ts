@@ -34,10 +34,6 @@ export const examples:Row[]=[
   example('ORBIT','Orbital Unit','unknown','700000',null,{kind:'unknown',reason:'The quote provider did not return usable data.'},{kind:'unknown'},{kind:'unknown'},{kind:'unknown'}),
 ];
 
-export function daysUntilYearEnd(now:Date){
-  const end=Date.UTC(now.getUTCFullYear(),11,31),today=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate());
-  return Math.max(0,(end-today)/86_400_000);
-}
 export const cut=(s:string)=>s.length>16?s.slice(0,6)+'…'+s.slice(-5):s;
 export function isUInt(value:unknown):value is string {
   return typeof value==='string' && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value)<=18446744073709551615n;

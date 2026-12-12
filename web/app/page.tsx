@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Icon,MarketGraphic} from '../ui/icons';
 import {ReportPreview} from '../ui/report-preview';
-import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,daysUntilYearEnd,resaleAvailableTime,exitComparison,fineMoney,recorded,recordedMargin,breakEven,breakEvenText,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView} from '../ui/model';
+import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,resaleAvailableTime,exitComparison,fineMoney,recorded,recordedMargin,breakEven,breakEvenText,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView} from '../ui/model';
 import type {Check,Cluster,Config,Draft,ExitTerms,Offer,Receipt,Recorded,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from '../ui/model';
 import type {Wallet} from '../ui/wallet';
 import type {WalletBrand} from '../ui/wallet-standard';
@@ -167,7 +167,7 @@ export default function Page(){
   const [reportSignature,setReportSignature]=useState(''),[lookupCluster,setLookupCluster]=useState<Cluster>('mainnet-beta');
   const [foundExit,setFoundExit]=useState<{record:ExitRecord;evidenceOk:boolean|null}|null>(null);
   const [foundReport,setFoundReport]=useState<{signature:string;cluster:Cluster}|null>(null),[reportError,setReportError]=useState(''),[reportBusy,setReportBusy]=useState(false);
-  const [yearEnd,setYearEnd]=useState<number|null>(null),[copiedAction,setCopiedAction]=useState<string|null>(null);
+  const [copiedAction,setCopiedAction]=useState<string|null>(null);
   const [vault,setVault]=useState<Vault|null>(null),[vaultError,setVaultError]=useState(''),[vaultBusy,setVaultBusy]=useState(false);
   const [vaultClock,setVaultClock]=useState(0),[exit,setExit]=useState<Exit|null>(null),[unfinished,setUnfinished]=useState<string|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null),[previewBusy,setPreviewBusy]=useState(false),[marketRead,setMarketRead]=useState<MarketRead|null>(null),[marketBusy,setMarketBusy]=useState(false);
@@ -181,16 +181,12 @@ export default function Page(){
   const addressBox=useRef<HTMLInputElement|null>(null), desk=useRef<HTMLElement|null>(null), dialog=useRef<HTMLDialogElement|null>(null);
 
   useEffect(()=>{
-    const tick=()=>setYearEnd(daysUntilYearEnd(new Date()));
-    tick();
-    const timer=setInterval(tick,60_000);
     const params=new URLSearchParams(window.location.search);
     if(params.get('view')==='vault'){
-      setMode(params.get('cluster')==='devnet'?'devnet':'mainnet');
+      setMode('devnet');
       setConfigurationBusy(true);
       requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('vault')?.scrollIntoView()));
     }
-    return ()=>clearInterval(timer);
   },[]);
   useEffect(()=>{setUnfinished(savedExit()?.wallet??null);},[exit]);
   useEffect(()=>{
@@ -631,7 +627,6 @@ export default function Page(){
           <h1>Check the last bid<br className="hero-break"/> before you burn it<span>.</span></h1>
           <p>Wallet cleaners burn tokens they call dead. Last Bid asks Jupiter for a live bid on the exact balance first, simulates the sale, and shows what selling returns compared with burning. If you sell, the emptied account closes with an on-chain receipt.</p>
           <div className="hero-actions"><button type="button" className="primary" onClick={()=>change('address',true)} disabled={busy||!!review}>Scan an address <Icon name="arrow" size={17}/></button><button type="button" className="text-button" onClick={()=>change('example',true)} disabled={busy||!!review}>See three real examples <Icon name="chevron" size={15}/></button></div>
-          {yearEnd!==null&&<p className="hero-calendar"><strong>{yearEnd} calendar {yearEnd===1?'day':'days'} to 31 December (UTC)</strong> · not a filing deadline</p>}
         </div><div className="graphic-wrap"><MarketGraphic/><p className="micro">ILLUSTRATION ONLY <span>01 — EXIT DESK</span></p></div>
       </div></section>
 
@@ -700,7 +695,7 @@ export default function Page(){
             <div className="table-foot"><span>Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a> {mode==='example'?'in live mode':''}</span><span><Icon name="shield" size={14}/> {cluster==='devnet'?'DEVNET TEST ONLY':cluster==='mainnet-beta'?'EXPLICIT MAINNET REVIEW':'READ-ONLY'}</span></div>
           </div>
         </>}
-        {cluster&&<section id="vault" className="vault table-card" aria-labelledby="vault-title"><div className="table-head"><div><h3 id="vault-title">{clusterName(cluster)} custody vault</h3><p>Read the inventory without a wallet. Each holding has its own 30-day resale hold. Last Bid excludes prior sellers from purchase review.</p></div><button type="button" className="secondary" disabled={vaultBusy} onClick={()=>void loadVault()}>{vaultBusy?'Reading…':'Read vault'}</button></div>
+        {cluster==='devnet'&&<section id="vault" className="vault table-card" aria-labelledby="vault-title"><div className="table-head"><div><h3 id="vault-title">{clusterName(cluster)} custody vault</h3><p>Read the inventory without a wallet. Each holding has its own 30-day resale hold. Last Bid excludes prior sellers from purchase review.</p></div><button type="button" className="secondary" disabled={vaultBusy} onClick={()=>void loadVault()}>{vaultBusy?'Reading…':'Read vault'}</button></div>
           {vaultError&&<p className="vault-note" role="status">{vaultError}</p>}
           {vault&&vault.mode===cluster&&<div className="vault-note"><p role="status"><a href={explorer('address',vault.programId,cluster)} target="_blank" rel="noreferrer">Verify the {clusterName(cluster)} program <Icon name="external" size={13}/></a> · {resaleClosed?'Resale closed':'Posted price '+sols(vault.resalePriceLamports)}{isUInt(vault.totalSales)?' · '+BigInt(vault.totalSales).toLocaleString('en-US')+' completed sales':''}{vault.paused?' · Sales paused':''}</p>
             {vault.vault.some(x=>x.amount!=='0')?<ul className="vault-items">{vault.vault.filter(x=>x.amount!=='0').map(x=>{

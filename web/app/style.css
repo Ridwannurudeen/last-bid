@@ -174,7 +174,6 @@ dialog{max-height:calc(100dvh - 32px)}
 .pagination-strip{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:8px 14px;border-block:1px solid var(--rim);font-size:.74rem;color:var(--muted)}
 .pagination-strip .secondary{min-height:35px}
 
-.hero-copy .hero-calendar{font-size:.78rem; margin-top:1rem; opacity:.8; letter-spacing:.01em}
 #vault{scroll-margin-top:5rem}
 .transaction-note{padding:.45rem 1rem;font-size:.8rem}
 .report-preview{border-top:1px solid var(--rim);margin-top:11px;padding-top:10px;font-size:.75rem}

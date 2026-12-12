@@ -238,9 +238,3 @@ test('Wallet Standard selection stays on the requested network and clears on acc
   adapter.off!('disconnect',change);adapter.off!('accountChanged',change);assert.equal(released,1);
 });
 
-test('31 December countdown uses UTC calendar days',async()=>{
-  const {daysUntilYearEnd}=await import('../ui/model.ts');
-  assert.equal(daysUntilYearEnd(new Date('2026-12-10T23:59:59Z')),21);
-  assert.equal(daysUntilYearEnd(new Date('2026-12-30T00:00:00Z')),1);
-  assert.equal(daysUntilYearEnd(new Date('2026-12-31T23:59:59Z')),0);
-});

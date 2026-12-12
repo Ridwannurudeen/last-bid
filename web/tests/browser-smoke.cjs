@@ -14,7 +14,6 @@ const assert=require('node:assert/strict');
     desktop.on('pageerror',e=>errors.push(String(e)));
     const base=process.env.LAST_BID_TEST_URL||'http://127.0.0.1:3000';
     await desktop.goto(base,{waitUntil:'networkidle'});
-    await desktop.getByText(/calendar days? to 31 December/).waitFor();
     assert.equal(await desktop.getByRole('heading',{name:'Matches the purchase and market checks'}).count(),1);
     if(output)await desktop.screenshot({path:join(output,'desktop.png'),fullPage:true});
     await desktop.getByRole('button',{name:/Rust Club/}).click();
@@ -107,38 +106,8 @@ const assert=require('node:assert/strict');
     await configured.getByRole('button',{name:'Review 2 sales'}).click();
     await configured.getByRole('alert').getByText(/Test: stale batch/).waitFor();
     assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
-    let buyRequests=0;
-    const lockedAt=new Date(Date.now()+30*86_400_000).toISOString();
-    const availableAt=new Date(Date.now()-1000).toISOString();
-    await configured.route('**/api/vault?*',async route=>{
-      const q=new URL(route.request().url()).searchParams;
-      assert.equal(q.get('cluster'),'mainnet-beta');
-      await route.fulfill({json:{mode:'mainnet-beta',programId:wallet,vaultAuthority:wallet,sequence:'1',resalePriceLamports:'1000',paused:false,
-        vault:[{mint:holdings[0],address:holdings[0],amount:'123',resaleAvailableAt:lockedAt},
-          {mint:wallet,address:wallet,amount:'22',resaleAvailableAt:null},
-          {mint:holdings[1],address:holdings[1],amount:'42',resaleAvailableAt:availableAt}] }});
-    });
-    await configured.route('**/api/vault',async route=>{
-      assert.equal(route.request().method(),'POST');
-      const body=route.request().postDataJSON();assert.equal(body.wallet,wallet);assert.equal(body.mint,holdings[1]);
-      buyRequests++;
-      await route.fulfill({status:409,json:{error:'This wallet previously sold into this mint. Buy-back is not offered.'}});
-    });
-    await configured.getByRole('button',{name:'Read vault'}).click();
-    const inventory=configured.getByRole('region',{name:'Mainnet custody vault'});
-    const held=inventory.getByRole('listitem').filter({hasText:'Resale is on hold.'});
-    const unknown=inventory.getByRole('listitem').filter({hasText:'Resale hold could not be verified.'});
-    const available=inventory.getByRole('listitem').filter({hasText:'Purchase reviews are open.'});
-    await held.waitFor();
-    assert.equal(await held.locator('time').getAttribute('datetime'),lockedAt);
-    assert.equal(await held.getByRole('button',{name:'Review purchase'}).isDisabled(),true);
-    assert.equal(await unknown.getByRole('button',{name:'Review purchase'}).isDisabled(),true);
-    assert.equal(await available.getByRole('button',{name:'Review purchase'}).isEnabled(),true);
-    assert.equal(buyRequests,0);
-    await available.getByRole('button',{name:'Review purchase'}).click();
-    await configured.getByRole('alert').getByText('This wallet previously sold into this mint. Buy-back is not offered.').waitFor();
-    assert.equal(buyRequests,1);
     assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
+    assert.equal(await configured.locator('#vault').count(),0,'no vault block in Mainnet mode');
     await configured.close();
     const standard=await browser.newPage({viewport:{width:1440,height:950}});
     await standard.addInitScript(wallet=>{
@@ -250,6 +219,6 @@ const assert=require('node:assert/strict');
     if(output)await phone.screenshot({path:join(output,'mobile-375-preview.png'),fullPage:true});
     assert.deepEqual(phoneErrors,[]);
     await phone.close();
-    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Fee question first, opposite answers side by side, control third, no API calls',keyboard:'Main actions reached by Tab; preview opened with Enter',phone375:'No horizontal scroll on landing and with the preview open; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, a failed simulation never shown as a win, nothing signable',marketEvidence:'Mark vs bid and three cost-basis kinds shown, actual source credited, nothing saved',mobile:'Passed at 390px (including horizontal overflow check)',api:'Read-only address, paginated mainnet selection and rejected batch (mocked); real unconfigured vault; receipt/lot preview, Wallet Standard discovery, independent held/unknown/available vault mints and prohibited buy-back; no signing or broadcast',consoleErrors:errors}));
+    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Fee question first, opposite answers side by side, control third, no API calls',keyboard:'Main actions reached by Tab; preview opened with Enter',phone375:'No horizontal scroll on landing and with the preview open; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, a failed simulation never shown as a win, nothing signable',marketEvidence:'Mark vs bid and three cost-basis kinds shown, actual source credited, nothing saved',mobile:'Passed at 390px (including horizontal overflow check)',api:'Read-only address, paginated mainnet selection and rejected batch (mocked); real unconfigured Devnet vault; receipt/lot preview, Wallet Standard discovery; no signing or broadcast',consoleErrors:errors}));
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
