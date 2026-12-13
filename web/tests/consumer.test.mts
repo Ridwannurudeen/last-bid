@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {checkDate,checkItem,cleanName,providerLabel,shownVerdict,simulatedAdvantage,simulationExtras,checkLabel,checkReason,evidenceView,exitAnswer,marginDollars,marketRule,plural,rankBatchCandidates,rateDollars,recordedItems,recordedTeaser,scanDecision,shareText,summarizeChecks,summarizeScanDecisions,type MarketComparison,type RecordedCheck} from '../ui/model.ts';
+import {checkDate,checkItem,cleanName,providerLabel,shownVerdict,simulatedAdvantage,simulationExtras,checkLabel,checkReason,evidenceView,exitAnswer,marginDollars,marketRule,plural,rankBatchCandidates,rateDollars,recordedItems,recordedTeaser,scanDecision,shareText,summarizeChecks,summarizeScanDecisions,boughtKind,boughtText,comparisonCurrent,coverageLine,discoveryNote,exitMarketReasons,marketChips,marketReasonText,minDifferenceLamports,minDifferenceOptions,readDiscovery,recordedChips,resultHeadline,rowReasons,type MarketComparison,type RecordedCheck,type Row} from '../ui/model.ts';
 
 const marketAt='2026-12-12T10:00:02.000Z';
 const bidAt='2026-12-12T10:00:00.500Z';
@@ -48,14 +48,14 @@ test('the batch counts only supported wins and separates apparently valuable sim
   const rows=[scanDecision({terms,simulation:pass,market:unpriced}),scanDecision({terms,simulation:failed,market:priced}),
     scanDecision({terms,simulation:failed,market:unpriced}),scanDecision({terms,simulation:pass,market:down}),
     scanDecision({terms,simulation:unavailable,market:unpriced}),scanDecision()];
-  assert.deepEqual(summarizeScanDecisions(rows),{worthless:3,sell:1,margin:32000n,failedValuable:1,cannotSell:0,notChecked:2,marketUnknown:1});
-  assert.deepEqual(rows[1],{market:'valuable',verdict:'failed',margin:null,cannotSellMark:null});
+  assert.deepEqual(summarizeScanDecisions(rows),{scope:'all',inScope:6,byReason:{no_price:3,market_unknown:1,small:0,no_route:0,differs:0,bought:0},worthless:3,sell:1,margin:32000n,failedValuable:1,cannotSell:0,notChecked:2,marketUnknown:1});
+  assert.deepEqual(rows[1],{market:'valuable',scope:'all',reasons:[],reason:null,verdict:'failed',margin:null,cannotSellMark:null});
   assert.equal(rows[3].verdict,'sell');
 });
 
 test('all unavailable stays unknown, and fees, missing deltas and fill-dependent returns cannot make the total',()=>{
   assert.deepEqual(summarizeScanDecisions([scanDecision(),scanDecision({terms,simulation:unavailable,market:down})]),
-    {worthless:0,sell:0,margin:null,failedValuable:0,cannotSell:0,notChecked:2,marketUnknown:1});
+    {scope:'all',inScope:2,byReason:{no_price:0,market_unknown:1,small:0,no_route:0,differs:0,bought:0},worthless:0,sell:0,margin:null,failedValuable:0,cannotSell:0,notChecked:2,marketUnknown:1});
   const incomplete=scanDecision({terms:{...terms,quote:{...terms.quote,feesComplete:false}},simulation:pass,market:unpriced});
   const depends=scanDecision({terms:{...terms,quote:{...terms.quote,minOutLamports:'1000'}},simulation:pass,market:unpriced});
   assert.equal(incomplete.verdict,'unknown');assert.equal(incomplete.margin,null);
@@ -290,4 +290,229 @@ test('the sale figure leaves out other accounts\' refunds and deposits, and uses
   assert.doesNotMatch(lines[0],/pump/);
   assert.match(lines[1],/put 0\.00209 SOL into a new account in your name that you can close later.*isn't counted as a cost/);
   assert.match(simulationExtras({...base,otherAccountsRefundLamports:'1350000',otherAccountsRefundPump:true})[0],/from your pump\.fun volume account/);
+});
+
+// Market questions (build K2). The fixtures below are scan rows with only the fields the questions read.
+const qBase={mint:'M',amount:'50',decimals:0,status:'sellable' as const,transfer:{kind:'ok'},pools:{kind:'live'},trades:{kind:'recent'},purchase:{kind:'unknown'},costMicros:null};
+function qRow(address:string,price:string|null,reserve:string|null,markUsd:string|null,bidUsd:string|null,{bid='10000',mint='M',purchase={kind:'unknown'},available=true}:{bid?:string|null;mint?:string;purchase?:{kind:string};available?:boolean}={}):Row{
+  return {...qBase,address,mint,purchase,quote:bid===null?{kind:'no_route'}:{kind:'unknown',outLamports:bid},
+    marketComparison:{...scanComparison,sourceAccount:address,mint,amountRaw:'50',market:{...scanComparison.market,available,priceUsd:price,indexedPoolReservesUsd:reserve},markUsd,bidUsd}} as unknown as Row;
+}
+const rates=(at:string,micros='57350000')=>({solUsdMicros:micros,solUsdAt:at});
+
+test('the recorded no-price and small-market questions give the right subsets, order and totals',()=>{
+  const chips=recordedChips(recording);
+  assert.deepEqual(chips.map(c=>[c.scope,c.count]),[['all',7],['no_price',7],['small',2]]);
+  const all=summarizeChecks(recordedItems(recording));
+  const noPrice=recordedItems(recording,'no_price'),small=recordedItems(recording,'small');
+  assert.equal(noPrice.length,7);
+  // Independent of the helpers: the stored reserves.
+  const reserve=(r:typeof recording.rows[number])=>Number((r.row.marketComparison as MarketComparison).market.indexedPoolReservesUsd);
+  const byHand=recording.rows.filter(r=>reserve(r)<500).map(r=>r.row.address).sort();
+  assert.equal(byHand.length,2);
+  assert.deepEqual(small.map(i=>i.key).sort(),byHand);
+  assert.equal(summarizeChecks(noPrice).total,all.total);
+  assert.equal(summarizeChecks(noPrice).clear.length,4);
+  const s=summarizeChecks(small);
+  assert.equal(s.checked,2);assert.equal(s.clear.length,1);assert.equal(s.notAhead.length,1);
+  assert.equal(s.total,s.clear[0].lamports);
+  assert.ok(s.total<all.total);
+  // The question changes the order of the rows, highest bid first, not the stored order.
+  assert.notDeepEqual(noPrice.map(i=>i.key),recordedItems(recording).map(i=>i.key));
+  const bidOf=(key:string)=>BigInt(recording.rows.find(r=>r.row.address===key)!.preview.terms.quote.outLamports);
+  assert.deepEqual(noPrice.map(i=>i.key),[...noPrice.map(i=>i.key)].sort((x,y)=>bidOf(x)>bidOf(y)?-1:bidOf(x)<bidOf(y)?1:0));
+  assert.equal(resultHeadline('small',s.checked,s.clear.length),'Of 2 balances with under $500 in pools, 1 was worth a second look.');
+  assert.equal(resultHeadline('no_price',7,4),'Of 7 balances with no reported price, 4 were worth a second look.');
+  assert.equal(resultHeadline('small',2,0),'None of the 2 balances with under $500 in pools showed a clear benefit from selling.');
+  assert.equal(resultHeadline('all',7,4),'4 balances were worth a second look.');
+  // Every recorded row says why it is there, and the two facts stay separate.
+  assert.match(checkReason(small.find(i=>i.clear)!),/no reported token price\. CoinGecko showed under \$500 in pools\./);
+});
+
+test('chip counts overlap and are never unique balances; each question needs evidence',()=>{
+  const both=qRow('both',null,'100',null,'1'),priceOnly=qRow('price-only',null,'900',null,'1'),smallOnly=qRow('small-only','1','100','1','1'),
+    wide=qRow('wide','1','900','1','2.5'),narrow=qRow('narrow','1','900','1','0.5'),near=qRow('near','1','900','1','1.99'),bought=qRow('bought','1','900','1','1',{mint:'B'}),
+    noBuyer=qRow('no-buyer',null,'100',null,null,{bid:null}),outage=qRow('outage',null,'100',null,'1',{available:false});
+  const rows=[both,priceOnly,smallOnly,wide,narrow,near,bought,noBuyer,outage];
+  const info=new Map([['B',{latestAt:'2026-12-01T00:00:00Z'}]]);
+  const chips=marketChips(rows,info);
+  const count=(scope:string)=>chips.find(c=>c.scope===scope)?.count;
+  assert.equal(count('no_price'),2);       // both, price-only. Not the outage, which is unknown. Not the balance without a buyer.
+  assert.equal(count('small'),2);          // both, small-only
+  assert.equal(count('differs'),2);        // wide (2.5x), narrow (0.5x). 1.99x is not enough.
+  assert.equal(count('bought'),1);
+  assert.ok(count('no_price')!+count('small')!>new Set(rows.filter(r=>rowReasons(r).some(x=>x==='no_price'||x==='small')&&r.quote.outLamports).map(r=>r.address)).size,'overlap is visible');
+  assert.deepEqual(marketChips([smallOnly]).map(c=>c.scope),['all','small']);
+  assert.deepEqual(marketChips([outage,noBuyer]).map(c=>c.scope),['all']);
+  assert.equal(marketChips([]).length,1);
+  // The question selects and orders: bids high to low, then address. "differs" leads with the widest gap.
+  assert.deepEqual(rankBatchCandidates(rows,'no_price').map(r=>r.address),['both','price-only']);
+  assert.deepEqual(rankBatchCandidates(rows,'differs',info).map(r=>r.address),['wide','narrow']);
+  assert.deepEqual(rankBatchCandidates(rows,'small').map(r=>r.address),['both','small-only']);
+  assert.deepEqual(rankBatchCandidates(rows,'bought',info).map(r=>r.address),['bought']);
+  assert.deepEqual(rankBatchCandidates(rows,'bought').map(r=>r.address),[]);
+  assert.notDeepEqual(rankBatchCandidates(rows,'all').map(r=>r.address),rankBatchCandidates(rows,'differs').map(r=>r.address));
+});
+
+test('a CoinGecko timeout is market unknown, never no price',()=>{
+  const outage=qRow('o',null,null,null,'1',{available:false}),noPrice=qRow('p',null,'900',null,'1'),noRecord=qRow('n',null,'900',null,'1');
+  assert.deepEqual(rowReasons(outage),['market_unknown']);
+  assert.deepEqual(rowReasons(noPrice),['no_price']);
+  // A response for another account or balance is not this account's market read.
+  assert.deepEqual(rowReasons({...noRecord,amount:'51'}),['market_unknown']);
+  assert.deepEqual(exitMarketReasons({...unpriced,available:false}),['market_unknown']);
+  assert.deepEqual(exitMarketReasons(unpriced),['no_price']);
+  assert.deepEqual(exitMarketReasons({...unpriced,reserveUsd:'499.99'}),['no_price','small']);
+  assert.deepEqual(exitMarketReasons({...priced,reserveUsd:'499.99',markMicros:'1000000',bidMicros:'400000'}),['small','differs']);
+  assert.deepEqual(exitMarketReasons({...priced,markMicros:'1000000',bidMicros:'1999999'}),[]);
+  assert.deepEqual(exitMarketReasons({...priced,markMicros:'1000000',bidMicros:'2000000'}),['differs']);
+  const down=scanDecision({terms,simulation:pass,market:{...unpriced,available:false}},outage);
+  assert.deepEqual(down.reasons,['market_unknown']);
+  assert.equal(down.reasons.includes('no_price'),false);
+  const item=checkItem({key:'o',mint:'o',priceUsd:undefined,check:{terms:{...legs(7000,7000)},simulation:simPassed(1000)},reasons:down.reasons});
+  assert.equal(item.priced,null);
+  assert.equal(summarizeChecks([item]).unpriced,0);
+  assert.match(checkReason(item),/could not be read, so the market comparison is unknown/);
+  assert.doesNotMatch(checkReason(item),/no reported token price/);
+  // The five "nothing known" cases read differently.
+  const texts=[marketReasonText.no_price,marketReasonText.market_unknown,marketReasonText.small,marketReasonText.no_route,marketReasonText.differs];
+  assert.equal(new Set(texts).size,5);
+  assert.deepEqual(rowReasons(qRow('r','1','900','1',null,{bid:null})),['no_route']);
+});
+
+test('a stale or missing SOL/USD rate turns the dollar thresholds off and keeps the SOL figures',()=>{
+  const now=Date.parse('2026-12-13T13:00:00Z');
+  const fresh=rates('2026-12-13T12:56:00Z'),stale=rates('2026-12-13T12:40:00Z'),future=rates('2026-12-13T13:05:00Z');
+  const state=(r:ReturnType<typeof rates>|null)=>minDifferenceOptions(r,now).map(o=>o.id+':'+(o.disabled?'off':'on'));
+  assert.deepEqual(state(fresh),['any:on','0.10:on','0.50:on','1:on']);
+  for(const bad of [stale,future,null,rates('2026-12-13T12:56:00Z','0'),{solUsdMicros:null,solUsdAt:null}])assert.deepEqual(state(bad),['any:on','0.10:off','0.50:off','1:off']);
+  for(const id of ['0.10','0.50','1'] as const)assert.equal(minDifferenceLamports(id,stale,now),null);
+  assert.equal(minDifferenceLamports('any',stale,now),null);
+  // Exact lamports: ceil(micro-dollars x 1e9 / micro-dollars per SOL).
+  assert.equal(minDifferenceLamports('0.10',fresh,now),(100000n*1000000000n+57349999n)/57350000n);
+  assert.equal(minDifferenceLamports('0.10',fresh,now),1743679n+1n);
+  assert.equal(minDifferenceLamports('1',fresh,now),17436792n);
+  // The SOL amounts are untouched whatever the rate.
+  const items=[sell('a',1000),sell('b',5000)];
+  assert.equal(summarizeChecks(items,minDifferenceLamports('1',stale,now)).total,6000n);
+  assert.equal(summarizeChecks(items).total,6000n);
+});
+
+test('the personal threshold hides only clear sells below it, by exact lamports, and keeps uncertain and not-ahead groups',()=>{
+  const items=[sell('low',1743679),sell('edge',1743680),sell('high',9000000),
+    sell('depends',5000000,-1),checkItem({key:'burn',mint:'b',priceUsd:null,check:{terms:legs(7000,7000),simulation:simPassed(-1000)}}),checkItem({key:'nb',mint:'n',state:'no_route'})];
+  const none=summarizeChecks(items);
+  assert.deepEqual(none.clear.map(i=>i.key),['high','edge','low']);
+  assert.equal(none.belowThreshold.length,0);
+  const min=minDifferenceLamports('0.10',rates('2026-12-13T12:56:00Z'),Date.parse('2026-12-13T13:00:00Z'))!;
+  assert.equal(min,1743680n);
+  const s=summarizeChecks(items,min);
+  assert.deepEqual(s.clear.map(i=>i.key),['high','edge']);
+  assert.deepEqual(s.belowThreshold.map(i=>i.key),['low']);
+  assert.equal(s.total,9000000n+1743680n);
+  assert.equal(s.checked,6);
+  assert.deepEqual(s.uncertain.map(i=>i.key),['depends']);
+  assert.deepEqual(s.notAhead.map(i=>i.key).sort(),['burn','nb']);
+  // Nothing is lost: every item is in exactly one group.
+  assert.equal(s.clear.length+s.belowThreshold.length+s.uncertain.length+s.notAhead.length,items.length);
+  // A threshold above every clear result hides them all but still shows the uncertain item.
+  const high=summarizeChecks(items,10n**9n);
+  assert.equal(high.clear.length,0);assert.equal(high.belowThreshold.length,3);assert.equal(high.total,0n);assert.equal(high.leader,null);assert.deepEqual(high.uncertain.map(i=>i.key),['depends']);
+});
+
+test('the recorded example under the $0.10, $0.50 and $1 thresholds',()=>{
+  const asOf=Date.parse(recording.solUsd.at),r=rates(recording.solUsd.at,recording.solUsd.micros);
+  const run=(id:'any'|'0.10'|'0.50'|'1')=>summarizeChecks(recordedItems(recording),minDifferenceLamports(id,r,asOf));
+  assert.deepEqual([run('any'),run('0.10'),run('0.50'),run('1')].map(s=>[s.clear.length,s.belowThreshold.length]),[[4,0],[1,3],[1,3],[0,4]]);
+  // The stored leader is worth about $0.58 at the stored rate, so $0.50 keeps one and $1 keeps none.
+  assert.equal(run('0.50').leader?.lamports,10070373n);
+  assert.equal(rateDollars(10070373n,recording.solUsd.micros),'+$0.58');
+  assert.equal(run('1').uncertain.length+run('1').notAhead.length,3);
+});
+
+test('a positive quote with a non-positive minimum is "the final price could change the answer"',()=>{
+  const t={...legs(46000,1000)},sim=simPassed(40000);
+  const answer=exitAnswer(t,sim);
+  assert.equal(answer.verdict,'depends');
+  assert.equal(answer.headline,'The final price could change the answer.');
+  const item=checkItem({key:'d',mint:'d',priceUsd:null,check:{terms:t,simulation:sim}});
+  assert.equal(item.verdict,'depends');assert.equal(item.clear,false);
+  const s=summarizeChecks([item],1n);
+  assert.deepEqual(s.uncertain.map(i=>i.key),['d']);assert.equal(s.total,0n);
+  assert.equal(checkLabel.depends,'The final price could change the answer');
+});
+
+test('a failed simulation is never a clear sell, whatever the quote or the threshold',()=>{
+  const item=checkItem({key:'f',mint:'f',priceUsd:null,check:{terms:legs(900000,900000),simulation:{status:'failed' as const}}});
+  assert.equal(item.verdict,'failed');assert.equal(item.clear,false);assert.equal(item.lamports,null);
+  for(const min of [null,0n,1n])assert.deepEqual(summarizeChecks([item],min).notAhead.map(i=>i.key),['f']);
+  assert.equal(summarizeChecks([item]).total,0n);
+  assert.equal(scanDecision({terms:legs(900000,900000) as never,simulation:{status:'failed'},market:unpriced}).verdict,'failed');
+});
+
+test('a changed balance, account or mint invalidates the earlier comparison',()=>{
+  const row={address:'A',mint:'M',amount:'50'};
+  assert.equal(comparisonCurrent(row,{source:'A',mint:'M',amount:'50'}),true);
+  assert.equal(comparisonCurrent(row,{source:'A',mint:'M',amount:'51'}),false);
+  assert.equal(comparisonCurrent(row,{source:'B',mint:'M',amount:'50'}),false);
+  assert.equal(comparisonCurrent(row,{source:'A',mint:'N',amount:'50'}),false);
+  assert.equal(comparisonCurrent(row,undefined),false);
+  assert.equal(comparisonCurrent(undefined,{source:'A',mint:'M',amount:'50'}),false);
+});
+
+test('purchase history without account reconciliation makes no exact-account claim',()=>{
+  const info=new Map([['M',{latestAt:'2026-12-01T00:00:00Z'}]]);
+  const row=qRow('A','1','900','1','1'),confirmed=qRow('A','1','900','1','1',{purchase:{kind:'purchased'}});
+  assert.equal(boughtKind(row,info),'mint');
+  assert.equal(boughtKind(row,null),null);
+  assert.equal(boughtKind(confirmed,null),'confirmed');
+  assert.match(boughtText('mint'),/not confirmed/);
+  assert.doesNotMatch(boughtText('mint'),/exact account/);
+  assert.match(boughtText('confirmed'),/exact account was confirmed/);
+  const item=checkItem({key:'A',mint:'M',priceUsd:'1',check:{terms:legs(7000,7000),simulation:simPassed(1000)},reasons:rowReasons(row,info),bought:boughtKind(row,info)});
+  assert.match(checkReason(item),/This account's purchase is not confirmed\./);
+  assert.doesNotMatch(checkReason(item),/exact account was confirmed/);
+  const d=readDiscovery({wallet:'W',tokenAccounts:6280,rows:[row],discovery:{kind:'purchased',purchasedMints:[{mint:'M',latestAt:'2026-12-01T00:00:00Z',trades:1}],accountsMatched:1,accountsReturned:1,windowDays:90,historyComplete:true,unavailable:null,reconciledAccounts:[]}},'W')!;
+  assert.deepEqual([...d.mints.keys()],['M']);
+  assert.match(discoveryNote(d),/No account's purchase was confirmed/);
+  assert.match(discoveryNote({...d,reconciledAccounts:['A']}),/1 account has a confirmed purchase/);
+  assert.equal(readDiscovery({wallet:'W',rows:[],discovery:null},'W'),null);
+  assert.equal(readDiscovery({wallet:'X',rows:[],discovery:{kind:'purchased',purchasedMints:[]}},'W'),null);
+  assert.match(discoveryNote({...d,unavailable:'Purchase history is not enabled on this server.'}),/^Purchase history is unknown: /);
+});
+
+test('a wallet with more than eight accounts never reads as fully covered',()=>{
+  assert.equal(coverageLine(8,6280),'8 of 6,280 accounts loaded');
+  assert.equal(coverageLine(8,8),'All 8 accounts loaded');
+  assert.equal(coverageLine(3,null),'3 accounts loaded');
+  assert.doesNotMatch(coverageLine(8,6280),/\ball\b|whole|every/i);
+  const d=readDiscovery({wallet:'W',tokenAccounts:6280,rows:[],discovery:{kind:'purchased',purchasedMints:[],accountsMatched:12,accountsReturned:8,windowDays:90,historyComplete:false,unavailable:null,reconciledAccounts:[]}},'W')!;
+  const note=discoveryNote(d);
+  assert.match(note,/The 8 most recently bought of 12 matching accounts were loaded/);
+  assert.match(note,/last 90 days, which may be incomplete/);
+  assert.match(note,/of 6,280 token accounts, not at every account in the wallet/);
+});
+import * as ui from '../ui/model.ts';
+test('a minimum that hides clear sells is named in the headline instead of claiming nothing was ahead',()=>{
+  assert.equal(ui.resultHeadline('all',2,0,'$0.50',1),'No balance met your $0.50 minimum.');
+  assert.equal(ui.resultHeadline('small',2,0,'$0.50',1),'Of 2 balances with under $500 in pools, none met your $0.50 minimum.');
+  assert.equal(ui.resultHeadline('all',3,1,'$0.10',2),'1 balance was worth a second look at your $0.10 minimum.');
+  // Nothing hidden, or no minimum: the plain wording stays.
+  assert.equal(ui.resultHeadline('all',2,0,'$0.50',0),'No balance showed a clear benefit from selling.');
+  assert.equal(ui.resultHeadline('all',2,0,null,0),'No balance showed a clear benefit from selling.');
+});
+test('no-route and unchecked results keep their market and purchase reasons',()=>{
+  const noRoute=ui.checkItem({key:'a',mint:'M',priceUsd:null,provider:'coingecko',state:'no_route',reasons:['no_route','no_price'],bought:'mint'});
+  assert.match(ui.checkReason(noRoute),/^CoinGecko had no reported token price\. .*purchase is not confirmed\. No buyer was found for the whole balance\.$/);
+  const unchecked=ui.checkItem({key:'b',mint:'M',priceUsd:undefined,state:'unchecked',reasons:['market_unknown']});
+  assert.match(ui.checkReason(unchecked),/could not be read, so the market comparison is unknown\. This balance could not be checked\.$/);
+});
+test('the default chip only says "with a buyer" when every listed balance has one',()=>{
+  const row=(id:string,out:string|null,kind='quoted'):Row=>({address:id,mint:id,amount:'1',decimals:6,quote:{kind,outLamports:out},
+    marketComparison:{sourceAccount:id,mint:id,amountRaw:'1',market:{source:'coingecko',at:marketAt,available:true,priceUsd:'1',indexedPoolReservesUsd:'900',volume24hUsd:null,lastTradeAt:null},
+      bid:{kind,outLamports:out,at:bidAt},solUsd:null,observationGapMs:0,markUsd:'5',bidUsd:null,agreement:'unknown',relation:null}}) as unknown as Row;
+  assert.equal(ui.marketChips([row('a','1000')])[0].label,'All with a buyer');
+  const mixed=ui.marketChips([row('a','1000'),row('b',null,'no_route')])[0];
+  assert.equal(mixed.label,'All worth a look');
+  assert.equal(mixed.count,2);
 });

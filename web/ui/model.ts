@@ -205,6 +205,15 @@ export function marketRule(m:ExitMarket){
   const known=Number.isFinite(reserve)&&reserve>=0;
   return !m.priceUsd||known&&reserve<500?'worthless' as const:known?'valuable' as const:'unknown' as const;
 }
+// What each market question looks at. "all" is the default: every balance with a buyer, ranked by market anomalies.
+export type MarketScope='all'|'no_price'|'small'|'differs'|'bought';
+// Why a balance is worth a look, or why the market side is unknown. These are never merged:
+// a token record with no price, a provider failure, a small market, a route refusal and a bid/market gap are five different facts.
+export type MarketReason='no_price'|'market_unknown'|'small'|'no_route'|'differs'|'bought';
+export const SMALL_MARKET_USD=500;
+export const marketScopeLabel:Record<Exclude<MarketScope,'all'>,string>={no_price:'No reported price',small:'Small markets (under $500 in pools)',differs:'Price differs from offer',bought:'Previously bought'};
+export const marketScopePhrase:Record<Exclude<MarketScope,'all'>,string>={no_price:'no reported price',small:'under $500 in pools',differs:'a bid far from the market estimate',bought:'a token you bought before'};
+export type BoughtInfo=ReadonlyMap<string,{latestAt?:string|null}>|null|undefined;
 function scanMarket(row:Row|undefined){
   const m=row?.marketComparison;
   return m?.market?.available===true&&m.sourceAccount===row?.address&&m.mint===row.mint&&m.amountRaw===row.amount?m:null;
@@ -212,8 +221,65 @@ function scanMarket(row:Row|undefined){
 function marketNumber(value:string|null|undefined){
   return value!=null&&/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value)&&Number.isFinite(Number(value))?Number(value):null;
 }
+function plainDecimal(value:string|null|undefined){
+  const m=typeof value==='string'?/^(\d+)(?:\.(\d+))?$/.exec(value):null;
+  return m?{n:BigInt(m[1]+(m[2]??'')),scale:(m[2]??'').length}:null;
+}
+// The bid is at least twice or at most half the market estimate. Exact on plain decimals.
+export function bidFarFromMark(bid:string|null|undefined,mark:string|null|undefined){
+  const b=plainDecimal(bid),k=plainDecimal(mark);
+  if(b&&k){
+    if(k.n===0n)return false;
+    const scale=Math.max(b.scale,k.scale),x=b.n*10n**BigInt(scale-b.scale),y=k.n*10n**BigInt(scale-k.scale);
+    return x>=2n*y||2n*x<=y;
+  }
+  const bn=marketNumber(bid),kn=marketNumber(mark);
+  return bn!==null&&kn!==null&&kn>0&&(bn>=2*kn||2*bn<=kn);
+}
 const VALUABLE_MARK_USD=0.1;
-export function rankBatchCandidates(rows:Row[]){
+const hasBuyer=(row:Row)=>isUInt(row.quote.outLamports);
+// The reasons one scan row shows, from the evidence it carries. An unusable market read is "market_unknown", never "no_price".
+export function rowReasons(row:Row,bought?:BoughtInfo):MarketReason[]{
+  const m=scanMarket(row),out:MarketReason[]=[];
+  if(row.quote.kind==='no_route')out.push('no_route');
+  if(m===null)out.push('market_unknown');
+  else{
+    if(!m.market.priceUsd)out.push('no_price');
+    const reserves=marketNumber(m.market.indexedPoolReservesUsd);
+    if(reserves!==null&&reserves<SMALL_MARKET_USD)out.push('small');
+    if(bidFarFromMark(m.bidUsd,m.markUsd))out.push('differs');
+  }
+  if(row.purchase?.kind==='purchased'||bought?.has(row.mint))out.push('bought');
+  return out;
+}
+// "confirmed" means this exact account's purchase was reconciled; "mint" only means the wallet bought this mint.
+export const boughtKind=(row:Row,bought?:BoughtInfo)=>row.purchase?.kind==='purchased'?'confirmed' as const:bought?.has(row.mint)?'mint' as const:null;
+export const marketReasonText:Record<MarketReason,string>={
+  no_price:'The token has a record but no reported price.',
+  market_unknown:'The market data could not be read, so the market comparison is unknown.',
+  small:'Its trading pools hold under $500.',
+  no_route:'Jupiter found no buyer for the whole balance.',
+  differs:'The bid is at least double or at most half the market estimate.',
+  bought:'The wallet bought this token before. This account\'s purchase is not confirmed.',
+};
+export function boughtText(kind:'confirmed'|'mint'|null){
+  return kind==='confirmed'?'A purchase into this exact account was confirmed.':kind==='mint'?marketReasonText.bought:'';
+}
+export function rankBatchCandidates(rows:Row[],scope:MarketScope='all',bought?:BoughtInfo){
+  if(scope!=='all'){
+    const bid=(row:Row)=>BigInt(row.quote.outLamports!),byBid=(a:Row,b:Row)=>bid(a)>bid(b)?-1:bid(a)<bid(b)?1:a.address<b.address?-1:a.address>b.address?1:0;
+    const inScope=rows.filter(row=>hasBuyer(row)&&rowReasons(row,bought).includes(scope));
+    if(scope==='differs'){
+      const gap=(row:Row)=>{const m=scanMarket(row),mark=marketNumber(m?.markUsd),bidUsd=marketNumber(m?.bidUsd);
+        return mark!==null&&bidUsd!==null&&(mark>0||bidUsd>0)?Math.abs(mark-bidUsd)/Math.max(mark,bidUsd):0;};
+      return inScope.sort((a,b)=>gap(b)-gap(a)||byBid(a,b));
+    }
+    if(scope==='bought'){
+      const rank=(row:Row)=>boughtKind(row,bought)==='confirmed'?2:1,latest=(row:Row)=>bought?.get(row.mint)?.latestAt??'';
+      return inScope.sort((a,b)=>rank(b)-rank(a)||(latest(a)<latest(b)?1:latest(a)>latest(b)?-1:0)||byBid(a,b));
+    }
+    return inScope.sort(byBid);
+  }
   return rows.flatMap(row=>{
     const m=scanMarket(row),mark=marketNumber(m?.markUsd),bid=marketNumber(m?.bidUsd);
     if(row.quote.kind==='no_route'&&mark!==null&&mark>=VALUABLE_MARK_USD)return [{row,priority:4,weight:mark}];
@@ -225,20 +291,51 @@ export function rankBatchCandidates(rows:Row[]){
     return [{row,priority:reserves!==null&&reserves<500?1:0,weight:0}];
   }).sort((a,b)=>b.priority-a.priority||b.weight-a.weight).map(x=>x.row);
 }
-export function scanDecision(check?:{terms:ExitTerms;market:ExitMarket;simulation:SimulationView},row?:Row,noRoute=false){
+// Market questions generated only from the evidence present. Counts overlap and must never be added together.
+export function marketChips(rows:Row[],bought?:BoughtInfo){
+  const buyers=rows.filter(hasBuyer),count=(scope:Exclude<MarketScope,'all'>)=>buyers.filter(row=>rowReasons(row,bought).includes(scope)).length;
+  const everyone=rankBatchCandidates(rows);
+  // The default also lists valuable balances with no buyer, so it only says "with a buyer" when that is all it holds.
+  return [{scope:'all' as MarketScope,label:everyone.every(hasBuyer)?'All with a buyer':'All worth a look',count:everyone.length},
+    ...(['no_price','small','differs','bought'] as const).map(scope=>({scope:scope as MarketScope,label:marketScopeLabel[scope],count:count(scope)})).filter(chip=>chip.count>0)];
+}
+export const chipText=(chip:{label:string;count:number})=>chip.label+' · '+chip.count;
+// The market reasons of one holder preview, from the same rules.
+export function exitMarketReasons(m:ExitMarket):MarketReason[]{
+  if(!m.available)return ['market_unknown'];
+  const out:MarketReason[]=[];
+  if(!m.priceUsd)out.push('no_price');
+  const reserves=marketNumber(m.reserveUsd);
+  if(reserves!==null&&reserves<SMALL_MARKET_USD)out.push('small');
+  const mark=isUInt(m.markMicros)?BigInt(m.markMicros):null,bid=isUInt(m.bidMicros)?BigInt(m.bidMicros):null;
+  if(mark!==null&&mark>0n&&bid!==null&&(bid>=2n*mark||2n*bid<=mark))out.push('differs');
+  return out;
+}
+// An earlier comparison is only valid for the same account, mint and exact balance it was made for.
+export function comparisonCurrent(row:Pick<Row,'address'|'mint'|'amount'>|undefined,terms:{source?:string;mint?:string;amount?:string}|undefined){
+  return !!row&&!!terms&&terms.source===row.address&&terms.mint===row.mint&&terms.amount===row.amount;
+}
+export function scanDecision(check?:{terms:ExitTerms;market:ExitMarket;simulation:SimulationView},row?:Row,noRoute=false,scope:MarketScope='all',bought?:BoughtInfo){
   const market=check?marketRule(check.market):null;
   const scanMark=scanMarket(row)?.markUsd??null;
   const mark=check?.market.available&&isUInt(check.market.markMicros)?units(check.market.markMicros,6):scanMark;
   const value=marketNumber(mark),cannotSellMark=value!==null&&value>=VALUABLE_MARK_USD?mark:null;
-  if(noRoute)return {market,verdict:'no_route' as const,margin:null,cannotSellMark};
+  const found=[...(noRoute?['no_route' as const]:[]),...(check?exitMarketReasons(check.market):row?rowReasons(row,bought).filter(r=>r!=='no_route'):[]),
+    ...(row&&boughtKind(row,bought)?['bought' as const]:[])];
+  const reasons=[...new Set(found)],reason=scope!=='all'&&reasons.includes(scope)?scope:reasons[0]??null;
+  const base={market,scope,reasons,reason};
+  if(noRoute)return {...base,verdict:'no_route' as const,margin:null,cannotSellMark};
   if(!check||check.simulation.status==='unavailable'||check.simulation.status==='passed'&&check.simulation.solChangeLamports==null)
-    return {market,verdict:'unchecked' as const,margin:null,cannotSellMark:null};
+    return {...base,verdict:'unchecked' as const,margin:null,cannotSellMark:null};
   const verdict=shownVerdict(check.terms,check.simulation);
-  return {market,verdict,margin:verdict==='unknown'?null:simulatedAdvantage(check.terms,check.simulation),cannotSellMark:verdict==='failed'?cannotSellMark:null};
+  return {...base,verdict,margin:verdict==='unknown'?null:simulatedAdvantage(check.terms,check.simulation),cannotSellMark:verdict==='failed'?cannotSellMark:null};
 }
-export function summarizeScanDecisions(rows:ReturnType<typeof scanDecision>[]){
+export function summarizeScanDecisions(rows:ReturnType<typeof scanDecision>[],scope:MarketScope='all'){
   const wins=rows.filter(r=>r.market==='worthless'&&r.verdict==='sell'&&r.margin!==null);
-  return {worthless:rows.filter(r=>r.market==='worthless').length,sell:wins.length,margin:wins.length?wins.reduce((total,r)=>total+r.margin!,0n):null,
+  const byReason:Record<MarketReason,number>={no_price:0,market_unknown:0,small:0,no_route:0,differs:0,bought:0};
+  for(const r of rows)for(const reason of r.reasons)byReason[reason]++;
+  return {scope,inScope:scope==='all'?rows.length:rows.filter(r=>r.reasons.includes(scope)).length,byReason,
+    worthless:rows.filter(r=>r.market==='worthless').length,sell:wins.length,margin:wins.length?wins.reduce((total,r)=>total+r.margin!,0n):null,
     failedValuable:rows.filter(r=>r.market==='valuable'&&r.verdict==='failed').length,cannotSell:rows.filter(r=>r.cannotSellMark!==null).length,
     notChecked:rows.filter(r=>r.verdict==='unchecked').length,marketUnknown:rows.filter(r=>r.market==='unknown').length};
 }
@@ -280,13 +377,14 @@ export function evidenceView(j:{marketComparison?:MarketComparison|null;costBasi
 
 // One result screen for the recorded check and for a live batch: clear sells ranked first, everything else behind a disclosure.
 export type CheckVerdict=ReturnType<typeof shownVerdict>|'no_route'|'unchecked';
-export type CheckItemInput={key:string;mint:string;name?:string|null;priceUsd?:string|null;provider?:string|null;check?:{terms:ExitTerms;simulation:SimulationView}|null;state?:'no_route'|'unchecked'};
+export type CheckItemInput={key:string;mint:string;name?:string|null;priceUsd?:string|null;provider?:string|null;check?:{terms:ExitTerms;simulation:SimulationView}|null;state?:'no_route'|'unchecked';reasons?:MarketReason[];bought?:'confirmed'|'mint'|null};
 // Token names are provider text: drop control and direction characters and cap the length.
 export const cleanName=(s:unknown)=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,'').trim().slice(0,40)||null:null;
 export function checkItem(x:CheckItemInput){
   const verdict:CheckVerdict=x.check?shownVerdict(x.check.terms,x.check.simulation):x.state==='no_route'?'no_route':'unchecked';
   const lamports=x.check&&verdict!=='unknown'&&verdict!=='failed'?simulatedAdvantage(x.check.terms,x.check.simulation):null;
-  return {key:x.key,mint:x.mint,name:cleanName(x.name),priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n};
+  return {key:x.key,mint:x.mint,name:cleanName(x.name),priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n,
+    reasons:x.reasons?.filter(r=>r!=='no_route'&&r!=='bought')??[],bought:x.bought??null};
 }
 // Which provider's data a check used: GeckoTerminal when that was the market source, else CoinGecko.
 export const providerLabel=(source:string|null|undefined)=>source==='geckoterminal'?'GeckoTerminal' as const:'CoinGecko' as const;
@@ -294,28 +392,37 @@ export const providerUrl=(p:string)=>p==='GeckoTerminal'?'https://www.geckotermi
 // Definite outcomes that are not a clear sell. They are not uncertain: the answer is known.
 export const notAheadVerdicts:CheckVerdict[]=['burn','tie','failed','no_route'];
 export type CheckItem=ReturnType<typeof checkItem>;
-export function summarizeChecks(items:CheckItem[]){
-  const clear=items.filter(i=>i.clear).sort((a,b)=>a.lamports===b.lamports?0:a.lamports!>b.lamports!?-1:1);
+export function summarizeChecks(items:CheckItem[],minLamports:bigint|null=null){
+  // The personal threshold only hides clear sells below it, by exact lamports. Everything else stays in its own group.
+  const everyClear=items.filter(i=>i.clear),belowThreshold=minLamports===null?[]:everyClear.filter(i=>i.lamports!<minLamports);
+  const clear=everyClear.filter(i=>!belowThreshold.includes(i)).sort((a,b)=>a.lamports===b.lamports?0:a.lamports!>b.lamports!?-1:1);
   const total=clear.reduce((t,i)=>t+i.lamports!,0n),leader=clear[0]??null;
   // Tenths of a percent, rounded half up from exact lamports.
   const shareTenths=leader&&total>0n?(leader.lamports!*2000n/total+1n)/2n:null;
   const notAhead=items.filter(i=>!i.clear&&notAheadVerdicts.includes(i.verdict));
-  return {checked:items.length,clear,others:clear.slice(1),notAhead,uncertain:items.filter(i=>!i.clear&&!notAheadVerdicts.includes(i.verdict)),total,leader,shareTenths,unpriced:items.filter(i=>i.priced===false).length};
+  return {checked:items.length,clear,belowThreshold,others:clear.slice(1),notAhead,uncertain:items.filter(i=>!i.clear&&!notAheadVerdicts.includes(i.verdict)),total,leader,shareTenths,unpriced:items.filter(i=>i.priced===false).length};
 }
 export const shareText=(tenths:bigint)=>(tenths/10n)+'.'+(tenths%10n)+'%';
 export const plural=(n:number,one:string,many:string)=>n+' '+(n===1?one:many);
 export const checkLabel:Record<CheckVerdict,string>={sell:'Selling came out ahead',depends:'The final price could change the answer',burn:'Burning came out ahead',tie:'Selling and burning came out even',
   failed:'The sale failed the check',unknown:'No clear answer',no_route:'Couldn\'t find a buyer',unchecked:'Could not be checked'};
+// The market side of a row's reason, one sentence per distinct fact. Each case keeps its own wording.
+function marketNote(i:CheckItem){
+  const notes=i.reasons.flatMap(r=>r==='no_price'?[i.provider+' had no reported token price. ']:r==='small'?[i.provider+' showed under $500 in pools. ']:
+    r==='differs'?[marketReasonText.differs+' ']:r==='market_unknown'?[marketReasonText.market_unknown+' ']:[]);
+  const bought=boughtText(i.bought);
+  return (notes.length?notes.join(''):i.priced===false?i.provider+' had no reported token price. ':'')+(bought?bought+' ':'');
+}
 export function checkReason(i:CheckItem){
   switch(i.verdict){
-    case 'sell':return (i.priced===false?i.provider+' had no reported token price. ':'')+'A buyer was available for the whole balance. The sale was simulated without signing and passed.';
-    case 'depends':return 'A buyer was available, but selling is ahead only at the quoted price, not at the lowest quoted return. The sale was simulated without signing and passed.';
-    case 'burn':return 'The bid did not cover the cost of selling, so burning came out ahead.';
-    case 'tie':return 'Selling and burning came out even.';
-    case 'failed':return 'The sale was simulated without signing and failed, so this sale would not go through as quoted.';
-    case 'unknown':return 'The quote left out some fees or the simulation could not say, so there is no clear answer.';
-    case 'no_route':return 'No buyer was found for the whole balance.';
-    default:return 'This balance could not be checked.';
+    case 'sell':return marketNote(i)+'A buyer was available for the whole balance. The sale was simulated without signing and passed.';
+    case 'depends':return marketNote(i)+'A buyer was available, but selling is ahead only at the quoted price, not at the lowest quoted return. The sale was simulated without signing and passed.';
+    case 'burn':return marketNote(i)+'The bid did not cover the cost of selling, so burning came out ahead.';
+    case 'tie':return marketNote(i)+'Selling and burning came out even.';
+    case 'failed':return marketNote(i)+'The sale was simulated without signing and failed, so this sale would not go through as quoted.';
+    case 'unknown':return marketNote(i)+'The quote left out some fees or the simulation could not say, so there is no clear answer.';
+    case 'no_route':return marketNote(i)+'No buyer was found for the whole balance.';
+    default:return marketNote(i)+'This balance could not be checked.';
   }
 }
 // Dollars from exact lamports and one stated SOL/USD rate (micro-dollars per SOL). The rate is never fetched here.
@@ -335,11 +442,68 @@ export type RecordedCheck={schema:string;source:string;readOnly:boolean;wallet:s
   solUsd:{provider:string;micros:string;at:string};
   // Each row holds the scan row and the /api/exit preview response exactly as the API returned them.
   rows:{row:{address:string;mint:string;amount:string}&Record<string,unknown>;preview:{terms:ExitTerms;market:ExitMarket;simulation:SimulationView}}[]};
-export function recordedItems(c:RecordedCheck){
-  return c.rows.map(r=>checkItem({key:r.row.address,mint:r.row.mint,name:r.preview.market.name,priceUsd:r.preview.market.available?(r.preview.market.priceUsd??null):undefined,provider:r.preview.market.source,check:r.preview}));
+// The scan row as the recorded file stores it. Its market read is part of the recording, so no request is made.
+const recordedScanRow=(r:RecordedCheck['rows'][number])=>r.row as unknown as Row;
+export function recordedRows(c:RecordedCheck,scope:MarketScope='all'){
+  if(scope==='all')return c.rows;
+  const byAddress=new Map(c.rows.map(r=>[r.row.address,r]));
+  return rankBatchCandidates(c.rows.map(recordedScanRow),scope).flatMap(row=>byAddress.get(row.address)??[]);
+}
+export const recordedChips=(c:RecordedCheck)=>marketChips(c.rows.map(recordedScanRow));
+export function recordedItems(c:RecordedCheck,scope:MarketScope='all'){
+  return recordedRows(c,scope).map(r=>checkItem({key:r.row.address,mint:r.row.mint,name:r.preview.market.name,priceUsd:r.preview.market.available?(r.preview.market.priceUsd??null):undefined,provider:r.preview.market.source,check:r.preview,
+    reasons:exitMarketReasons(r.preview.market),bought:boughtKind(recordedScanRow(r))}));
 }
 export function recordedTeaser(c:RecordedCheck){
   const s=summarizeChecks(recordedItems(c)),date=checkDate(c.scannedAt);
   const body=plural(s.unpriced,'token had','tokens had')+' no reported price. '+(s.clear.length?s.clear.length+' still showed a clear benefit from selling.':'None showed a clear benefit from selling.');
   return {date,unpriced:s.unpriced,clear:s.clear.length,body,text:'Recorded check \u00b7 '+date+': '+body};
+}
+
+// The headline for a result screen. A market question names itself; the default keeps the plain wording.
+export function resultHeadline(scope:MarketScope,checked:number,clear:number,minLabel:string|null=null,hidden=0){
+  // Under a personal minimum that hid clear sells, the headline says so instead of claiming nothing was ahead.
+  const met=minLabel!==null&&hidden>0?' at your '+minLabel+' minimum':'';
+  if(scope==='all')return clear?plural(clear,'balance was','balances were')+' worth a second look'+met+'.':met?'No balance met your '+minLabel+' minimum.':'No balance showed a clear benefit from selling.';
+  const phrase=marketScopePhrase[scope];
+  return clear?'Of '+plural(checked,'balance','balances')+' with '+phrase+', '+plural(clear,'was','were')+' worth a second look'+met+'.':
+    met?'Of '+plural(checked,'balance','balances')+' with '+phrase+', none met your '+minLabel+' minimum.':
+    'None of the '+plural(checked,'balance','balances')+' with '+phrase+' showed a clear benefit from selling.';
+}
+// "Only show differences of at least". Dollar choices need a fresh SOL/USD rate; "Any" never does.
+export type MinDifference='any'|'0.10'|'0.50'|'1';
+export const minDifferenceChoices:{id:MinDifference;label:string;micros:bigint}[]=[
+  {id:'any',label:'Any',micros:0n},{id:'0.10',label:'$0.10',micros:100000n},{id:'0.50',label:'$0.50',micros:500000n},{id:'1',label:'$1',micros:1000000n}];
+// A dollar threshold becomes the smallest whole number of lamports worth at least that much at the stated rate.
+export function minDifferenceOptions(rate:SolRate|null|undefined,now=Date.now()){
+  const usable=solRateExpires(rate,now)!==null;
+  return minDifferenceChoices.map(c=>({...c,disabled:c.id!=='any'&&!usable,
+    lamports:c.id==='any'?null:usable?(c.micros*1000000000n+BigInt(rate!.solUsdMicros!)-1n)/BigInt(rate!.solUsdMicros!):null}));
+}
+// Null means no threshold is applied: "Any", or a dollar choice whose rate is missing or stale.
+export const minDifferenceLamports=(id:MinDifference,rate:SolRate|null|undefined,now=Date.now())=>minDifferenceOptions(rate,now).find(o=>o.id===id&&!o.disabled)?.lamports??null;
+// How much of the wallet a result covers. It never claims a whole wallet when accounts were left out.
+export function coverageLine(loaded:number,total:number|null|undefined){
+  if(!Number.isSafeInteger(total)||total!<loaded)return loaded+' accounts loaded';
+  return total===loaded?'All '+loaded.toLocaleString('en-US')+' accounts loaded':loaded.toLocaleString('en-US')+' of '+total!.toLocaleString('en-US')+' accounts loaded';
+}
+// The reply of a purchase-discovery read (GET /api/scan?discover=purchased), reduced to what the screen needs.
+export type Discovery={wallet:string;rows:Row[];accountsTotal:number|null;accountsMatched:number;accountsReturned:number;windowDays:number;historyComplete:boolean;
+  unavailable:string|null;reconciledAccounts:string[];mints:Map<string,{latestAt:string|null}>};
+export function readDiscovery(result:unknown,wallet:string):Discovery|null{
+  const r=result as {wallet?:unknown;rows?:unknown;tokenAccounts?:unknown;discovery?:Record<string,unknown>|null}|null;
+  const d=r?.discovery;
+  if(!r||r.wallet!==wallet||!Array.isArray(r.rows)||!d||d.kind!=='purchased'||!Array.isArray(d.purchasedMints))return null;
+  const mints=new Map<string,{latestAt:string|null}>();
+  for(const m of d.purchasedMints as {mint?:unknown;latestAt?:unknown}[])if(typeof m?.mint==='string')mints.set(m.mint,{latestAt:typeof m.latestAt==='string'?m.latestAt:null});
+  return {wallet,rows:r.rows as Row[],accountsTotal:Number.isSafeInteger(r.tokenAccounts)?r.tokenAccounts as number:null,accountsMatched:Number(d.accountsMatched)||0,accountsReturned:Number(d.accountsReturned)||0,
+    windowDays:Number(d.windowDays)||90,historyComplete:d.historyComplete===true,unavailable:typeof d.unavailable==='string'?d.unavailable:null,
+    reconciledAccounts:Array.isArray(d.reconciledAccounts)?(d.reconciledAccounts as unknown[]).filter((x):x is string=>typeof x==='string'):[],mints};
+}
+export function discoveryNote(d:Discovery){
+  if(d.unavailable)return 'Purchase history is unknown: '+d.unavailable;
+  const accounts=d.accountsTotal===null?'':' of '+d.accountsTotal.toLocaleString('en-US')+' token accounts';
+  const shown=d.accountsMatched>d.accountsReturned?'The '+d.accountsReturned+' most recently bought of '+d.accountsMatched+' matching accounts were loaded. ':d.accountsMatched?d.accountsMatched+' matching '+(d.accountsMatched===1?'account was':'accounts were')+' loaded. ':'No held token matched a purchase. ';
+  return shown+'Based on CoinGecko wallet trades from the last '+d.windowDays+' days'+(d.historyComplete?'':', which may be incomplete')+'. This looked at the purchases for tokens held'+accounts+', not at every account in the wallet. '+
+    (d.reconciledAccounts.length?plural(d.reconciledAccounts.length,'account has','accounts have')+' a confirmed purchase. ':'No account\'s purchase was confirmed; each match means the wallet bought that token, not that this account received it.');
 }

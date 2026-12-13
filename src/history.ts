@@ -109,6 +109,21 @@ export function validWalletPnl(body:any,wallet:string) {
     Array.isArray(a.networks)&&a.networks.every((row:any)=>row?.network==='solana')&&
     Array.isArray(a.token_stats)&&a.token_stats.every((row:any)=>row?.network==='solana'&&pubkey(row.address));
 }
+// Mints the wallet itself bought with SOL or USDC in the indexed trades. This says the wallet bought the mint,
+// never that a particular token account received it; only confirmIndexedPurchase reconciles an account.
+export function purchasedMints(trades:readonly any[],wallet:string){
+  const found=new Map<string,{latest:number;signatures:Set<string>}>();
+  for(const x of trades){
+    if(!x||x.tx_from_address!==wallet||x.is_anomalous!==false||typeof x.tx_hash!=='string'||![SOL,USDC].includes(x.from_token_address)||
+      !pubkey(x.to_token_address)||[SOL,USDC].includes(x.to_token_address))continue;
+    const at=Date.parse(x.block_timestamp);
+    if(!Number.isFinite(at)||at<=0)continue;
+    const entry=found.get(x.to_token_address)??{latest:0,signatures:new Set<string>()};
+    entry.latest=Math.max(entry.latest,at);entry.signatures.add(x.tx_hash);
+    found.set(x.to_token_address,entry);
+  }
+  return new Map([...found].map(([mint,e])=>[mint,{latest:e.latest,trades:e.signatures.size}] as const));
+}
 type IndexedAcquisition={signature:string;slot:number;blockTime:number;amount:string;usdMicros:string|null;paidMint:string};
 export type IndexedPurchase=IndexedAcquisition&{usdMicros:string};
 export function indexedRows(h:Awaited<ReturnType<typeof coinHistory>>,wallet:string,a:any,walletAmount:bigint|null=BigInt(a.amount)) {

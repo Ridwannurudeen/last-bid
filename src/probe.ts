@@ -1,13 +1,15 @@
 import {compareMarket,Net} from './providers.ts';
-import {coinHistory,confirmIndexedPurchase,indexedRows,rpcHistory,fifo,type RpcHistoryCoverage} from './history.ts';
+import {coinHistory,confirmIndexedPurchase,indexedRows,purchasedMints,rpcHistory,fifo,type RpcHistoryCoverage} from './history.ts';
 import {classify, gate, hash, pubkey, threshold} from './core.ts';
 
 export const SOURCE_HISTORY_LIMIT=64;
-export interface ScanOptions {cap?:number; fallback?:boolean; signal?:AbortSignal; source?:string; cursor?:string; publicMode?:'inventory'|'estimates'; rpcHistoryLimit?:number; displayEvidence?:boolean; displayMarket?:boolean}
+export interface ScanOptions {cap?:number; fallback?:boolean; signal?:AbortSignal; source?:string; cursor?:string; publicMode?:'inventory'|'estimates'; rpcHistoryLimit?:number; displayEvidence?:boolean; displayMarket?:boolean; discover?:'purchased'}
 export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   if(!pubkey(wallet))throw Error('Provide a 32-byte Solana public address');
   if(options.rpcHistoryLimit!==undefined&&(!options.fallback||!pubkey(options.source)||!Number.isInteger(options.rpcHistoryLimit)||
     options.rpcHistoryLimit<1||options.rpcHistoryLimit>SOURCE_HISTORY_LIMIT))throw Error('An expanded RPC history budget requires one exact source account.');
+  if(options.discover!==undefined&&(options.discover!=='purchased'||options.cursor!==undefined||options.source!==undefined||options.publicMode||options.fallback))
+    throw Error('Purchase discovery is its own read: it takes no cursor, source account, fallback or public mode.');
   const diagnostic=options.publicMode==='estimates';
   const displayEvidence=!!(options.source&&options.displayEvidence);
   const displayMarket=displayEvidence||options.displayMarket===true;
@@ -17,9 +19,27 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   const accounts=await net.accounts(wallet);
   const remaining=accounts.filter(a=>(!options.source||a.address===options.source)&&(!options.cursor||a.address>options.cursor))
     .sort((a,b)=>a.address<b.address?-1:a.address===b.address?0:1);
-  const scope=remaining.slice(0,options.cap??20);
-  // Do not request wallet history for an exact source the RPC did not verify as owned.
-  const historyRequest=scope.length?coinHistory(net,wallet,options.fallback&&!options.source?6:3):
+  // Purchase discovery is a separate read: it never uses or returns the address-ordered cursor.
+  let ordered=remaining,discovery:any=null,h0:Awaited<ReturnType<typeof coinHistory>>|null=null;
+  if(options.discover==='purchased'){
+    ordered=[];
+    discovery={kind:'purchased',windowDays:90,accountsTotal:accounts.length,unavailable:null as string|null,historyComplete:false,coverage:[] as unknown[],purchasedMints:[] as unknown[],accountsMatched:0,accountsReturned:0,reconciledAccounts:[] as string[]};
+    if(!net.credentials)discovery.unavailable='Purchase history is not enabled on this server.';
+    else{
+      h0=await coinHistory(net,wallet,3).catch(()=>null);
+      if(!h0||!h0.trades.length&&!h0.complete)discovery.unavailable='Indexed wallet trades could not be read, so purchase history is unknown.';
+      if(h0){
+        const bought=purchasedMints(h0.trades,wallet);
+        const held=new Set(accounts.map(a=>a.mint));
+        ordered=accounts.filter(a=>bought.has(a.mint))
+          .sort((a,b)=>bought.get(b.mint)!.latest-bought.get(a.mint)!.latest||(a.address<b.address?-1:a.address===b.address?0:1));
+        Object.assign(discovery,{historyComplete:h0.complete,coverage:h0.coverage,accountsMatched:ordered.length,
+          purchasedMints:[...bought].filter(([mint])=>held.has(mint)).sort((a,b)=>b[1].latest-a[1].latest).slice(0,500).map(([mint,e])=>({mint,latestAt:new Date(e.latest).toISOString(),trades:e.trades}))});
+      }
+    }
+  }
+  const scope=ordered.slice(0,options.cap??20);  // Do not request wallet history for an exact source the RPC did not verify as owned.
+  const historyRequest=h0&&scope.length?Promise.resolve(h0):scope.length?coinHistory(net,wallet,options.fallback&&!options.source?6:3):
     Promise.resolve({complete:false,trades:[],pnl:'not requested: no verified source in this page',sources:[],coverage:[],pnlSource:undefined});
   if(!displayEvidence)await historyRequest;
   const mintCount=new Map<string,number>();
@@ -75,8 +95,9 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
     rows.push({...a,status,transfer,quote,pools,trades,purchase,indexedPurchaseObserved,...cost,evidence,evidenceHash:hash(evidence),...display,...(displayEvidence?{costBasis}:{})});
   }
   const h=await historyRequest;
-  const nextCursor=rows.length&&rows.length<remaining.length?rows.at(-1)?.address??null:null;
-  return {wallet,mode,rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
+  const nextCursor=!discovery&&rows.length&&rows.length<remaining.length?rows.at(-1)?.address??null:null;
+  return {wallet,mode,rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!discovery&&!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
+    ...(discovery?{discovery:{...discovery,accountsReturned:rows.length,reconciledAccounts:rows.filter(r=>r.purchase.kind==='purchased').map(r=>r.address)}}:{}),
     history:{complete:h.complete,coverage:h.coverage,pnl:h.pnl,sources:h.sources,pnlSource:h.pnlSource??null,
       ...(options.rpcHistoryLimit!==undefined?{sourceRpc}:{})},
     notes:['This scan is read-only. Nothing is signed or sent from a scan; a sale needs its own review and your wallet.',

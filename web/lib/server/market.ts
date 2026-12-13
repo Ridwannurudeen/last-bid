@@ -23,15 +23,16 @@ export async function boundedBody(req:Request) {
     return limitedInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
   } catch{return null;}
 }
-export async function mainnet(wallet:string,cursor?:string,source?:string){
+export async function mainnet(wallet:string,cursor?:string,source?:string,discover?:'purchased'){
   if(cursor&&source)throw new Error('Choose a page or a source account.');
-  const key=wallet+(source?':source:'+source:cursor?':cursor:'+cursor:'');
+  if(discover&&(cursor||source))throw new Error('Purchase discovery takes no page or source account.');
+  const key=wallet+(discover?':discover:'+discover:source?':source:'+source:cursor?':cursor:'+cursor:'');
   const found=cache.get(key); if(found&&found.until>Date.now())return found.data;
   if(inflight.has(key))return inflight.get(key);
   if(inflight.size>=2)throw new Error('Queue full');
   const signal=AbortSignal.timeout(42_000);
   const net=new Net(scanEnv,fetch,signal,budget,upstream);
-  const promise=scan(net,wallet,{cap:source?1:8,cursor,source,fallback:!!source,displayEvidence:!!source,displayMarket:!source,signal}).then(data=>{
+  const promise=scan(net,wallet,{cap:source?1:8,cursor,source,discover,fallback:!!source,displayEvidence:!!source,displayMarket:!source,signal}).then(data=>{
     for(const row of data.rows)recordMintObservation(row.evidence);
     if(cache.size>=cacheMax)cache.delete(cache.keys().next().value!);
     cache.set(key,{data,until:Date.now()+60_000});return data;

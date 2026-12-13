@@ -340,6 +340,22 @@ summary:focus-visible{outline:2px solid #d45e3b;outline-offset:3px}
   .result-amount.muted{max-width:9rem}
 }
 @media (max-width:720px){
-  .hero-help summary,.head-link,.pick-list .select-row{min-height:44px;display:inline-flex;align-items:center}
-  .pick-list .select-row{display:flex;padding-block:4px}
+  .hero-help summary,.head-link{min-height:44px;display:inline-flex;align-items:center}
+  .pick-list .select-row{display:flex;align-items:flex-start;min-height:44px;padding-block:6px}
+}
+
+/* Market questions and the personal minimum difference */
+.market-chips,.min-difference{margin:12px 0 0}
+.example .market-chips{margin:0 0 14px}
+.chip-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.chip{border:1px solid var(--rim);border-radius:999px;background:var(--panel);color:var(--ink);padding:7px 13px;font:600 .8rem Arial,Helvetica,sans-serif;cursor:pointer;min-height:36px}
+.chip:hover:not(:disabled){border-color:#954832}
+.chip[aria-pressed="true"]{background:var(--dark);border-color:var(--dark);color:#fff}
+.chip:disabled{opacity:.5;cursor:not-allowed}
+.chip:focus-visible{outline:2px solid #954832;outline-offset:2px}
+.market-chips .fine,.min-difference .fine,.discover .fine{font-size:.72rem;color:var(--muted);margin:8px 0 0}
+.discover{margin-top:10px}
+.pick-list .why{display:block;margin:2px 0 0;color:var(--muted);font-size:.74rem}
+@media (max-width:720px){
+  .chip,.discover button{min-height:44px}
 }
