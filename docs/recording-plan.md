@@ -1,71 +1,118 @@
-# Last Bid · demo video recording plan
+# Last Bid - demo video recording plan
 
-**Target 2:40. The listing caps the video at 3:00**, hosted on YouTube, Loom or X and viewable by anyone with the link. The 20-second margin absorbs pacing. Record the real app at `localhost:3000`, in the owner's own voice. Every shot below works without a real sale. One optional insert replaces shot 6 when a sale exists. It replaces that shot and does not add time.
+**Title:** Seven tokens had no price. Four still had a buyer worth checking.
 
-## Brief
+**Length:** about 110 seconds. The listing caps the video at 3:00, hosted on YouTube, Loom or X and viewable by anyone with the link.
+
+**The one sentence to remember:** No reported price does not mean nobody will pay for it.
+
+**Style:** the real app, the owner's own voice, deliberate cursor movement, readable text, subtitles. No long introduction, stock animation, architecture slide or general talk about crypto. Hard cuts. No zoom while text is being read.
+
+## Numbers the script uses (recorded 13 December 2026)
+
+All come from the stored recording in `web/ui/recorded-check.json`, shown by **Try a real example**. If the file changes, re-read these from the screen before recording.
+
+| Fact | Value on screen |
+| --- | --- |
+| Scope | 8 of 6,280 token accounts loaded, one public wallet, nothing sold |
+| Balances with no reported price | 7 (all 7 also had a buyer) |
+| Clear benefit from selling | 4 |
+| Selling not ahead | 3 (uncertain: 0) |
+| Estimated total | 0.011497297 SOL, about $0.66 at the stored rate of $57.35 per SOL |
+| Largest | UpsidedownAnsem, +0.010070373 SOL, about +$0.58, 87.6% of the total |
+| "Small markets (under $500 in pools)" | 2 balances. Headline: "Of 2 balances with under $500 in indexed pools, 1 was worth a second look." (Stockcat, +$0.05) |
+| Shown minimum difference | $0.10 keeps 1 and hides 3. $1 keeps 0 |
+
+## Script
+
+### 0-10 s: the problem
+
+**Screen:** the first screen, cursor still. The recorded teaser reads "7 tokens had no reported price. 4 still showed a clear benefit from selling."
+
+**Voice:** "Imagine you're cleaning up an old Solana wallet. You find seven tokens with no reported price. Would you throw them away?" (pause) "I checked what someone would still bid for them."
+
+### 10-23 s: the product
+
+**Screen:** the address field and **Check** button, then press **Try a real example**. The tag reads "Recorded check - 13 December 2026 - 8 of 6,280 accounts loaded - Nothing sold".
+
+**Voice:** "This is Last Bid. Paste a public wallet address and it checks the balances you're thinking of removing. You don't need to connect a wallet or sign anything."
+
+### 23-42 s: the moment
+
+**Screen:** the headline "4 balances were worth a second look." and "about $0.66 more than burning". Then the leader card, UpsidedownAnsem, with "CoinGecko had no reported token price. A buyer was available for the whole balance." Hold.
+
+**Voice:** "All seven had a buyer. Selling four of them was estimated to leave the holder about sixty-six cents better off than burning. One account was almost ninety percent of that. CoinGecko had no price for it. Someone was still willing to pay for the whole balance."
+
+### 42-60 s: why CoinGecko matters
+
+**Screen:** click **Small markets (under $500 in pools)**. The headline changes to 2 balances, 1 worth a second look. Click **All with a buyer** and return to the leader. Point to the CoinGecko line in its reason.
+
+**Voice:** "CoinGecko shows where the market has no price, where pools are small and where a price disagrees with an offer. Looking only at the smallest markets would have missed the biggest result here."
+
+### 60-78 s: why the answer can be trusted
+
+**Screen:** open **How this was counted**, then the group "3 results where selling wasn't ahead". Press **Show**.
+
+**Voice:** "Last Bid gets an offer for the exact amount, simulates the transaction on Solana and compares the cost of both choices. You get the account deposit back either way, so it is kept separate. Three of these results were not ahead of burning, and they're left out of the total."
+
+### 78-99 s: real execution (two versions, keep both)
+
+**Version A: only after a real, owner-controlled sale has succeeded.**
+
+**Screen:** a clearly identified live example in the owner's own wallet. Press **Review this balance**, connect, read the explanation screen (burn and sell side by side), press **Review sale in my wallet**, approve the swap and the receipt in the wallet. Cut the confirmation wait and caption "Waited N s, cut". Then in a signed-out browser with no wallet, paste the receipt signature into **Find a completed sale** and show what was received, the fees and the deposit.
+
+**Voice:** "Here I'm checking a balance in my own wallet. I read the current offer and approve the transaction myself. The sale has confirmed. Last Bid records what actually happened, and I can reopen the receipt in another browser without connecting a wallet."
+
+Do not imply this sale belongs to the recorded public wallet. Use only a sale the owner meant to make.
+
+**Version B: no real sale has been completed.**
+
+**Screen:** a fresh live check. Paste the demo address (<!-- DEMO-ADDRESS -->), press **Check**, let results arrive (cut the wait and caption the real elapsed time), and open one result. Show the live timestamp, the simulation line and "Nothing was signed or sent". Do not show the sale or receipt screens. If a fixture screen appears, caption it 'Fixture, not a real sale'.
+
+**Voice:** "Here's a fresh live check. Last Bid reads the actual account and simulates the proposed sale without asking for a signature. You can inspect the result and decide whether to go further. This check didn't move any funds."
+
+If a real sale is still pending when you record, say nothing that implies one happened. <!-- REAL-SALE -->
+
+### 99-110 s: close
+
+**Screen:** back to the recorded leader and the first screen, then the end card.
+
+**Voice:** "Sixty-six cents won't change someone's life. Knowing what you're throwing away can change what you do next. Last Bid. Before you burn it, see what it could sell for."
+
+**End card (hold 5 s):**
+
+```text
+Last Bid
+lastbid.gudman.xyz
+Powered by CoinGecko API
+Built on Solana
+```
+
+<!-- STUDY-RESULTS --> If the holdout comparison has results before recording, add one sentence with its headline figure and denominator from `docs/proof/comparison.md`. Otherwise do not mention it.
+
+## Recording rules
+
+- Use the real interface for every claim. Keep the recorded observation visibly dated (13 December 2026).
+- Include a fresh live check somewhere in the recording.
+- Say the scope: one public wallet, 8 of 6,280 accounts. Do not call it representative.
+- Do not claim anyone lost or recovered $0.66. Nothing was sold.
+- No simulated confirmation presented as a completed transaction.
+- Show CoinGecko attribution on every results screen shown.
+- Never show a seed phrase, key, `.env` file or a terminal holding keys. Never show any other wallet from the census or probe files. The recorded public wallet may appear only in its shortened form (Be24Gb…ZnRR6).
+- Without a key, the app falls back to GeckoTerminal for token data. For the video use the keyed run (`web/.env.local` with `COINGECKO_API_KEY`, then `npm --prefix web run dev`) so CoinGecko data is on screen. The recorded example needs no key.
+
+## Technical
 
 | Field | Decision |
 | --- | --- |
-| Goal | A judge understands in the first 40 seconds what Last Bid answers. By the end they have seen a live, wallet-free check and know exactly what is proven and what is not. |
-| Viewer | A Long Tail judge, possibly new to Solana dust and cleaners |
-| Opening line | "Would this bid cover the fees?" (the app's own heading) |
-| Closing action | Try the live app. Show its URL and the repository URL. |
-| Output | 1920×1080, 30 fps, H.264 High, yuv420p, CRF 18, +faststart, AAC 48 kHz. Loudness −14 LUFS, peaks −1 dBTP. |
-| Capture | OBS, display capture of one browser window at 1920×1080 and 100% zoom. Use a fresh browser profile: no extensions, bookmarks bar hidden, no personal tabs. Use a separate profile with a wallet only for the optional insert. |
-| App config | Copy `.env.example` to `web/.env.local` with `COINGECKO_API_KEY` set, then run `npm --prefix web run dev`. `npm run dev:web` strips keys; the check still runs, but the video should show CoinGecko data, so use the keyed run. Never show `.env.local`, a terminal holding keys, or a key in the network panel. |
-| Address | The owner's own public wallet, or another holder who has agreed in writing: <!-- DEMO-ADDRESS -->. Never show a wallet from the census or probe files. |
-| Motion | Plain screen recording. Hard cuts. Zoom-ins are a 1.00→1.15 scale over 12 frames, ease-out cubic, held still while the viewer reads. No zoom while text is being read. |
-| Banned | Spinners on screen longer than 1 s (cut them, and caption the cut). Invented numbers. Implying a real sale happened. Naming a wallet brand as supported. Grant or funding asks. Em dashes in captions. Music over narration louder than −24 LUFS. |
-| QA | Before export, check three stills at 0:20 (pair readable), 1:15 (batch summary readable) and 2:35 (URLs readable). Run ffprobe for duration ≤ 2:50, and play the upload signed out. |
-
-## Shot list
-
-Times are global. Rehearse the narration at about 150 words a minute, with time for holds on the verdicts and live summary.
-
-| # | Time | On screen (event, then result, then hold) | Narration | Capture |
-| --- | --- | --- | --- | --- |
-| 1 | 0:00–0:12 | Landing page, cursor still. At 0:04, click **See three real examples**. At 0:06, the heading **"Would this bid cover the fees?"** appears. Hold. | "Wallet cleaners burn Solana tokens they call dead. Last Bid asks a simpler question first. Would this bid cover the fees?" | Full window. |
-| 2 | 0:12–0:38 | Zoom onto Solana Inu, then Super Inu Protocol. Hold on each verdict, estimated SOL difference and simulation status. At 0:30, open **Show comparison details** to reveal the dates and break-even calculation. | "The tenth of December quotes put both balances below a cent. On the eleventh, new quotes and unsigned simulations gave opposite answers. Solana Inu's quote covered the reported fees. Super Inu's fell short. A separate CoinGecko observation on the twelfth showed no reported price for either. These are three different dates." | Each card and its dated detail rows. The model records the 12 Dec observations. The census retains the 10 and 11 Dec records. |
-| 3 | 0:38–0:52 | Scroll to the dashed **WarHound** card and hold on "This sale failed simulation." | "WarHound had the biggest bid of these three on the eleventh. The unsigned simulation failed that day. The separate market observation on the twelfth still showed indexed reserves." | WarHound card. |
-| 4 | 0:52–1:28 | Click **Live scan**, enter the demo address and press **Scan holdings**. Cut the wait and caption the actual elapsed time. Press **Check these balances**, show a row arriving, then cut to the completed summary and caption the elapsed time. Hold on the counts and SOL estimate. | "I start with a public address. CoinGecko helps put unusual balances first: missing prices, small trading pools, gaps between price and bid, or something valuable with no buyer. Each unsigned result appears as it comes in. The summary shows the estimated advantage from selling and highlights apparently valuable balances that can't sell now." | Show the progress, summary and rows. Read only the counts and estimated SOL actually displayed. Read a dollar equivalent if a fresh rate is shown. |
-| 5 | 1:28–1:55 | Expand one of the checked holdings to show its answer, SOL difference and certainty. Open **Show comparison details**, then **Compare the market price and what you paid**. Caption any cut wait and hold on the provider credit. | "Each check asks Jupiter for the full amount with this address as taker. The verdict shows the estimated difference in SOL, an approximate dollar amount when a fresh rate is available, and whether the simulation passed. The detailed market view uses that same quote and shows the wallet estimate, confirmed buy and remaining lots separately." | Show the live result even if fees, the simulation, or market data are unavailable. Use the actual provider credit. |
-| 6 | 1:55–2:20 | Click **Sell for SOL** and show the mode header without connecting. Scroll to **Find a completed sale** and hold on the receipt instructions. | "The holder approves the swap, then its receipt. If the swap closed the account, the receipt only adds a memo. Anyone can reopen it from its signature. <!-- REAL-SALE --> The sell path is tested on fixtures. A real wallet journey is pending." | Sell for SOL mode header and receipt lookup panel. |
-| 7 | 2:20–2:40 | Cut to a plain card made from the README's evidence section. Show “40 clean simulations from 42 quoted under $0.10”. Then show the end card: the live app URL, the repository URL and "Powered by CoinGecko API". Hold 5 s. | "We rechecked two hundred thirty-four balances on the eleventh. Forty of the forty-two quoted under ten cents simulated cleanly. Twenty-six beat the reported fees and fourteen fell short. No trades were sent. Last Bid. Try the check on any address, no wallet needed." | End card with `<!-- LIVE-APP-URL -->`, `<!-- REPO-URL -->` and the CoinGecko credit. |
-
-<!-- STUDY-RESULTS --> If the holdout comparison has results before recording, replace the first two sentences of shot 7 with its headline figure and denominator from `docs/proof/comparison.md` results. Keep the 11 Dec line only if there is time.
-
-## Optional insert: a real sale (replaces shot 6, same 25 s)
-
-Use this only after the owner has signed a real sale they intended to make. Never stage one for the video.
-
-| Time | On screen | Narration |
-| --- | --- | --- |
-| 1:55–2:05 | In the wallet profile, the **Sell for SOL** panel for the chosen holding, showing the verdict. If the review explains an uncertain or unfavourable verdict and the holder still intends to sell, choose **Sell anyway**. Approve the swap in the wallet. Cut the confirmation wait and caption it "Waited N s, cut". Approve the receipt. The panel shows the sale and the receipt. | "This is a real sale from my own wallet. I approve the swap and then its receipt." |
-| 2:05–2:20 | Switch to the clean profile, which is signed out and has no wallet. Paste the receipt signature into **Find a completed sale** and press **Find sale**. The record shows both transactions, the wallet's SOL change in each, the net, and the evidence hash. If the swap closed the account, point to that label. Hold. | "In a fresh browser with no wallet, the receipt reopens from its signature. It shows both transactions and what the wallet actually received." |
-
-When the insert is used, also swap the `<!-- REAL-SALE -->` line in `README.md`, `docs/SUBMISSION.md` and `docs/X_THREAD.md` for the sale and receipt links.
-
-## Screens to capture
-
-1. Landing, then example mode: the fee-question pair (desktop).
-2. Zoomed Solana Inu and Super Inu cards, with SOL amounts and the opened break-even details.
-3. The WarHound control card.
-4. Live scan with batch progress, the completed summary and the per-balance rows for the demo address.
-5. The wallet-free check's three verdict lines, followed by its opened quote, simulation and missing evidence details.
-6. Market price and purchase history, with its credit line.
-7. Sell for SOL mode header and the **Find a completed sale** panel.
-8. End card.
-9. Insert only: the wallet approvals, and the reopened receipt in the signed-out profile.
-
-## Sound cues
-
-- Narration track: noise-reduced, peaks at −1 dBTP after limiting.
-- Optional music bed: −24 LUFS under narration. Duck it to silence for the shot 4 verdict and the shot 7 figures.
-- No sound effects on clicks.
+| Output | 1920x1080, 30 fps, H.264 High, yuv420p, CRF 18, +faststart, AAC 48 kHz. Loudness -14 LUFS, peaks -1 dBTP |
+| Capture | OBS, one browser window at 1920x1080 and 100% zoom, fresh profile with no extensions or personal tabs. A separate profile with a wallet only for Version A |
+| Narration | About 150 words a minute. No music louder than -24 LUFS under it, none over the key figures |
+| Captions | Subtitles on. Caption every cut wait with its real duration |
 
 ## Before upload
 
-- Check that the duration is ≤ 2:50 and that every caption over a cut is readable.
-- Confirm no key, private address or personal tab appears in any frame.
-- Upload, set the link so anyone can view it, open the link in a signed-out browser, and confirm the duration shown.
-- Paste the link into `<!-- VIDEO-URL -->` in `README.md` and `docs/SUBMISSION.md`.
+- Check duration (about 1:50, never above 2:50) and that three stills are readable: 0:20 (recorded tag), 0:50 (market question headline), 1:45 (end card URLs).
+- Check no key, private address or personal tab is in any frame.
+- Upload, set the link so anyone can view it, open it in a signed-out browser and confirm the duration.
+- Paste the link into `<!-- VIDEO-URL -->` in `README.md` and `docs/SUBMISSION.md`. For Version A, replace the `<!-- REAL-SALE -->` lines in `README.md`, `docs/SUBMISSION.md` and `docs/X_THREAD.md` with the sale and receipt links.

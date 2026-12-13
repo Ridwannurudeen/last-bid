@@ -1,16 +1,74 @@
-# Last Bid
+﻿# Last Bid
 
-**Last Bid checks whether a Solana balance can cover the cost of selling, and shows what the holder can document.**
+**Before you burn a Solana token, Last Bid checks what someone will still pay for it and whether selling would leave you better off.**
 
-Wallet cleaners burn tokens they call dead. Some decide from price, value or pool reserves alone. Last Bid asks Jupiter for the live bid on the exact balance, with the holder as the taker, and simulates that sale. It compares selling and closing against burning and closing, using the holder's fees and provisionally counting charges with an unknown payer. CoinGecko helps check unusual balances first, including tokens without a reported price and balances that look valuable but have no buyer. If the holder sells, a memo receipt records the sale. Anyone can reopen it from the receipt signature. Not tax advice.
+- **Live app:** [lastbid.gudman.xyz](https://lastbid.gudman.xyz)
+- **Demo video:** <!-- VIDEO-URL -->
+- **Repository:** <!-- REPO-URL -->
 
-**Live app:** <!-- LIVE-APP-URL --> · **Demo video:** <!-- VIDEO-URL --> · **Repository:** <!-- REPO-URL -->
+![Last Bid first screen on desktop: "Before you burn it, see what it could sell for", a public address field, and the recorded check from 13 December 2026](web/docs/screenshots/01-first-screen.png)
 
-**Status:** <!-- REAL-SALE --> The sell path is tested on fixtures. A complete journey with a real wallet is still pending. The wallet-free check below works end to end: it reads live data, simulates the sale, and returns nothing that can be signed.
+## Check a wallet without connecting one
 
-| Desktop: the fee question | Phone, 375 px | The three recorded cards |
+1. Open the [live app](https://lastbid.gudman.xyz) and press **Try a real example**. It opens a stored recording and sends no request. (Or paste any public Solana address and press **Check**.)
+2. Read the answer: which balances had a buyer, what selling was estimated to return over burning, and which results were not ahead. Pick a market question (for example **Small markets**) to change what the headline covers.
+3. Read the reason under each balance. Nothing on this path can be signed. Signing happens only after **Review this balance** or **Sell with a wallet**, with your own wallet.
+
+## What was recorded
+
+On **13 December 2026** a read-only check of one public wallet ([`Be24Gb…ZnRR6`](web/ui/recorded-check.json)) loaded **8 of its 6,280 token accounts**. Seven of those balances had no reported CoinGecko price. All seven had a Jupiter buyer for the whole balance. All seven simulated cleanly. Four were estimated to return more by selling than by burning: **0.011497297 SOL, about $0.66** at the SOL/USD rate stored with the recording ($57.35). One balance, UpsidedownAnsem, was 87.6% of that total. Three were not ahead. No transaction was signed or sent.
+
+Limits: this is one wallet, read at one moment, and only its first 8 accounts. It is not a sample of wallets and does not estimate how many holders would gain. The numbers are simulation estimates (quoted output minus reported fees), not payouts. Nobody sold anything. See [Evidence and limits](#evidence-and-limits).
+
+| Recorded check, desktop | First screen, 375 px | Market questions |
 | --- | --- | --- |
-| ![Example mode on desktop: two recorded balances answer "Would this bid cover the fees?"](web/docs/screenshots/01-exit-desk.png) | ![The same view on a 375 px phone](web/docs/screenshots/02-exit-desk-mobile.png) | ![All three recorded cards, including the WarHound control and the method note](web/docs/screenshots/03-fee-question.png) |
+| ![The recorded check: 4 balances were worth a second look, about $0.66 more than burning](web/docs/screenshots/03-recorded-result.png) | ![The first screen on a 375 px phone](web/docs/screenshots/02-first-screen-375.png) | ![The "Small markets" question narrows the headline to 2 balances](web/docs/screenshots/04-market-questions.png) |
+
+## What CoinGecko does
+
+**Powered by [CoinGecko API](https://www.coingecko.com/en/api).** Jupiter supplies the bid. CoinGecko says what the market and the wallet's history show about the same balance, and that decides which balances get checked first. Endpoints used:
+
+- `/simple/price?ids=solana` for a timestamped SOL/USD rate. Dollar figures need a fresh one.
+- `/onchain/networks/solana/tokens/{mint}` for the market mark, reserves across pools and activity. This drives the market questions: no reported price, pools under $500, price far from the bid.
+- `/onchain/networks/solana/tokens/{mint}/pools`, `.../tokens/{mint}/trades` and `/onchain/networks/solana/pools/{pool}/trades` for pool and seven-day activity checks on dust and no-route balances.
+- `/onchain/networks/solana/wallets/{address}/trades` for the wallet's own buys: the purchase-discovery read and cost-basis context.
+- `/coins/{id}/history` to price remaining lots on their purchase date.
+- `/onchain/wallets/{address}/pnl?networks=solana` as a coverage check only.
+
+Details, and what is stored, are in [How CoinGecko API is used](#how-coingecko-api-is-used).
+
+## What Solana does
+
+Last Bid reads the wallet's token accounts under both token programs, requests a Jupiter order for the exact balance with the holder as taker, and simulates that unsigned transaction on mainnet. If the holder chooses to sell, a Wallet Standard wallet signs the swap and a Memo receipt. The receipt can be reopened from its signature by anyone. Details: [How Solana is used](#how-solana-is-used). This flow is fixture-tested; no real sale has been completed yet.
+
+## Run it locally
+
+Node 24.10 or later and npm. From the repository root:
+
+```sh
+npm run setup
+npm run dev:web
+```
+
+Open [localhost:3000](http://localhost:3000). In Windows PowerShell, use `npm.cmd` if the execution policy blocks the npm shim. More options, including a CoinGecko key, are under [Run it locally (details)](#run-it-locally-details).
+
+## What was built during the hackathon
+
+The first commit is dated 9 December 2026, inside the Long Tail window. Everything here was built in this repository: the bid check, simulation and verdicts; the CoinGecko market questions and purchase discovery; the review, sale and receipt flow with its result card; the receipt reader and exports; the recorded example and the studies. <!-- OWNER-CONFIRM: no earlier project or code was reused -->
+
+## How the evidence was collected
+
+- **Recorded check (13 Dec).** A read-only run of the live app against one public wallet, stored as [`web/ui/recorded-check.json`](web/ui/recorded-check.json) with its time and the SOL/USD rate. The app replays it with no network request.
+- **Execution study (11 Dec).** 234 balances from four selected public wallets were re-quoted and simulated unsigned. See [`census/EXECUTION.md`](census/EXECUTION.md).
+- **Holdout comparison.** A protocol committed before any observation: [`docs/proof/comparison.md`](docs/proof/comparison.md). <!-- STUDY-RESULTS --> It has not run, so there are no results.
+
+## Limits
+
+- <!-- REAL-SALE --> **No real sale has been completed.** The sell, receipt and share-card flow is tested with fixtures and a mock wallet that rejects signatures. A live wallet journey is still pending.
+- The recorded result covers 8 of 6,280 token accounts in one wallet. The execution study used deliberately selected wallets. Neither shows how common a gain is.
+- A simulation shows a sale would have succeeded at that moment. It does not guarantee the price or inclusion at signing time.
+- Purchase discovery sees only the last 90 days and a bounded number of pages. It never says a token was not bought.
+- Not tax advice. Receipts are documentation only.
 
 ## Judge route
 
@@ -51,6 +109,8 @@ No wallet needed. Use the live app or a local run (see [Run it locally](#run-it-
 | Failed sale | The unsigned sale failed simulation and selling is blocked |
 
 7. **Sell and keep a receipt.** When the answer is Burn, Depends on the fill or Can't say, the review explains why and requires **Sell anyway** before opening the wallet. The holder signs the Jupiter swap, then a receipt transaction. The receipt closes an emptied account and returns the deposit to the holder, or writes only a memo when the swap already closed the account. The memo anchors the evidence hash and swap signature. The browser checks the signers, fee payer and receipt instructions before opening the wallet. After a reload, the saved record lets the holder finish the receipt without selling twice.
+
+   The path in the app: **Review this balance** stores the chosen balance and makes no request. After connecting, the wallet owner, account, mint and amount are checked, and a fresh order and simulation are fetched. If they differ materially from the earlier result, the changes are listed first. An explanation screen puts burning and selling side by side, the account deposit on its own line. After the sale, the receipt shows what was received, the fees, the deposit and the total wallet change, with a saved receipt and an optional result card (an image made in the browser on request, uploaded nowhere). This flow is fixture-tested, not yet completed with a real wallet.
 
 ## How CoinGecko API is used
 
@@ -108,16 +168,7 @@ Last Bid compares sell against burn per exact balance, excluding charges attribu
 
 **Earlier five-wallet gate** ([report](census/REPORT.md)). The result is INCONCLUSIVE. It is kept for the record, and it does not support any claim here.
 
-## Built during Long Tail
-
-The repository's first commit is dated 9 Dec 2026, inside the hackathon window. <!-- OWNER-CONFIRM: no earlier project or code was reused --> Everything below was built in this repository:
-- the bid check, simulation and verdicts;
-- the CoinGecko market mark and cost basis;
-- the sale receipt with resume after reload;
-- the receipt reader and exports;
-- the studies.
-
-## Run it locally
+## Run it locally (details)
 
 Use Node 24.10 or later and npm. From the repository root:
 
@@ -143,7 +194,7 @@ npm --prefix web test
 npm run test:ci
 ```
 
-Test results at the submission commit were 113 of 113 for `npm test` and 115 of 115 for `npm --prefix web test`.
+Test results on 13 Dec 2026: 120 of 120 for `npm test` and 174 of 174 for `npm --prefix web test`.
 
 `npm run test:ci` also builds the web app and runs a loopback HTTP smoke. The browser smoke (`web/tests/browser-smoke.cjs`) covers these cases against a running server:
 - cold entry, keyboard use and a 375 px layout;

@@ -27,3 +27,5 @@ The December 11 recheck produced **40 clean simulations from 42 quoted under $0.
 - Simulation shows the transaction would have succeeded against the state at that moment. It does not guarantee the price or inclusion when a holder signs later.
 - "Net" compares Jupiter's `outAmount` with its reported signature, prioritization and rent fees. It ignores token-account rent, which a sale-and-close and a burn-and-close both return.
 - The December 10 dollar values came from the authenticated quote and the CoinGecko SOL price at that time.
+- This is historical evidence from 11 Dec. It is separate from the 13 Dec recorded check shown in the app, which loaded 8 of 6,280 token accounts from one public wallet and was not part of this study. Neither is a prevalence sample, and neither sent a trade.
+- Every figure above is as first recorded. Later changes to the app's accounting (for example, counting only the sale value in simulations) do not alter these numbers and were not re-run here.
