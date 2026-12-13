@@ -1,9 +1,11 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
+import type {ReactNode} from 'react';
 import {Icon,MarketGraphic} from '../ui/icons';
 import {ReportPreview} from '../ui/report-preview';
-import {examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,resaleAvailableTime,exitAnswer,exitComparison,minimumAdvantage,fineMoney,marginDollars,solRateExpires,recorded,recordedMargin,breakEven,breakEvenText,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView,marketNumbers,marketRule,rankBatchCandidates,scanDecision,summarizeScanDecisions,usdText} from '../ui/model';
-import type {Check,Cluster,Config,Draft,ExitMarket as Market,ExitTerms,Offer,Receipt,Recorded,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from '../ui/model';
+import recordedFile from '../ui/recorded-check.json';
+import {simulationExtras,examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,resaleAvailableTime,exitAnswer,exitComparison,minimumAdvantage,fineMoney,marginDollars,solRateExpires,recorded,recordedMargin,breakEven,breakEvenText,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView,marketNumbers,marketRule,rankBatchCandidates,scanDecision,summarizeScanDecisions,usdText,checkItem,summarizeChecks,shareText,plural,checkLabel,checkReason,rateDollars,checkDate,recordedItems,recordedTeaser,cleanName,providerLabel,providerUrl} from '../ui/model';
+import type {CheckItem,Check,Cluster,Config,Draft,ExitMarket as Market,RecordedCheck,ExitTerms,Offer,Receipt,Recorded,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from '../ui/model';
 import type {Wallet} from '../ui/wallet';
 import type {WalletBrand} from '../ui/wallet-standard';
 type Mode='example'|'address'|'mainnet'|'devnet';
@@ -15,12 +17,14 @@ type ExitRecord={kind:'jupiter-exit';signature:string;swapSignature:string;walle
   swap:{feeLamports:string;solChangeLamports:string;at:string|null};close:{feeLamports:string;solChangeLamports:string;at:string|null};netSolChangeLamports:string};
 type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;simulation?:Simulation;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
 type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string;receiptBlockhash?:string;receiptConfirmed?:boolean;closeStatus?:'closed-by-swap'};
-type Simulation={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;feeLamports?:string|null;unitsConsumed?:number|null;sourceClosed?:boolean;reason?:string;logs?:string[];at:string};
+type Simulation={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;saleSolChangeLamports?:string|null;otherAccountsRefundLamports?:string|null;otherAccountsDepositLamports?:string|null;otherAccountsRefundPump?:boolean;accountsUnresolved?:boolean;accountsReason?:string;feeLamports?:string|null;unitsConsumed?:number|null;sourceClosed?:boolean;reason?:string;logs?:string[];at:string};
 type MarketRead={source:string;data?:Parameters<typeof evidenceView>[0];error?:string};
 type PreviewData={terms:ExitEvidence;market:Market;simulation:Simulation};
 type Preview={row:Row;wallet:string;data?:PreviewData;error?:string;refused?:boolean;noRoute?:boolean;rateLimited?:boolean};
-type ScanBatch={sources:string[];total:number;stopped:boolean};
+type ScanBatch={sources:string[];total:number;stopped:boolean;completedAt?:string};
 const MAX_SCAN_CHECKS=8;
+const recordedCheck=recordedFile as unknown as RecordedCheck;
+const recordedList=recordedItems(recordedCheck),teaser=recordedTeaser(recordedCheck);
 type Pending=PendingSale|{kind:'resale';signature:string;cluster:Cluster;lastValidBlockHeight:number};
 
 // An exit in flight is saved in this browser before each send, so a reload can finish the receipt.
@@ -61,40 +65,96 @@ function MarketView({market,verdict,outLamports}:{market:Market;verdict:string;o
   const screen=marketRule(market);
   const {mark,bidText,percent:pct}=marketNumbers(market,outLamports);
   return <p><strong>Market view.</strong> {name} {!market.priceUsd?'has no reported price for this token':mark===null?'has a token price, and the total value for this balance is unavailable':mark===0n?'marks this balance below $0.000001':'marks this balance at '+fineMoney(market.markMicros)}, with {reserve===null?'unreported':dollars(market.reserveUsd)} reserves summed across its indexed pools and {dollars(market.volume24hUsd)} traded in 24 hours ({utc(market.at)}). Jupiter&apos;s quoted bid is {sols(outLamports)} ({bidText}){pct?', '+pct+' of that mark':''}.{' '}
-    {screen==='worthless'?(verdict==='sell'?'The illustrative market rule flags this balance as worthless. Selling was estimated to return more.':'The illustrative market rule flags this balance as worthless (no price or under $500 in reserves).'):screen==='unknown'?'Reserves were not reported, so the market rule cannot be applied here.':'The balance has a market price and at least $500 in indexed reserves.'}{' '}
+    {screen==='worthless'?(verdict==='sell'?'The illustrative market rule treats this balance as unwanted: no reported price, or under $500 in reserves. Selling was estimated to return more.':'The illustrative market rule treats this balance as unwanted: no reported price, or under $500 in reserves.'):screen==='unknown'?'Reserves were not reported, so the market rule cannot be applied here.':'The balance has a market price and at least $500 in indexed reserves.'}{' '}
     Token data by <a href={market.source==='coingecko'?'https://www.coingecko.com/en/api':'https://www.geckoterminal.com/'} target="_blank" rel="noreferrer">{market.source==='coingecko'?'CoinGecko API':'GeckoTerminal'}</a>. SOL price by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>. Shown only, not stored in the evidence.</p>;
 }
-function ScanBatchPanel({candidates,routes,batch,checks,running,disabled,start,stop}:{candidates:number;routes:number;batch:ScanBatch|null;checks:Record<string,Preview>;running:boolean;disabled:boolean;start:()=>void;stop:()=>void}){
+// Real milestones only. Each balance finishes its market read, buyer quote and comparison before it counts as done.
+function Progress({stage,done,total}:{stage:'scan'|'batch'|'finished';done:number;total:number}){
+  const state=(own:'scan'|'batch')=>stage==='finished'||(own==='scan'&&stage==='batch')?'done':stage===own?'active':'waiting';
+  const mark=(s:string)=>s==='done'?' ✓':s==='active'?' …':'';
+  return <div className="progress" role="status"><ol className="milestones">
+    <li data-state={state('scan')}>Reading token accounts{mark(state('scan'))}</li>
+    <li data-state={state('batch')}>Checking market prices and buyers{mark(state('batch'))}{stage==='batch'&&total>0?' ('+done+' of '+total+' balances done)':''}</li>
+    <li data-state={state('batch')}>Comparing the sale with burning{mark(state('batch'))}</li>
+  </ol><p>Nothing will be signed.</p></div>;
+}
+function ResultRow({item,rate,onReview}:{item:CheckItem;rate:string|null;onReview?:(item:CheckItem)=>void}){
+  const dollars=item.lamports!==null?rateDollars(item.lamports,rate):'';
+  return <li className="result-row"><div className="result-line"><span className="result-name"><strong>{item.name??cut(item.mint)}</strong>{item.name&&<small>{cut(item.mint)}</small>}</span>
+    {item.clear&&item.lamports!==null?<span className="result-amount"><strong>{dollars||signedSols(item.lamports)}</strong>{dollars&&<small>{signedSols(item.lamports)}</small>}</span>:
+      <span className="result-amount muted"><span>{checkLabel[item.verdict]}</span>{item.lamports!==null&&<small>{(dollars?dollars+' · ':'')+signedSols(item.lamports)+' vs burning'}</small>}</span>}</div>
+    <p className="result-reason">{checkReason(item)}</p>
+    {onReview&&item.clear&&<div className="row-actions"><button type="button" className="secondary" onClick={()=>onReview(item)}>Review this balance</button></div>}</li>;
+}
+// One answer screen for the recorded check and for a live batch. Dollars come only from the rate passed in.
+function CheckResult({items,rate,tag,rateNote,onReview,actions}:{items:CheckItem[];rate:string|null;tag:string;rateNote:string;onReview?:(item:CheckItem)=>void;actions?:ReactNode}){
+  const s=summarizeChecks(items),n=s.clear.length,totalUsd=rateDollars(s.total,rate,false),titleId=useId();
+  const providers=[...new Set(items.map(i=>i.provider))].sort();
+  const counts=[s.checked+' checked',s.uncertain.length+' uncertain',s.notAhead.length?s.notAhead.length+' where selling wasn\'t ahead':'','Nothing sold'].filter(Boolean).join(' · ');
+  const more=(list:CheckItem[],one:string,many:string)=>list.length>0&&<details className="result-more"><summary><span>{plural(list.length,one,many)}</span><span className="show-label"><span className="when-closed">Show</span><span className="when-open">Hide</span></span></summary>
+    <ul className="result-list">{list.map(item=><ResultRow key={item.key} item={item} rate={rate}/>)}</ul></details>;
+  return <section className="result table-card" aria-labelledby={titleId}><p className="micro result-tag">{tag}</p>
+    <div className="result-body">
+      <h3 id={titleId} tabIndex={-1}>{n?plural(n,'balance was','balances were')+' worth a second look.':'No balance showed a clear benefit from selling.'}</h3>
+      {n>0&&<><p className="result-lead">Selling {n===1?'it was':'them was'} estimated to return {totalUsd?'about '+totalUsd+' ':''}more than burning.</p><p className="result-sol"><strong>{sols(s.total)}</strong> estimated difference</p></>}
+      <p className="result-counts">{counts}</p>
+      {s.leader&&<div className="result-first"><h4>The one to look at first</h4><ul className="result-list"><ResultRow item={s.leader} rate={rate} onReview={onReview}/></ul>
+        {s.shareTenths!==null&&n>1&&<p className="result-share">{shareText(s.shareTenths)} of the estimated total.</p>}</div>}
+      {s.others.length>0&&<div className="result-also"><h4>Also worth checking</h4><ul className="result-list">{s.others.map(item=><ResultRow key={item.key} item={item} rate={rate} onReview={onReview}/>)}</ul></div>}
+      {more(s.uncertain,'uncertain result','uncertain results')}
+      {more(s.notAhead,'result where selling wasn\'t ahead','results where selling wasn\'t ahead')}
+      <details className="verdict-details"><summary>How this was counted</summary>
+        <p>The total adds only the clear sells, from exact lamports. Uncertain results and results where selling wasn&apos;t ahead add nothing. Each answer compares one burn-and-close with selling the whole balance at the Jupiter quote, checked by an unsigned simulation. The account deposit comes back either way, so it cancels. A simulation is not a fill: the price can move before a real sale.</p>
+        <p>{rateNote} Dollar figures are rounded to the cent, so the rows can add up to a cent or two away from the total, which is calculated from the exact amounts.</p></details>
+      {actions}
+      <p className="fine">Token data by {providers.length?providers.map((p,i)=><span key={p}>{i>0&&' and '}<a href={providerUrl(p)} target="_blank" rel="noreferrer">{p==='GeckoTerminal'?'GeckoTerminal':'CoinGecko API'}</a></span>):<a href={providerUrl('CoinGecko')} target="_blank" rel="noreferrer">CoinGecko API</a>}. SOL price by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>. Bids by Jupiter. Nothing was signed or sent.</p>
+    </div></section>;
+}
+const ratePhrase=(micros:string|null)=>micros?rateDollars(1000000000n,micros,false):'';
+function ScanBatchPanel({candidates,loaded,selected,toggle,scanned,batch,checks,running,disabled,start,stop,onReview}:{candidates:Row[];loaded:number;selected:string[];toggle:(address:string,on:boolean)=>void;scanned:Scan;batch:ScanBatch|null;checks:Record<string,Preview>;running:boolean;disabled:boolean;start:()=>void;stop:()=>void;onReview:(item:CheckItem)=>void}){
   const decided=batch?.sources.flatMap(source=>{
     const result=checks[source];
     return result?[{result,decision:scanDecision(result.data,result.row,result.noRoute)}]:[];
   })??[];
   const summary=summarizeScanDecisions(decided.map(x=>x.decision));
-  const rate=decided.reduce<Market|null>((latest,{result})=>{
+  const fresh=decided.reduce<Market|null>((latest,{result})=>{
     const current=result.data?.market,expiry=solRateExpires(current);
     return current&&expiry!==null&&expiry>(solRateExpires(latest)??0)?current:latest;
   },null);
-  const answer=summary.margin!==null?summary.sell+' of '+summary.worthless+' flagged as worthless '+(summary.sell===1?'was':'were')+' estimated to leave you '+sols(summary.margin)+' ahead in total by selling'+marginDollars(summary.margin,rate)+'.':
-    summary.worthless>0?'None of the '+summary.worthless+' flagged balances showed a clear selling advantage.':decided.some(x=>x.decision.market==='valuable')?
-      'The market rule flagged no checked balances as worthless.':'The market rule could not classify any of these balances.';
-  const verdict={sell:'Selling ahead',burn:'Burning ahead',tie:'Estimated tie',depends:'Depends on the fill',failed:'Sale failed simulation',no_route:'No buyer found',unknown:'Fees incomplete',unchecked:'Not checked'};
+  const rate=fresh?.solUsdMicros??null;
+  const items=decided.map(({result})=>{const m=result.data?.market,d=result.data;
+    return checkItem({key:result.row.address,mint:result.row.mint,name:cleanName(m?.name)??cleanName(result.row.label),priceUsd:m?.available?(m.priceUsd??null):undefined,provider:m?.source,
+      check:d?{terms:d.terms,simulation:d.simulation}:null,state:result.noRoute?'no_route':'unchecked'});});
+  const verdict={sell:'Selling ahead',burn:'Burning ahead',tie:'Estimated tie',depends:'The final price could change the answer',failed:'Sale failed simulation',no_route:'Couldn\'t find a buyer',unknown:'Fees incomplete',unchecked:'Not checked'};
   const count=(n:number,singular:string,plural:string)=>n+' '+(n===1?singular:plural);
-  return <section className="control-panel" aria-labelledby="batch-title"><h3 id="batch-title">Which balances would I lose by treating as worthless?</h3>
-    {decided.length>0&&<div className="batch-summary"><p><strong>{answer}</strong></p>
-      <p>{count(summary.cannotSell,'apparently valuable balance cannot sell now','apparently valuable balances cannot sell now')} (market price of at least $0.10, with no buyer or a failed simulation).</p>
-      <p>{count(summary.notChecked,'balance could not be checked','balances could not be checked')}.{summary.marketUnknown>0?' '+count(summary.marketUnknown,'market reading was inconclusive','market readings were inconclusive')+'.':''}</p></div>}
-    <p>The illustrative rule flags a balance when the token has no reported price or a trading pool size under $500. Market data comes from <a href="https://www.coingecko.com/en/api">CoinGecko API</a> or <a href="https://www.geckoterminal.com/">GeckoTerminal</a> when no key is configured.</p>
-    <p>{count(routes,'loaded balance has','loaded balances have')} a buyer quoted in SOL. Checking up to {Math.min(candidates,MAX_SCAN_CHECKS)} balances, with unusual market prices and bids first. Each check runs unsigned.</p>
-    <div className="connect-controls"><button type="button" className="primary" disabled={disabled||running} onClick={start}>Check these balances</button>{running&&<button type="button" className="secondary" disabled={batch?.stopped} onClick={stop}>Stop checks</button>}</div>
+  const finished=decided.length>0&&!running,routes=candidates.filter(row=>isUInt(row.quote.outLamports)).length;
+  const stamps=decided.flatMap(({result})=>[result.data?.simulation.at,result.data?.terms.quote.at]).filter((t):t is string=>typeof t==='string'&&!Number.isNaN(Date.parse(t))).sort((x,y)=>Date.parse(x)-Date.parse(y));
+  const dateTime=batch&&decided.length?utc(stamps.length?stamps[stamps.length-1]:batch.completedAt):'';
+  return <><section className="control-panel" aria-labelledby="batch-title"><h3 id="batch-title">Balances worth checking</h3>
+    <p>{count(routes,'loaded balance has','loaded balances have')} a buyer quoted in SOL. These are suggested first because CoinGecko reported no price, the trading pool is small, or the bid and the market price disagree. Untick any you do not want checked. Up to {MAX_SCAN_CHECKS} run, one at a time, without signing.</p>
+    {candidates.length>0?<ul className="pick-list">{candidates.map(row=>{const on=selected.includes(row.address);
+      return <li key={row.address}><label className="select-row"><input type="checkbox" checked={on} disabled={running||(!on&&selected.length>=MAX_SCAN_CHECKS)} onChange={()=>toggle(row.address,!on)}/> <span><strong>{cleanName(row.label)||cut(row.mint)}</strong> <small>{isUInt(row.quote.outLamports)?'Bid '+sols(row.quote.outLamports):'No bid in the scan'}</small></span></label></li>;})}</ul>:
+      <p role="status">None of the loaded balances has a buyer or a market price worth checking.</p>}
+    <div className="connect-controls"><button type="button" className="primary" disabled={disabled||running||selected.length===0} onClick={start}>Check {plural(selected.length,'balance','balances')}</button>{running&&<button type="button" className="secondary" disabled={batch?.stopped} onClick={stop}>Stop checks</button>}</div>
     {batch&&<p role="status">{batch.stopped?(running?'Stopping checks. ':'Checks stopped. '):running?'Checking one at a time. ':''}{batch.sources.length} of {batch.total} checks attempted</p>}
-    {decided.length>0&&<ul className="gaps">{decided.map(({result,decision})=>{const market=result.data?.market,s=result.data?.simulation;
-      const source=market?.source==='coingecko'?'CoinGecko':'GeckoTerminal';
-      return <li key={result.row.address}><strong>{result.row.label||result.row.symbol||cut(result.row.mint)}</strong> · {market?source+(market.available?' · '+(market.priceUsd?dollars(market.priceUsd)+' token price':'No reported token price')+' · '+dollars(market.reserveUsd)+' in reserves':' · Market data unavailable'):decision.cannotSellMark?'Estimated market value '+usdText(decision.cannotSellMark):'Market data unavailable'}<br/>
-        {verdict[decision.verdict]} · {decision.margin===null?'Margin unavailable':signedSols(decision.margin)+' vs burning'+marginDollars(decision.margin,solRateExpires(market)===null?rate:market)} · {s?.status==='passed'?'Unsigned simulation passed':s?.status==='failed'?'Unsigned simulation failed':result.noRoute?'No simulation without a buyer':'Simulation unavailable'}{result.error?' · '+result.error:''}</li>;
-    })}</ul>}
-  </section>;
+    {running&&<Progress stage="batch" done={batch?.sources.length??0} total={batch?.total??0}/>}
+  </section>
+  {finished&&<><CheckResult items={items} rate={rate} tag={'Live check · '+dateTime+' · '+(Number.isSafeInteger(scanned.tokenAccounts)?loaded+' of '+scanned.tokenAccounts!.toLocaleString('en-US'):loaded)+' accounts loaded · Nothing sold'}
+      rateNote={rate?'Dollar figures use the SOL/USD rate CoinGecko reported for this check ('+ratePhrase(rate)+').':'No fresh CoinGecko SOL/USD rate came back, so only exact SOL amounts are shown.'} onReview={onReview}/>
+    <details className="verdict-details batch-details"><summary>Every check, one by one</summary><div className="batch-summary">
+      <p>{count(summary.cannotSell,'apparently valuable balance cannot sell now','apparently valuable balances cannot sell now')} (market price of at least $0.10, with no buyer or a failed simulation).</p>
+      <p>{count(summary.notChecked,'balance could not be checked','balances could not be checked')}.{summary.marketUnknown>0?' '+count(summary.marketUnknown,'market reading was inconclusive','market readings were inconclusive')+'.':''}</p></div>
+      <ul className="gaps">{decided.map(({result,decision})=>{const market=result.data?.market,s=result.data?.simulation;
+        const source=market?.source==='coingecko'?'CoinGecko':'GeckoTerminal';
+        return <li key={result.row.address}><strong>{cleanName(result.row.label)||cleanName(result.row.symbol)||cut(result.row.mint)}</strong> · {market?source+(market.available?' · '+(market.priceUsd?dollars(market.priceUsd)+' token price':'No reported token price')+' · '+dollars(market.reserveUsd)+' in reserves':' · Market data unavailable'):decision.cannotSellMark?'Estimated market value '+usdText(decision.cannotSellMark):'Market data unavailable'}<br/>
+          {verdict[decision.verdict]} · {decision.margin===null?'Margin unavailable':signedSols(decision.margin)+' vs burning'+marginDollars(decision.margin,solRateExpires(market)===null?fresh:market)} · {s?.status==='passed'?'Unsigned simulation passed':s?.status==='failed'?'Unsigned simulation failed':result.noRoute?'No simulation without a buyer':'Simulation unavailable'}{result.error?' · '+result.error:''}</li>;
+      })}</ul></details></>}
+  </>;
 }
 // Sell-and-close against burn-and-close and keeping, shared by the signable sale and the wallet-free preview.
+function SimulationExtras({s}:{s:Simulation}){
+  return <>{simulationExtras(s).map(t=><p key={t}>{t}</p>)}</>;
+}
 function Comparison({e,holder,sim,rate}:{e:ExitEvidence;holder:string;sim?:Simulation;rate?:Market|null}){
   const c=exitComparison(e),others=e.quote.charges.filter(x=>x.payer!==null&&x.payer!==holder&&x.lamports).reduce((t,x)=>t+BigInt(x.lamports!),0n);
   const simulated=sim?simulatedAdvantage(e,sim):null,shown=shownVerdict(e,sim),floor=minimumAdvantage(e,sim);
@@ -115,7 +175,7 @@ function VerdictLines({headline,amount,certainty,tone}:{headline:string;amount:s
 // Display only: the CoinGecko or GeckoTerminal mark against the Jupiter bid, and the three cost-basis kinds.
 function MarketEvidence({read,row,check}:{read:MarketRead;row:Row;check?:{quote:ExitEvidence['quote'];market:Market}}){
   const view=evidenceView(read.data??null,row.address,row.mint,check,row.amount);
-  if(read.error||!view)return <p className="evidence-note" role="status">Market comparison unavailable: {read.error??'the response did not match this account and balance. Scan holdings again.'}</p>;
+  if(read.error||!view)return <p className="evidence-note" role="status">Market comparison unavailable: {read.error??'the response did not match this account and balance. Check the wallet again.'}</p>;
   const {comparison:m,cost}=view;
   return <div className="market-evidence"><p className="micro">Market price and bid</p>
     <dl><div><dt>{m.provider} mark for this balance, {utc(m.marketAt)}</dt><dd>{m.mark}</dd></div>
@@ -212,7 +272,7 @@ export default function Page(){
   const orderMarket=exit?.order.market;
   const [scanBatch,setScanBatch]=useState<ScanBatch|null>(null),[batchBusy,setBatchBusy]=useState(false);
   const stopBatch=useRef(false);
-  const [showSynthetic,setShowSynthetic]=useState(false);
+  const [showSynthetic,setShowSynthetic]=useState(false),[showRecorded,setShowRecorded]=useState(false),[batchOn,setBatchOn]=useState<Record<string,boolean>>({}),[reviewFocus,setReviewFocus]=useState<string|null>(null),[reviewOwner,setReviewOwner]=useState(''),[reviewNote,setReviewNote]=useState('');
   const resaleClosed=vault?.resalePriceLamports==='0';
   const nextUnlock=vault?.vault.reduce<number|null>((next,row)=>{
     const release=resaleAvailableTime(row.resaleAvailableAt);
@@ -279,12 +339,44 @@ export default function Page(){
     if(saleLock.current||m===mode){if(scroll)desk.current?.scrollIntoView();return;}
     generation.current++; activeScan.current?.abort();
     if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');setUnreviewed(null);}
-    setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setExit(null);setHolderChecks({});setScanBatch(null);setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
+    setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setExit(null);setHolderChecks({});setScanBatch(null);setBatchOn({});setReviewFocus(null);setReviewNote('');setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
     if(scroll)requestAnimationFrame(()=>{desk.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(m==='address')addressBox.current?.focus({preventScroll:true});});
   }
+  const reducedMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function toDesk(){requestAnimationFrame(()=>desk.current?.scrollIntoView({behavior:reducedMotion()?'auto':'smooth'}));}
+  // The one starting point: a public address runs the read-only scan, then offers the balances worth checking.
+  async function startCheck(){
+    if(saleLock.current||busy||review||batchBusy)return;
+    setShowRecorded(false);
+    if(mode!=='address')change('address');
+    toDesk();
+    await fetchScan(address.trim(),false);
+  }
+  // The recorded example is a stored file: no request, wallet or transaction.
+  function openExample(){
+    setShowRecorded(true);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{const heading=document.querySelector<HTMLElement>('#example h3');heading?.focus({preventScroll:true});heading?.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});}));
+  }
+  function ownAddress(){setShowRecorded(false);window.scrollTo({top:0,behavior:reducedMotion()?'auto':'smooth'});addressBox.current?.focus({preventScroll:true});}
+  // A sale is reached from a result: connect the wallet that holds the balance, then its row opens ready to check.
+  function reviewBalance(item:CheckItem){
+    const owner=scan?.wallet??'';
+    change('mainnet',true);
+    setReviewFocus(item.key);setReviewOwner(owner);
+  }
+  // Open the balance once its wallet is connected and loaded, then forget it so "Load more" never reopens it.
+  useEffect(()=>{
+    if(mode!=='mainnet'||!reviewFocus||!wallet)return;
+    if(reviewOwner&&wallet!==reviewOwner){setReviewNote('This balance belongs to wallet '+cut(reviewOwner)+', but wallet '+cut(wallet)+' is connected. Disconnect and connect the wallet that holds it.');setReviewFocus(null);return;}
+    if(!scan||scan.wallet!==wallet)return;
+    const row=scan.rows.find(r=>r.address===reviewFocus);
+    if(row){setOpen(row.address||row.mint);setReviewNote('');}
+    else setReviewNote('That balance is not among the accounts loaded for this wallet. Choose Load more holdings, or check that this is the wallet that holds it.');
+    setReviewFocus(null);
+  },[mode,reviewFocus,reviewOwner,wallet,scan]);
   async function fetchScan(w:string, dev:boolean,cursor?:string){
     const t=++generation.current; activeScan.current?.abort(); const controller=new AbortController();activeScan.current=controller;
-    setError('');if(!cursor){setScan(null);setPicks([]);setOpen(null);setFilter('all');setHolderChecks({});setScanBatch(null);setMarketRead(null);}setBusy(true);
+    setError('');if(!cursor){setScan(null);setPicks([]);setOpen(null);setFilter('all');setHolderChecks({});setScanBatch(null);setBatchOn({});setMarketRead(null);}setBusy(true);
     try{
       const {validAddress}=await import('../ui/wallet');
       if(!validAddress(w))throw Error('Enter a valid Solana address. Never enter a seed phrase.');
@@ -391,7 +483,7 @@ export default function Page(){
   }
   async function checkScan(){
     if(mode!=='address'||!scan||busy||previewBusy||batchBusy)return;
-    const rows=batchRows.slice(0,MAX_SCAN_CHECKS),w=scan.wallet,t=generation.current;
+    const rows=batchSelected,w=scan.wallet,t=generation.current;
     if(!rows.length)return;
     stopBatch.current=false;setBatchBusy(true);setScanBatch({sources:[],total:rows.length,stopped:false});
     try{
@@ -402,7 +494,7 @@ export default function Page(){
         setScanBatch(previous=>previous&&{...previous,sources:[...previous.sources,row.address],stopped:previous.stopped||result.rateLimited===true});
         if(stopBatch.current||result.rateLimited)break;
       }
-    }finally{setBatchBusy(false);}
+    }finally{setBatchBusy(false);setScanBatch(previous=>previous&&{...previous,completedAt:new Date().toISOString()});}
   }
   async function readMarket(row:Row){
     if(!scan||scan.mode!=='mainnet-readonly'||marketBusy)return;
@@ -658,6 +750,7 @@ export default function Page(){
 
   const rows=mode==='example'?examples:(scan?.rows||[]);
   const batchRows=mode==='address'?rankBatchCandidates(rows):[];
+  const batchSelected=batchRows.filter((row,i)=>batchOn[row.address]??i<MAX_SCAN_CHECKS).slice(0,MAX_SCAN_CHECKS);
   const shown=rows.map((row,i)=>({row,i})).filter(({row})=>filter==='all'||row.status===filter).sort((a,b)=>groupFor(a.row.status)-groupFor(b.row.status));
   const groupLabels=[mode==='devnet'?'Allowlisted test fixtures':'Matches the purchase and market checks','Still sellable','Not eligible or unverified'];
   const matches=rows.filter(x=>x.status==='eligible').length, sellable=rows.filter(x=>x.status==='sellable').length;
@@ -701,44 +794,58 @@ export default function Page(){
                     <p className="micro">Simulation</p>
                     <p>{s.status==='passed'?<>Passed, unsigned, {utc(s.at)}. The token account {s.sourceClosed?'closes in the swap':'empties'}{s.solChangeLamports!=null?<> and the wallet&apos;s SOL changes by {signedSols(s.solChangeLamports)}, swap fees included</>:null}{s.feeLamports!=null?' (network fee '+sols(s.feeLamports)+')':''}. A simulation is not a fill: the price can move before a real sale.</>:
                       s.status==='failed'?<>Failed, unsigned, {utc(s.at)}: <code>{s.reason}</code>{s.logs?.length?<> · <code>{s.logs.join(' · ')}</code></>:null}. This quote would not sell as it stands.</>:<>Not run: {s.reason}</>}</p>
+                    {s.status==='passed'&&<SimulationExtras s={s}/>}
                     <p className="micro">Missing evidence</p>
                     <ul className="gaps">{previewGaps(e,market,s).map(g=><li key={g}>{g}</li>)}</ul>
                     <MarketView market={market} verdict={a.verdict} outLamports={e.quote.outLamports}/>
-                    <p className="fine">To sell, open Sell for SOL and connect this wallet. Signing happens only there.</p></details>
+                    <p className="fine">To sell, choose Sell with a wallet and connect this wallet. Signing happens only there.</p></details>
                   </>;})()}</div>;
   return <>
     <header className="site-head"><div className="shell head-inner">
-      <a className="brand" href="#" aria-label="Last Bid home"><img src="/brand.svg" alt="" width="34" height="34"/><span>Last Bid<small>SOLANA EXIT DESK</small></span></a>
-      <nav className="head-nav" aria-label="Page links"><a href="#desk">Exit desk</a><a href="#method">Method</a><a href="#report">Reports</a></nav>
-      <button className="secondary head-button" onClick={()=>change('mainnet',true)} type="button" disabled={busy||!!review}><Icon name="wallet" size={17}/><span>{wallet?cut(wallet):'Wallet sales'}</span></button>
+      <a className="brand" href="#" aria-label="Last Bid home"><img src="/brand.svg" alt="" width="34" height="34"/><span>Last Bid<small>BEFORE YOU BURN IT</small></span></a>
+      <nav className="head-nav" aria-label="Page links"><a href="#desk">Check your wallet</a><a href="#method">How it works</a></nav>
+      <div className="head-actions"><a className="head-link" href="#report"><span className="long">Find a receipt</span><span className="short">Receipts</span></a>
+        <button className="secondary head-button" onClick={()=>change('mainnet',true)} type="button" disabled={busy||!!review}><Icon name="wallet" size={17}/><span className="head-button-text"><span className="long">{wallet?cut(wallet):'Sell with a wallet'}</span><span className="short">{wallet?cut(wallet):'Sell'}</span></span></button></div>
     </div></header>
     <main>
       <section className="hero"><div className="shell hero-inner">
-        <div className="hero-copy"><div className="micro eyebrow"><i/> SOLANA TOKEN DISPOSAL</div>
-          <h1>Check the last bid<br className="hero-break"/> before you burn it<span>.</span></h1>
-          <p>Wallet cleaners burn tokens they call dead. Last Bid asks Jupiter for a live bid on the exact balance first, simulates the sale, and shows what selling returns compared with burning. If you sell, you can get an on-chain receipt for the sale and the account closure.</p>
-          <div className="hero-actions"><button type="button" className="primary" onClick={()=>change('address',true)} disabled={busy||!!review}>Scan an address <Icon name="arrow" size={17}/></button><button type="button" className="text-button" onClick={()=>change('example',true)} disabled={busy||!!review}>See three real examples <Icon name="chevron" size={15}/></button></div>
-        </div><div className="graphic-wrap"><MarketGraphic/><p className="micro">ILLUSTRATION ONLY <span>01 — EXIT DESK</span></p></div>
+        <div className="hero-copy">
+          <h1>Before you burn it, see what it could sell for<span>.</span></h1>
+          <p className="hero-sub">Check unwanted tokens in a Solana wallet.</p>
+          <form className="hero-form" onSubmit={e=>{e.preventDefault();void startCheck();}}>
+            <label htmlFor="address">Public wallet address</label>
+            <div className="address-row"><input ref={addressBox} id="address" value={address} onChange={e=>setAddress(e.target.value)} placeholder="Paste a Solana wallet address" spellCheck={false} autoComplete="off" maxLength={70} required aria-describedby="address-note"/><button type="submit" className="primary" disabled={busy||!!review||batchBusy}><Icon name="search" size={17}/>{busy&&mode==='address'&&!scan?'Checking…':'Check'}</button></div>
+            <p className="hero-note" id="address-note">No connection or signature needed.</p>
+          </form>
+          <details className="hero-help"><summary>Where do I find my wallet address?</summary><p>Open your wallet app and copy the address from its Receive screen. A public address is safe to share. Never paste a seed phrase or a private key.</p></details>
+          <div className="hero-actions"><button type="button" className="text-button" onClick={openExample}>Try a real example <Icon name="arrow" size={15}/></button></div>
+          <div className="hero-teaser"><p className="micro">Recorded check · {teaser.date}</p><p>{teaser.body}</p><button type="button" className="text-button" onClick={openExample}>See what happened <Icon name="arrow" size={15}/></button></div>
+          <p className="hero-attrib">Powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a></p>
+        </div>
       </div></section>
 
+      {showRecorded&&<section id="example" className="shell example" aria-label="Recorded example">
+        <div className="desk-head"><div><p className="micro section-index">RECORDED EXAMPLE · NO WALLET NEEDED</p><h2>What the check found</h2></div><button type="button" className="secondary" onClick={()=>setShowRecorded(false)}>Close example</button></div>
+        <CheckResult items={recordedList} rate={recordedCheck.solUsd.micros} tag={'Recorded check · '+teaser.date+' · '+recordedCheck.accountsLoaded+' of '+(recordedCheck.accountsTotal??recordedCheck.accountsLoaded).toLocaleString('en-US')+' accounts loaded · Nothing sold'}
+          rateNote={'Dollar figures use the SOL/USD rate saved with this recording ('+ratePhrase(recordedCheck.solUsd.micros)+' from '+recordedCheck.solUsd.provider+' at '+utc(recordedCheck.solUsd.at)+'), not today\'s rate.'}
+          actions={<><p className="result-note">This is a recording from {teaser.date}, not a live check. It was read-only: no wallet was connected, and nothing was signed or sold. Only {recordedCheck.accountsLoaded} of {(recordedCheck.accountsTotal??recordedCheck.accountsLoaded).toLocaleString('en-US')} token accounts in the public wallet {cut(recordedCheck.wallet)} were loaded, so the rest of that wallet was not checked.</p>
+            <div className="row-actions result-actions"><button type="button" className="primary" onClick={ownAddress}>Check your own wallet <Icon name="arrow" size={17}/></button></div></>}/>
+      </section>}
+
       <section id="desk" className="shell desk" ref={desk} aria-labelledby="desk-title">
-        <div className="desk-head"><div><p className="micro section-index">01 / WORKSPACE</p><h2 id="desk-title">Exit desk</h2></div>
-          <div className="switch" role="group" aria-label="Scan mode">
-            {([['example','Example'],['address','Live scan'],['mainnet','Sell for SOL']] as const).map(([m,label])=><button type="button" key={m} aria-pressed={mode===m} disabled={busy||!!review} onClick={()=>change(m)}>{label}</button>)}
-          </div>
+        <div className="desk-head"><div><p className="micro section-index">{mode==='example'?'MORE RECORDED CHECKS':'YOUR CHECK'}</p><h2 id="desk-title">{mode==='example'?'Earlier recorded checks':'Check your wallet'}</h2></div>
+          {mode!=='example'&&<button type="button" className="secondary" disabled={busy||!!review} onClick={()=>{change('example');ownAddress();}}>Start over</button>}
         </div>
         {mode==='example'&&<RecordedCases/>}
-        <details className="developer-tools" open={mode==='devnet'||undefined}><summary>Developer</summary><div className="connect-controls"><button type="button" className="secondary" aria-pressed={mode==='devnet'} disabled={busy||!!review} onClick={()=>change('devnet')}>Devnet</button>
-          {mode==='example'&&<button type="button" className="secondary" aria-expanded={showSynthetic} onClick={()=>setShowSynthetic(value=>!value)}>Synthetic portfolio</button>}</div></details>
         {mode==='example'&&showSynthetic&&<div className="notice"><Icon name="info" size={17}/><span><strong>Synthetic portfolio below.</strong> These holdings show every status the scanner can return. No wallet, market requests or transactions are involved.</span></div>}
-        {mode==='address'&&<form className="control-panel" onSubmit={e=>{e.preventDefault();void fetchScan(address.trim(),false);}}>
-          <label htmlFor="address">Public Solana address</label><div className="address-row"><input ref={addressBox} id="address" value={address} onChange={e=>setAddress(e.target.value)} placeholder="Paste a wallet address" spellCheck={false} autoComplete="off" maxLength={70} required/><button type="submit" className="primary" disabled={busy}><Icon name="search" size={17}/>{busy?'Checking…':'Scan holdings'}</button></div>
-          <p>Read-only on Solana mainnet. No wallet connection or transaction required.</p>
-        </form>}
+        {mode==='address'&&busy&&!scan&&<Progress stage="scan" done={0} total={0}/>}
         {cluster&&<div className="control-panel wallet-panel">
           <div><span className={'chain-chip '+(cluster==='mainnet-beta'?'live':'test')}>{cluster==='mainnet-beta'?'REAL FUNDS / MAINNET':'TEST FIXTURES / DEVNET'}</span><h3>{clusterName(cluster)} wallet</h3></div>
           <p>{cluster==='mainnet-beta'?'Mainnet uses real tokens and SOL. Review exactly which accounts will close, the payout, and fees before authorizing anything in your wallet.':'Allowlisted test tokens only. Market and purchase checks are deliberately skipped. No mainnet funds move here.'}</p>
           {configurationBusy?<p role="status">Checking transaction availability…</p>:!config?.enabled&&<p className="wallet-warning" role="status">{cluster==='mainnet-beta'?'Last Bid program sales are not live on mainnet. You can still sell a balance with a buyer through Jupiter and get an on-chain receipt.':'This network is not configured for Last Bid transactions. You can still use the read-only vault or scan an address.'}</p>}
+          {reviewFocus&&!wallet&&<p role="status">To review this balance, connect the wallet that holds it. Nothing is signed until you approve the exact sale in your wallet.</p>}
+          {reviewFocus&&wallet&&(!scan||scan.wallet!==wallet)&&<p role="status">{busy?'Loading this wallet\u2019s balances. The one you chose opens when they are ready.':'This wallet\u2019s balances are not loaded yet. Choose Check holdings, and the balance you chose opens when they load.'}</p>}
+          {reviewNote&&<p role="status">{reviewNote}</p>}
           <div className="connect-controls">{wallet?<><span className="wallet-label"><Icon name="wallet"/> {brand} · {cut(wallet)}</span><button type="button" className="secondary" disabled={busy||!!review} onClick={()=>void fetchScan(wallet,cluster==='devnet')}><Icon name="refresh" size={15}/> {cluster==='devnet'?'Check test tokens':'Check holdings'}</button><button type="button" className="text-button on-light" disabled={busy||!!review} onClick={()=>void endWallet()}>Disconnect</button></>:<><button type="button" className="primary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Phantom')}><Icon name="wallet" size={16}/> Phantom</button><button type="button" className="secondary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Solflare')}><Icon name="wallet" size={16}/> Solflare</button><button type="button" className="secondary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Backpack')}><Icon name="wallet" size={16}/> Backpack</button></>}</div>
         </div>}
         {cluster&&<p className="transaction-note">A burn does not create a Last Bid receipt. A completed sale does. <a href="#report">Records are not tax advice.</a></p>}
@@ -746,18 +853,18 @@ export default function Page(){
         {pending&&<div className="notice" role="status"><Icon name="external" size={17}/><span><a href={explorer('tx',pending.signature,pending.cluster)} target="_blank" rel="noreferrer">Check {clusterName(pending.cluster)} transaction</a>. The remaining holdings were not signed or sent. <button className="inline-btn" type="button" disabled={busy} onClick={()=>void recheck()}>Recheck finalization</button></span></div>}
         {unreviewed&&unreviewed.wallet===wallet&&unreviewed.cluster===cluster&&<div className="notice" role="status"><Icon name="info" size={17}/><span>{unreviewed.rows.length} {unreviewed.rows.length===1?'holding was':'holdings were'} not signed or sent. <button className="inline-btn" type="button" disabled={busy||!!pending||!!review} onClick={()=>void prepare(unreviewed.rows)}>Review remaining holdings with fresh evidence</button></span></div>}
         {resaleDone&&<div className="notice" role="status"><Icon name="check" size={17}/><span>Vault purchase finalized on {clusterName(resaleDone.cluster)}. <a href={explorer('tx',resaleDone.signature,resaleDone.cluster)} target="_blank" rel="noreferrer">View transaction</a>.</span></div>}
-        {unfinished&&!exit&&<div className="notice" role="status"><Icon name="info" size={17}/><span>A sale from this browser is waiting for its receipt. Open Sell for SOL and connect wallet {cut(unfinished)} to finish it.</span></div>}
+        {unfinished&&!exit&&<div className="notice" role="status"><Icon name="info" size={17}/><span>A sale from this browser is waiting for its receipt. Choose Sell with a wallet in the header and connect wallet {cut(unfinished)} to finish it.</span></div>}
         {mode==='mainnet'&&exit&&!rows.some(r=>r.address===exit.row.address)&&<div className="table-card"><div className="table-head"><div><h3>Unfinished sale</h3><p>Account {cut(exit.row.address)} · {cut(exit.row.mint)}</p></div></div>{exitPanel}</div>}
-        {busy&&!review&&!pending&&<p role="status" className="loading">Checking evidence…</p>}
-        {batchRows.length>0&&<ScanBatchPanel candidates={batchRows.length} routes={batchRows.filter(row=>isUInt(row.quote.outLamports)).length} batch={scanBatch} checks={holderChecks} running={batchBusy} disabled={busy||previewBusy} start={()=>void checkScan()} stop={()=>{stopBatch.current=true;setScanBatch(previous=>previous&&{...previous,stopped:true});}}/>}
+        {busy&&!review&&!pending&&mode!=='address'&&<p role="status" className="loading">Checking evidence…</p>}
+        {mode==='address'&&scan&&<ScanBatchPanel candidates={batchRows} loaded={rows.length} scanned={scan} selected={batchSelected.map(row=>row.address)} toggle={(address,on)=>setBatchOn(all=>({...all,[address]:on}))} batch={scanBatch} checks={holderChecks} running={batchBusy} disabled={busy||previewBusy} start={()=>void checkScan()} stop={()=>{stopBatch.current=true;setScanBatch(previous=>previous&&{...previous,stopped:true});}} onReview={reviewBalance}/>}
         {hasRows&&<>
           <div className="stats">
             <div className="stat"><span><i className="dot green"/> {mode==='devnet'?'Test fixtures':'Matches checks'}</span><strong>{String(matches).padStart(2,'0')}</strong><small>{mode==='devnet'?'Allowlisted devnet holdings':'Within the reviewed sources'}</small></div>
-            <div className="stat"><span><i className="dot blue"/> Sellable in scan</span><strong>{String(sellable).padStart(2,'0')}</strong><small>Jupiter quote met the scan threshold</small></div>
+            <div className="stat"><span><i className="dot blue"/> Has a buyer</span><strong>{String(sellable).padStart(2,'0')}</strong><small>A buyer was found for the whole balance</small></div>
             <div className="stat"><span><i className="dot amber"/> Other outcomes</span><strong>{String(unresolved).padStart(2,'0')}</strong><small>Unverified, ineligible or blocked</small></div>
           </div>
           <div className="table-card"><div className="table-head"><div><h3>Wallet holdings <span>{rows.length}</span></h3><p>{mode==='example'?'Example portfolio':scan?.wallet&&cut(scan.wallet)}</p></div><label className="filter-label">Filter <select value={filter} onChange={e=>setFilter(e.target.value as 'all'|Status)}><option value="all">All statuses</option>{statusOrder.map(s=><option key={s} value={s}>{statusLabel[s]}</option>)}</select></label></div>
-            <div className="table-columns micro" aria-hidden="true"><span>Token</span><span>Holding</span><span>Recorded cost</span><span>Market status</span><span/></div>
+            <div className="table-columns micro" aria-hidden="true"><span>Token</span><span>Holding</span><span>What you paid</span><span>Market status</span><span/></div>
             {shown.length===0&&<div className="empty"><Icon name="box"/><p>{rows.length?'No holdings match this filter.':'No positive-balance holdings were returned.'}</p></div>}
             {shown.map(({row,i},index)=>{
               const key=row.address||row.mint,expanded=open===key;
@@ -766,7 +873,7 @@ export default function Page(){
               return <div className="holding" key={key}>
                 {first&&<h4 className="holding-group">{groupLabels[group]}</h4>}
                 <button className="holding-row" aria-expanded={expanded} type="button" onClick={()=>setOpen(expanded?null:key)}>
-                  <span className="token-name"><i className={'token-icon '+colors[i%colors.length]}>{row.symbol?.slice(0,1)||row.mint.slice(0,2)}</i><span><strong>{row.label||cut(row.mint)}</strong><small>{row.symbol||cut(row.address)}</small></span></span>
+                  <span className="token-name"><i className={'token-icon '+colors[i%colors.length]}>{row.symbol?.slice(0,1)||row.mint.slice(0,2)}</i><span><strong>{cleanName(row.label)||cut(row.mint)}</strong><small>{cleanName(row.symbol)||cut(row.address)}</small></span></span>
                   <span className="quantity">{units(row.amount,row.decimals)}</span><span className="quantity cost">{money(row.costMicros)}</span>
                   <span className={'pill '+row.status}><i/> {mode==='devnet'&&row.status==='eligible'?'Test fixture':statusLabel[row.status]}</span><span className={expanded?'rotate toggle':'toggle'}><Icon name="chevron" size={15}/></span>
                 </button>
@@ -829,7 +936,15 @@ export default function Page(){
         </section>
       </section>
 
+      <section className="about"><div className="shell about-inner">
+        <div className="about-copy"><p className="micro section-index">ABOUT</p><h2>Why check before you burn</h2>
+          <p>Wallet cleaners burn tokens they call dead. Last Bid asks Jupiter for a live bid on the exact balance first, simulates the sale, and shows what selling returns compared with burning. If you sell, you can get an on-chain receipt for the sale and the account closure.</p></div>
+        <div className="graphic-wrap"><MarketGraphic/><p className="micro">ILLUSTRATION ONLY <span>01 - CHECK YOUR WALLET</span></p></div>
+      </div></section>
+
       <section id="method" className="method"><div className="shell method-inner"><div><p className="micro section-index">02 / METHOD</p><h2>Show your work.</h2><p>Three independent records, one clear decision.</p></div><div className="steps"><div><span className="micro">01 / ROUTE</span><h3>Is there a live bid?</h3><p>Jupiter quotes the exact full balance with your wallet as the taker. The sale is simulated before your wallet is asked to sign.</p></div><div><span className="micro">02 / MARKET</span><h3>Is there recent activity?</h3><p>CoinGecko shows trading pool sizes and recent trades. Missing evidence is shown as unknown.</p></div><div><span className="micro">03 / RECEIPT</span><h3>What changed hands?</h3><p>The receipt anchors the evidence hash. It closes the emptied account if the sale itself left it open. It shows what moved in each transaction.</p></div></div></div></section>
+      <section className="shell developer-wrap"><details className="developer-tools" open={mode==='devnet'||undefined}><summary>Developer</summary><div className="connect-controls"><button type="button" className="secondary" aria-pressed={mode==='devnet'} disabled={busy||!!review} onClick={()=>change('devnet',true)}>Devnet</button>
+        <button type="button" className="secondary" aria-expanded={mode==='example'&&showSynthetic} onClick={()=>{if(mode!=='example')change('example');setShowSynthetic(value=>mode!=='example'||!value);toDesk();}}>Synthetic portfolio</button></div></details></section>
     </main>
     <footer className="shell footer"><a className="brand" href="#"><img src="/brand.svg" alt="" width="27" height="27"/> Last Bid</a><p id="tax-note">Documentation only, not tax advice. Tax treatment depends on your jurisdiction and circumstances.</p><span className="micro">BUILT FOR LONG TAIL</span></footer>
     <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!saleLock.current)setReview(null);}}>

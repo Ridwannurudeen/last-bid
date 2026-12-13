@@ -22,7 +22,7 @@ export function resaleAvailableTime(value:unknown){
 }
 export type Config={clusters:Record<Cluster,{enabled:boolean;programId?:string}>;maxAssets:number};
 
-export const statusLabel:Record<Status,string>={eligible:'Matches checks',sellable:'Jupiter route',blocked:'Transfer blocked',unknown:'Unverified',market_signal:'Market activity',no_purchase_record:'No purchase record'};
+export const statusLabel:Record<Status,string>={eligible:'Matches checks',sellable:'Buyer found via Jupiter',blocked:'Transfer blocked',unknown:'Unverified',market_signal:'Market activity',no_purchase_record:'No purchase record'};
 function example(symbol:string,label:string,status:Status,amount:string,costMicros:string|null,quote:Check,pools:Check,trades:Check,purchase:Check):Row {
   return {symbol,label,mint:symbol,address:'',status,amount,decimals:4,costMicros,quote,pools,trades,purchase,transfer:{kind:'ok'}};
 }
@@ -88,15 +88,24 @@ export function breakEvenText(b:ReturnType<typeof breakEven>){
   return b.side==='sell'?'Selling stays ahead unless the sale carries unstated costs; it ties at '+n.replace(' lamport',' extra lamport')+' of cost.':
     b.side==='burn'?'Selling wins only if the alternative\'s remaining costs exceed the sale\'s by more than '+n+'.':'Selling and burning come out even, so any unstated cost decides it.';
 }
-export type SimulationView={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;sourceClosed?:boolean;reason?:string};
+export type SimulationView={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;saleSolChangeLamports?:string|null;otherAccountsRefundLamports?:string|null;otherAccountsDepositLamports?:string|null;otherAccountsRefundPump?:boolean;accountsUnresolved?:boolean;accountsReason?:string;sourceClosed?:boolean;reason?:string};
 // A closed source is already reflected in the swap's wallet change. The burn would also return the deposit.
+// When the other accounts could not be attributed there is no figure; the raw wallet change is never used.
 export function simulatedAdvantage(e:ExitTerms,s:SimulationView){
   const deposit=s.sourceClosed?e.accountDepositLamports:'0';
-  if(s.status!=='passed'||s.solChangeLamports==null||!isUInt(deposit))return null;
-  return BigInt(s.solChangeLamports)-BigInt(deposit)-BigInt(e.closeFeeLamports)+BigInt(e.burnAlternative.feeLamports);
+  if(s.status!=='passed'||s.accountsUnresolved||s.solChangeLamports==null||!isUInt(deposit))return null;
+  return BigInt(s.saleSolChangeLamports??s.solChangeLamports)-BigInt(deposit)-BigInt(e.closeFeeLamports)+BigInt(e.burnAlternative.feeLamports);
+}
+// The plain-language lines for accounts the swap closes or opens besides the holder's and the source.
+export function simulationExtras(s:SimulationView){
+  const refund=s.otherAccountsRefundLamports,deposit=s.otherAccountsDepositLamports;
+  return [
+    ...(refund&&isUInt(refund)&&BigInt(refund)>0n?['This sale would also refund '+sols(refund)+' from '+(s.otherAccountsRefundPump===true?'your pump.fun volume account':'a separate account in your name')+'. That refund isn\'t this token\'s value, so it isn\'t counted.']:[]),
+    ...(deposit&&isUInt(deposit)&&BigInt(deposit)>0n?['This sale would put '+sols(deposit)+' into a new account in your name that you can close later. It isn\'t counted as a cost.']:[]),
+  ];
 }
 export function minimumAdvantage(e:ExitTerms,s?:SimulationView){
-  const quote=exitComparison(e),observed=s?.sourceClosed?simulatedAdvantage(e,s):null;
+  const quote=exitComparison(e),observed=s?simulatedAdvantage(e,s):null;
   if(quote.atMinimum===null||observed===null||observed>=quote.advantage)return quote.atMinimum;
   return quote.atMinimum+observed-quote.advantage;
 }
@@ -105,7 +114,7 @@ export function minimumAdvantage(e:ExitTerms,s?:SimulationView){
 export function shownVerdict(e:ExitTerms,s?:SimulationView){
   const v=exitComparison(e).verdict;
   if(s?.status==='failed')return 'failed' as const;
-  if(s&&(s.status==='unavailable'||s.solChangeLamports==null))return 'unknown' as const;
+  if(s&&(s.status==='unavailable'||s.solChangeLamports==null||s.accountsUnresolved))return 'unknown' as const;
   const m=s&&v!=='unknown'?simulatedAdvantage(e,s):null;
   if(m===null)return s?.sourceClosed?'unknown' as const:v;
   const by=m>0n?'sell' as const:m<0n?'burn' as const:'tie' as const,floor=minimumAdvantage(e,s);
@@ -114,11 +123,11 @@ export function shownVerdict(e:ExitTerms,s?:SimulationView){
 export function exitAnswer(e:ExitTerms,s?:SimulationView,rate?:SolRate|null,now=Date.now()){
   const verdict=s?shownVerdict(e,s):'unknown';
   const margin=s&&verdict!=='unknown'?simulatedAdvantage(e,s):null;
-  const headline={sell:'Selling was estimated to return more.',burn:'Burning was estimated to return more.',tie:'Selling and burning were estimated to cost the same.',depends:'The better choice depends on the fill.',failed:'This sale failed simulation.',unknown:'There is no clear answer for this balance.'}[verdict];
+  const headline={sell:'Selling was estimated to return more.',burn:'Burning was estimated to return more.',tie:'Selling and burning were estimated to cost the same.',depends:'The final price could change the answer.',failed:'This sale failed simulation.',unknown:'There is no clear answer for this balance.'}[verdict];
   const usd=margin===null?'':marginDollars(margin,rate,now);
   const amount=margin===null?'The difference is unknown.':verdict==='depends'?sols(margin)+' ahead in simulation'+usd+'. Selling loses its advantage at the minimum output.':margin===0n?'0 SOL difference'+usd+'.':sols(margin<0n?-margin:margin)+(margin>0n?' ahead of burning':' ahead of selling')+usd+'.';
   const certainty=verdict==='failed'?'The unsigned sale would not go through as quoted.':!e.quote.feesComplete?'Fees are incomplete, so the better choice is unknown.':
-    s?.status!=='passed'?'Unsigned simulation was unavailable.':margin===null?'The unsigned simulation did not report the wallet’s SOL change.':
+    s?.status!=='passed'?'Unsigned simulation was unavailable.':s.accountsUnresolved?'The simulation passed, but its other accounts could not be attributed'+(s.accountsReason?' ('+s.accountsReason.replace(/\.$/,'')+')':'')+', so no figure is shown.':margin===null?'The unsigned simulation did not report the wallet’s SOL change.':
     'The unsigned simulation passed. No sale has been made.'+(e.quote.minOutLamports===null?' Jupiter gave no minimum output.':'');
   return {verdict,headline,amount,certainty};
 }
@@ -126,7 +135,7 @@ export function previewGaps(e:ExitTerms,market:{available:boolean;reason?:string
   return [
     ...(e.quote.feesComplete?[]:['Jupiter did not state every fee or who pays it.']),
     ...(e.quote.minOutLamports===null?['Jupiter stated no minimum output.']:[]),
-    ...(s.status==='unavailable'?['Simulation unavailable: '+s.reason]:s.status==='passed'&&s.solChangeLamports==null?['The simulation did not report the wallet\'s SOL change.']:[]),
+    ...(s.status==='unavailable'?['Simulation unavailable: '+s.reason]:s.status==='passed'&&s.accountsUnresolved?['The simulation\'s other accounts could not be attributed'+(s.accountsReason?': '+s.accountsReason:'.')]:s.status==='passed'&&s.solChangeLamports==null?['The simulation did not report the wallet\'s SOL change.']:[]),
     ...(market.available?[]:['Market data unavailable: '+market.reason]),
     'No cleaner\'s actual burn terms were read. Burning is assumed to cost one '+BigInt(e.burnAlternative.feeLamports).toLocaleString('en-US')+'-lamport signature and return the same deposit.',
   ];
@@ -189,7 +198,7 @@ export type MarketComparison={sourceAccount:string;mint:string;amountRaw?:string
   bid:{kind:string;outLamports:string|null;at:string|null};solUsd:{source:string;usd:string;at:string;url:string}|null;observationGapMs:number|null;markUsd:string|null;bidUsd:string|null;agreement:string;relation:string|null};
 export type CostBasis={walletEstimate:Lots&{complete?:boolean}|null;confirmedPurchase:{source:string;sourceAccount:string;signature:string;amount:string;paidMint:string;paidAmount:string;usdMicros?:string|null}|null;
   remainingLots:Lots&{priceReferences?:unknown[];reason?:string|null}|null};
-export type ExitMarket={available:boolean;source:string;url?:string;reason?:string;priceUsd?:string|null;reserveUsd?:string|null;volume24hUsd?:string|null;markMicros?:string|null;bidMicros?:string|null;bidPercent?:string|null;bidRelation?:string|null;solUsdMicros?:string|null;solUsdAt?:string|null;lastTradeAt?:string|null;at:string};
+export type ExitMarket={available:boolean;source:string;url?:string;reason?:string;name?:string|null;priceUsd?:string|null;reserveUsd?:string|null;volume24hUsd?:string|null;markMicros?:string|null;bidMicros?:string|null;bidPercent?:string|null;bidRelation?:string|null;solUsdMicros?:string|null;solUsdAt?:string|null;lastTradeAt?:string|null;at:string};
 export function marketRule(m:ExitMarket){
   if(!m.available)return 'unknown' as const;
   const reserve=m.reserveUsd?.trim()?Number(m.reserveUsd):NaN;
@@ -267,4 +276,70 @@ export function evidenceView(j:{marketComparison?:MarketComparison|null;costBasi
         detail:c?.remainingLots?lots(c.remainingLots)+' lots from this account\'s Solana history'+(Array.isArray(c.remainingLots.priceReferences)&&c.remainingLots.priceReferences.length?', priced with CoinGecko history':'')+(c.remainingLots.reason?' · '+c.remainingLots.reason:''):'unavailable'},
     ],
   };
+}
+
+// One result screen for the recorded check and for a live batch: clear sells ranked first, everything else behind a disclosure.
+export type CheckVerdict=ReturnType<typeof shownVerdict>|'no_route'|'unchecked';
+export type CheckItemInput={key:string;mint:string;name?:string|null;priceUsd?:string|null;provider?:string|null;check?:{terms:ExitTerms;simulation:SimulationView}|null;state?:'no_route'|'unchecked'};
+// Token names are provider text: drop control and direction characters and cap the length.
+export const cleanName=(s:unknown)=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,'').trim().slice(0,40)||null:null;
+export function checkItem(x:CheckItemInput){
+  const verdict:CheckVerdict=x.check?shownVerdict(x.check.terms,x.check.simulation):x.state==='no_route'?'no_route':'unchecked';
+  const lamports=x.check&&verdict!=='unknown'&&verdict!=='failed'?simulatedAdvantage(x.check.terms,x.check.simulation):null;
+  return {key:x.key,mint:x.mint,name:cleanName(x.name),priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n};
+}
+// Which provider's data a check used: GeckoTerminal when that was the market source, else CoinGecko.
+export const providerLabel=(source:string|null|undefined)=>source==='geckoterminal'?'GeckoTerminal' as const:'CoinGecko' as const;
+export const providerUrl=(p:string)=>p==='GeckoTerminal'?'https://www.geckoterminal.com/':'https://www.coingecko.com/en/api';
+// Definite outcomes that are not a clear sell. They are not uncertain: the answer is known.
+export const notAheadVerdicts:CheckVerdict[]=['burn','tie','failed','no_route'];
+export type CheckItem=ReturnType<typeof checkItem>;
+export function summarizeChecks(items:CheckItem[]){
+  const clear=items.filter(i=>i.clear).sort((a,b)=>a.lamports===b.lamports?0:a.lamports!>b.lamports!?-1:1);
+  const total=clear.reduce((t,i)=>t+i.lamports!,0n),leader=clear[0]??null;
+  // Tenths of a percent, rounded half up from exact lamports.
+  const shareTenths=leader&&total>0n?(leader.lamports!*2000n/total+1n)/2n:null;
+  const notAhead=items.filter(i=>!i.clear&&notAheadVerdicts.includes(i.verdict));
+  return {checked:items.length,clear,others:clear.slice(1),notAhead,uncertain:items.filter(i=>!i.clear&&!notAheadVerdicts.includes(i.verdict)),total,leader,shareTenths,unpriced:items.filter(i=>i.priced===false).length};
+}
+export const shareText=(tenths:bigint)=>(tenths/10n)+'.'+(tenths%10n)+'%';
+export const plural=(n:number,one:string,many:string)=>n+' '+(n===1?one:many);
+export const checkLabel:Record<CheckVerdict,string>={sell:'Selling came out ahead',depends:'The final price could change the answer',burn:'Burning came out ahead',tie:'Selling and burning came out even',
+  failed:'The sale failed the check',unknown:'No clear answer',no_route:'Couldn\'t find a buyer',unchecked:'Could not be checked'};
+export function checkReason(i:CheckItem){
+  switch(i.verdict){
+    case 'sell':return (i.priced===false?i.provider+' had no reported token price. ':'')+'A buyer was available for the whole balance. The sale was simulated without signing and passed.';
+    case 'depends':return 'A buyer was available, but selling is ahead only at the quoted price, not at the lowest quoted return. The sale was simulated without signing and passed.';
+    case 'burn':return 'The bid did not cover the cost of selling, so burning came out ahead.';
+    case 'tie':return 'Selling and burning came out even.';
+    case 'failed':return 'The sale was simulated without signing and failed, so this sale would not go through as quoted.';
+    case 'unknown':return 'The quote left out some fees or the simulation could not say, so there is no clear answer.';
+    case 'no_route':return 'No buyer was found for the whole balance.';
+    default:return 'This balance could not be checked.';
+  }
+}
+// Dollars from exact lamports and one stated SOL/USD rate (micro-dollars per SOL). The rate is never fetched here.
+export function rateDollars(lamports:bigint,rateMicros:string|null|undefined,signed=true){
+  if(!isUInt(rateMicros)||rateMicros==='0')return '';
+  const negative=lamports<0n,abs=negative?-lamports:lamports,cents=(abs*BigInt(rateMicros)/1000000000n+5000n)/10000n;
+  const sign=negative?'-':signed?'+':'';
+  if(cents===0n)return abs>0n?sign+'<$0.01':'$0.00';
+  return sign+'$'+(cents/100n).toLocaleString('en-US')+'.'+String(cents%100n).padStart(2,'0');
+}
+export const checkDate=(at:string)=>{
+  const d=new Date(at);
+  return Number.isNaN(d.getTime())?'date unknown':d.getUTCDate()+' '+['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()]+' '+d.getUTCFullYear();
+};
+// The fixture captured from the live read-only APIs (web/ui/recorded-check.json). Only what the screen needs.
+export type RecordedCheck={schema:string;source:string;readOnly:boolean;wallet:string;scannedAt:string;finishedAt:string;accountsLoaded:number;accountsTotal:number|null;
+  solUsd:{provider:string;micros:string;at:string};
+  // Each row holds the scan row and the /api/exit preview response exactly as the API returned them.
+  rows:{row:{address:string;mint:string;amount:string}&Record<string,unknown>;preview:{terms:ExitTerms;market:ExitMarket;simulation:SimulationView}}[]};
+export function recordedItems(c:RecordedCheck){
+  return c.rows.map(r=>checkItem({key:r.row.address,mint:r.row.mint,name:r.preview.market.name,priceUsd:r.preview.market.available?(r.preview.market.priceUsd??null):undefined,provider:r.preview.market.source,check:r.preview}));
+}
+export function recordedTeaser(c:RecordedCheck){
+  const s=summarizeChecks(recordedItems(c)),date=checkDate(c.scannedAt);
+  const body=plural(s.unpriced,'token had','tokens had')+' no reported price. '+(s.clear.length?s.clear.length+' still showed a clear benefit from selling.':'None showed a clear benefit from selling.');
+  return {date,unpriced:s.unpriced,clear:s.clear.length,body,text:'Recorded check \u00b7 '+date+': '+body};
 }

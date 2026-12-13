@@ -5,6 +5,7 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import { hash, pubkey, raw, SOL, TOKEN, TOKEN22 } from "../../../src/core.ts";
+import { PUMP } from "../../../src/pump-acquisition.ts";
 
 // Exit through the open market: the holder sells the full balance on Jupiter, then closes the
 // emptied account with a memo that anchors the evidence hash on chain. The server never signs.
@@ -290,7 +291,7 @@ export async function exitOrder(
   const q = await quoteExit({ wallet, source }, deps, true);
   const [market, simulation] = await Promise.all([
     marketMark(deps, q.h, q.evidence.quote.outLamports),
-    simulateSale(deps, source, q.transaction, q.unsignedReason),
+    simulateSale(deps, wallet, source, q.transaction, q.unsignedReason),
   ]);
   return {
     evidence: q.evidence,
@@ -304,15 +305,118 @@ export async function exitOrder(
   };
 }
 
+// The quoted sale must be paid and signed only by this wallet, so index 0 of the simulation's
+// balance arrays is the holder. Null when there is no transaction.
+function holderTransaction(transaction: string | null, wallet: string) {
+  if (!transaction) return null;
+  let tx: VersionedTransaction | null = null;
+  try {
+    tx = VersionedTransaction.deserialize(Buffer.from(transaction, "base64"));
+  } catch {
+    tx = null;
+  }
+  if (
+    !tx ||
+    tx.message.header.numRequiredSignatures !== 1 ||
+    tx.message.staticAccountKeys[0]?.toBase58() !== wallet
+  )
+    throw Error("The quoted sale is not paid and signed only by this wallet.");
+  return tx;
+}
+
+// Raised when the other accounts of a simulation cannot be attributed with certainty. The
+// simulation then reports no sale figure rather than falling back to the raw wallet change.
+class Unresolved extends Error {}
+const ALT_PROGRAM = "AddressLookupTab1e1111111111111111111111111";
+const SYSTEM_PROGRAM = "11111111111111111111111111111111";
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function fromBase58(s: string) {
+  let n = 0n,
+    zeros = 0;
+  for (const c of s) {
+    const d = B58.indexOf(c);
+    if (d < 0) return null;
+    n = n * 58n + BigInt(d);
+  }
+  for (const c of s) {
+    if (c !== "1") break;
+    zeros++;
+  }
+  let hex = n === 0n ? "" : n.toString(16);
+  if (hex.length % 2) hex = "0" + hex;
+  return Buffer.concat([Buffer.alloc(zeros), Buffer.from(hex, "hex")]);
+}
+// What the simulation's instructions did, reduced to the facts the attribution needs. Every
+// instruction also yields `any`, the accounts it names.
+type Ev =
+  | { k: "any"; accounts: string[] }
+  | { k: "fund"; from: string; to: string; lamports: bigint }
+  | { k: "close"; account: string; destination: string }
+  | { k: "init"; account: string; mint: string; owner: string }
+  | { k: "setAuthority"; account: string }
+  | { k: "pumpClose"; user: string; account: string };
+const addr = (x: unknown) => (typeof x === "string" ? x : "");
+function decodeRaw(program: string, accounts: string[], data: Buffer, out: Ev[]) {
+  out.push({ k: "any", accounts });
+  if (program === SYSTEM_PROGRAM && data.length >= 12) {
+    const type = data.readUInt32LE(0);
+    if (type === 0 || type === 2)
+      out.push({ k: "fund", from: accounts[0], to: accounts[1], lamports: data.readBigUInt64LE(4) });
+    else if (type === 3 && data.length >= 44) {
+      const seed = data.readBigUInt64LE(36);
+      const at = 44 + Number(seed);
+      if (seed < 1024n && data.length >= at + 8)
+        out.push({ k: "fund", from: accounts[0], to: accounts[1], lamports: data.readBigUInt64LE(at) });
+    }
+  } else if (program === TOKEN || program === TOKEN22) {
+    const op = data[0];
+    if (op === 9) out.push({ k: "close", account: accounts[0], destination: accounts[1] });
+    else if (op === 1) out.push({ k: "init", account: accounts[0], mint: accounts[1], owner: accounts[2] });
+    else if ((op === 16 || op === 18) && data.length >= 33)
+      out.push({ k: "init", account: accounts[0], mint: accounts[1], owner: new PublicKey(data.subarray(1, 33)).toBase58() });
+    else if (op === 6) out.push({ k: "setAuthority", account: accounts[0] });
+  } else if (program === PUMP && data.length >= 8 && data.subarray(0, 8).equals(PUMP_CLOSE_ACCUMULATOR))
+    out.push({ k: "pumpClose", user: accounts[0], account: accounts[1] });
+}
+// The RPC's jsonParsed form, which it uses for the System and token programs.
+function decodeParsed(program: string, p: any, out: Ev[]) {
+  const info = p?.info ?? {};
+  out.push({ k: "any", accounts: Object.values(info).filter((v) => typeof v === "string") as string[] });
+  if (program === SYSTEM_PROGRAM) {
+    if (p?.type === "createAccount" || p?.type === "createAccountWithSeed")
+      out.push({ k: "fund", from: addr(info.source), to: addr(info.newAccount), lamports: BigInt(info.lamports ?? 0) });
+    else if (p?.type === "transfer")
+      out.push({ k: "fund", from: addr(info.source), to: addr(info.destination), lamports: BigInt(info.lamports ?? 0) });
+  } else if (program === TOKEN || program === TOKEN22) {
+    if (p?.type === "closeAccount")
+      out.push({ k: "close", account: addr(info.account), destination: addr(info.destination) });
+    else if (["initializeAccount", "initializeAccount2", "initializeAccount3"].includes(p?.type))
+      out.push({ k: "init", account: addr(info.account), mint: addr(info.mint), owner: addr(info.owner) });
+    else if (p?.type === "setAuthority")
+      out.push({ k: "setAuthority", account: addr(info.account ?? info.mint) });
+  }
+}
+// pump.fun's close_user_volume_accumulator discriminator, from its published IDL
+// (pump-fun/pump-public-docs, idl/pump.json). The account is the PDA ["user_volume_accumulator", user]
+// of the pump program, and only its user can close it.
+const PUMP_CLOSE_ACCUMULATOR = Buffer.from([249, 69, 164, 218, 150, 103, 84, 138]);
+const pumpAccumulator = (wallet: string) =>
+  PublicKey.findProgramAddressSync(
+    [Buffer.from("user_volume_accumulator"), new PublicKey(wallet).toBuffer()],
+    new PublicKey(PUMP),
+  )[0].toBase58();
+
 // Simulate the holder's own unsigned quote over read-only RPC. Signatures are not checked and
 // the blockhash is replaced, so nothing here can be signed or sent.
 async function simulateSale(
   deps: ExitDeps,
+  wallet: string,
   source: string,
   transaction: string | null,
   unsignedReason: string | null,
 ) {
-  if (!transaction)
+  const tx = holderTransaction(transaction, wallet);
+  if (!tx)
     return {
       status: "unavailable" as const,
       reason:
@@ -320,20 +424,19 @@ async function simulateSale(
         (unsignedReason ? ": " + unsignedReason.slice(0, 200) : "."),
       at: deps.now(),
     };
-  let v;
+  let res;
   try {
-    v = (
-      await deps.rpc("simulateTransaction", [
-        transaction,
-        {
-          encoding: "base64",
-          sigVerify: false,
-          replaceRecentBlockhash: true,
-          commitment: "confirmed",
-          accounts: { encoding: "base64", addresses: [source] },
-        },
-      ])
-    )?.value;
+    res = await deps.rpc("simulateTransaction", [
+      transaction,
+      {
+        encoding: "base64",
+        sigVerify: false,
+        replaceRecentBlockhash: true,
+        commitment: "confirmed",
+        innerInstructions: true,
+        accounts: { encoding: "base64", addresses: [source] },
+      },
+    ]);
   } catch (e) {
     return {
       status: "unavailable" as const,
@@ -341,6 +444,7 @@ async function simulateSale(
       at: deps.now(),
     };
   }
+  const v = res?.value;
   const at = deps.now();
   if (!v || typeof v !== "object")
     return {
@@ -385,12 +489,49 @@ async function simulateSale(
     };
   const pre = v.preBalances?.[0],
     post = v.postBalances?.[0];
+  const holderChange =
+    Number.isSafeInteger(pre) && Number.isSafeInteger(post)
+      ? BigInt(post) - BigInt(pre)
+      : null;
+  let others: Awaited<ReturnType<typeof otherAccounts>> | null = null,
+    unresolved: string | null = null;
+  if (holderChange !== null) {
+    try {
+      others = await otherAccounts(
+        deps,
+        tx,
+        wallet,
+        source,
+        v.preBalances,
+        v.postBalances,
+        v.innerInstructions,
+        res?.context?.slot,
+      );
+    } catch (e) {
+      if (!(e instanceof Unresolved)) throw e;
+      unresolved = e.message;
+    }
+  }
   return {
     status: "passed" as const,
-    solChangeLamports:
-      Number.isSafeInteger(pre) && Number.isSafeInteger(post)
-        ? String(BigInt(post) - BigInt(pre))
-        : null,
+    solChangeLamports: holderChange === null ? null : String(holderChange),
+    // Accounts other than the holder's and the source that this swap closes (refunding the holder)
+    // or opens (funded by the holder and closable by the holder). Neither is value from selling
+    // this token, so they are reported apart and kept out of the sale figure. Left out when there
+    // are none. When the accounts cannot be attributed, no sale figure is given at all.
+    ...(unresolved !== null
+      ? { accountsUnresolved: true as const, accountsReason: unresolved }
+      : {}),
+    ...(holderChange !== null && others && (others.refund > 0n || others.deposit > 0n)
+      ? {
+          otherAccountsRefundLamports: String(others.refund),
+          otherAccountsDepositLamports: String(others.deposit),
+          saleSolChangeLamports: String(holderChange - others.refund + others.deposit),
+          ...(others.refund > 0n && others.refundIsPumpAccumulator
+            ? { otherAccountsRefundPump: true as const }
+            : {}),
+        }
+      : {}),
     feeLamports: known(v.fee) ? String(v.fee) : null,
     sourceAfter,
     ...(after === null ? { sourceClosed: true } : {}),
@@ -401,6 +542,168 @@ async function simulateSale(
   };
 }
 
+// The transaction's full account list in the order of the simulation's balance arrays: static
+// keys, then the lookup-table addresses (writable, then read-only). The tables are read at or
+// after the slot of the simulation, must be owned by the address lookup table program, and the
+// result must be exactly as long as the balance arrays. Anything else is unresolved.
+async function resolvedKeys(
+  deps: ExitDeps,
+  tx: VersionedTransaction,
+  slot: unknown,
+  count: number,
+) {
+  const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
+  const lookups = tx.message.addressTableLookups;
+  if (lookups.length) {
+    let read: any;
+    try {
+      read = (
+        await deps.rpc("getMultipleAccounts", [
+          lookups.map((l) => l.accountKey.toBase58()),
+          {
+            encoding: "base64",
+            commitment: "confirmed",
+            ...(Number.isSafeInteger(slot) ? { minContextSlot: slot } : {}),
+          },
+        ])
+      )?.value;
+    } catch {
+      throw new Unresolved("An address lookup table could not be read.");
+    }
+    if (!Array.isArray(read) || read.length !== lookups.length)
+      throw new Unresolved("An address lookup table could not be read.");
+    const table = (i: number, offsets: number[]) => {
+      const d = read[i]?.data;
+      if (
+        read[i]?.owner !== ALT_PROGRAM ||
+        !Array.isArray(d) ||
+        typeof d[0] !== "string"
+      )
+        throw new Unresolved("An address lookup table was not valid.");
+      const b = Buffer.from(d[0], "base64");
+      return offsets.map((o) => {
+        if (b.length < 56 + (o + 1) * 32)
+          throw new Unresolved("An address lookup table entry was out of range.");
+        return new PublicKey(b.subarray(56 + o * 32, 56 + (o + 1) * 32)).toBase58();
+      });
+    };
+    for (const [i, l] of lookups.entries()) keys.push(...table(i, l.writableIndexes));
+    for (const [i, l] of lookups.entries()) keys.push(...table(i, l.readonlyIndexes));
+  }
+  if (keys.length !== count)
+    throw new Unresolved("The transaction's accounts did not match the simulation's.");
+  return keys;
+}
+
+// Lamports that move through accounts other than the holder (index 0) and the source:
+//  refund: an account closed in this transaction whose balance went to the holder (a token
+//    CloseAccount to the holder, pump.fun's own accumulator close, or another program close that
+//    names the holder and whose lamports no other account received in full).
+//  deposit: an account opened and left funded by this swap, counted only when the holder paid for
+//    it and can close it (the holder's own non-wSOL token account, or pump.fun's volume
+//    accumulator for this wallet). Any other opened account stays a cost.
+// An account made and closed inside the same transaction, or one that only changes balance
+// (a pool or vault), contributes nothing. Throws Unresolved when they cannot be attributed.
+async function otherAccounts(
+  deps: ExitDeps,
+  tx: VersionedTransaction,
+  wallet: string,
+  source: string,
+  pre: unknown,
+  post: unknown,
+  inner: unknown,
+  slot: unknown,
+) {
+  if (!Array.isArray(pre) || !Array.isArray(post) || pre.length !== post.length)
+    throw new Unresolved("The simulation did not report every account balance.");
+  for (let i = 0; i < pre.length; i++)
+    if (!Number.isSafeInteger(pre[i]) || !Number.isSafeInteger(post[i]) || pre[i] < 0 || post[i] < 0)
+      throw new Unresolved("The simulation reported an invalid account balance.");
+  const keys = await resolvedKeys(deps, tx, slot, pre.length);
+  const skip = keys.indexOf(source);
+  if (keys[0] !== wallet || skip < 1)
+    throw new Unresolved("The token account was not found among the transaction's accounts.");
+  let listed: Ev[] | null = null;
+  const events = () => {
+    if (listed) return listed;
+    if (!Array.isArray(inner))
+      throw new Unresolved("The simulation did not report its inner instructions.");
+    const out: Ev[] = [];
+    const bad = () => new Unresolved("The simulation's instructions could not be read.");
+    const key = (n: unknown) => {
+      if (!Number.isInteger(n) || (n as number) < 0 || (n as number) >= keys.length) throw bad();
+      return keys[n as number];
+    };
+    const data = (s: unknown) => {
+      const d = typeof s === "string" ? fromBase58(s) : null;
+      if (!d) throw bad();
+      return d;
+    };
+    for (const c of tx.message.compiledInstructions)
+      decodeRaw(key(c.programIdIndex), c.accountKeyIndexes.map(key), Buffer.from(c.data), out);
+    for (const group of inner)
+      for (const i of Array.isArray(group?.instructions) ? group.instructions : []) {
+        if (i?.parsed && typeof i.programId === "string") decodeParsed(i.programId, i.parsed, out);
+        else if (typeof i?.programId === "string" && Array.isArray(i.accounts))
+          decodeRaw(i.programId, i.accounts.map(addr), data(i.data), out);
+        else if (Array.isArray(i?.accounts))
+          decodeRaw(key(i.programIdIndex), i.accounts.map(key), data(i.data), out);
+        else throw bad();
+      }
+    return (listed = out);
+  };
+  // Lamports the holder paid into an account: System CreateAccount, CreateAccountWithSeed, Transfer.
+  const funded = (address: string) => {
+    let total = 0n;
+    for (const x of events())
+      if (x.k === "fund" && x.from === wallet && x.to === address) total += x.lamports;
+    return total;
+  };
+  // A token account the holder owns that no one else can close and that is not wrapped SOL.
+  const holderTokenAccount = (address: string) => {
+    const list = events();
+    if (list.some((x) => x.k === "setAuthority" && x.account === address)) return false;
+    return list.some(
+      (x) => x.k === "init" && x.account === address && x.owner === wallet && x.mint !== SOL,
+    );
+  };  const accumulator = pumpAccumulator(wallet);
+  let refund = 0n,
+    deposit = 0n,
+    pumpOnly = true;
+  for (let i = 1; i < pre.length; i++) {
+    if (i === skip) continue;
+    const address = keys[i];
+    if (pre[i] > 0 && post[i] === 0) {
+      const list = events();
+      const tokenCloses = list.filter((x) => x.k === "close" && x.account === address);
+      let toHolder: boolean, pump = false;
+      if (tokenCloses.length)
+        toHolder = tokenCloses.some((x) => x.k === "close" && x.destination === wallet);
+      else if (
+        address === accumulator &&
+        list.some((x) => x.k === "pumpClose" && x.user === wallet && x.account === address)
+      )
+        toHolder = pump = true;
+      else
+        toHolder =
+          list.some(
+            (x) => x.k === "any" && x.accounts.includes(address) && x.accounts.includes(wallet),
+          ) && !pre.some((p, j) => j !== 0 && j !== i && post[j] - p === pre[i]);      if (toHolder) {
+        refund += BigInt(pre[i]);
+        if (!pump) pumpOnly = false;
+      }
+    } else if (pre[i] === 0 && post[i] > 0) {
+      const paid = funded(address);
+      if (paid === 0n) continue;
+      if (address === accumulator || holderTokenAccount(address)) {
+        const credit = paid < BigInt(post[i]) ? paid : BigInt(post[i]);
+        deposit += credit;
+      }
+    }
+  }
+  return { refund, deposit, refundIsPumpAccumulator: refund > 0n && pumpOnly };
+}
+
 // The live comparison for any public address, without a wallet. The response carries the terms,
 // the simulation and the market view, never the transaction itself.
 export async function exitPreview(
@@ -408,25 +711,9 @@ export async function exitPreview(
   deps: ExitDeps,
 ) {
   const q = await quoteExit({ wallet, source }, deps, false);
-  if (q.transaction) {
-    let tx: VersionedTransaction | null = null;
-    try {
-      tx = VersionedTransaction.deserialize(Buffer.from(q.transaction, "base64"));
-    } catch {
-      tx = null;
-    }
-    if (
-      !tx ||
-      tx.message.header.numRequiredSignatures !== 1 ||
-      tx.message.staticAccountKeys[0]?.toBase58() !== wallet
-    )
-      throw Error(
-        "The quoted sale is not paid and signed only by this wallet.",
-      );
-  }
   const [market, simulation] = await Promise.all([
     marketMark(deps, q.h, q.evidence.quote.outLamports),
-    simulateSale(deps, source, q.transaction, q.unsignedReason),
+    simulateSale(deps, wallet, source, q.transaction, q.unsignedReason),
   ]);
   return { terms: q.evidence, market, simulation };
 }

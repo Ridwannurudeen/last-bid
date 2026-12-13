@@ -10,9 +10,15 @@ import {hash,SOL,TOKEN} from '../../src/core.ts';
 const pk=(s:string)=>new PublicKey(createHash('sha256').update('exit '+s).digest()).toBase58();
 const wallet=pk('wallet'),source=pk('source'),mint=pk('mint'),other=pk('other');
 const blockhash=pk('blockhash'),swapSignature='5'.repeat(88);
+const {SystemProgram,TransactionMessage,VersionedTransaction,TransactionInstruction}=await import('@solana/web3.js');
+// A real, unsigned v0 swap stand-in paid by the holder; the preview must simulate it and never return it.
+const swapBytes=(payer=wallet)=>Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:new PublicKey(payer),recentBlockhash:blockhash,
+  instructions:[SystemProgram.transfer({fromPubkey:new PublicKey(payer),toPubkey:new PublicKey(other),lamports:1}),
+  new TransactionInstruction({programId:new PublicKey(other),keys:[{pubkey:new PublicKey(source),isSigner:false,isWritable:true}],data:Buffer.alloc(0)})]}).compileToV0Message()).serialize()).toString('base64');
+
 const account=(info:Record<string,unknown>={})=>({value:{owner:TOKEN,lamports:2039280,data:{parsed:{info:{mint,owner:wallet,state:'initialized',tokenAmount:{amount:'1000'},...info}}}}});
 const order=(extra:Record<string,unknown>={})=>({status:200,payload:{inputMint:mint,outputMint:SOL,inAmount:'1000',outAmount:'40000',taker:wallet,
-  transaction:'AQID',requestId:'r-1',lastValidBlockHeight:'99',signatureFeeLamports:5000,signatureFeePayer:wallet,prioritizationFeeLamports:29,prioritizationFeePayer:wallet,rentFeeLamports:0,rentFeePayer:null,router:'metis',...extra}});
+  transaction:swapBytes(),requestId:'r-1',lastValidBlockHeight:'99',signatureFeeLamports:5000,signatureFeePayer:wallet,prioritizationFeeLamports:29,prioritizationFeePayer:wallet,rentFeeLamports:0,rentFeePayer:null,router:'metis',...extra}});
 function deps({source:src=account(),quote=order(),tx=null as unknown,after=account({tokenAmount:{amount:'0'}})}={}){
   const calls:string[]=[];let reads=0;
   return {calls,deps:{
@@ -31,7 +37,7 @@ function deps({source:src=account(),quote=order(),tx=null as unknown,after=accou
 test('an exit order is only offered for the holder\'s own transferable account and an exact taker quote',async()=>{
   const {deps:ok,calls}=deps();
   const r=await exitOrder({wallet,source},ok);
-  assert.equal(r.transaction,'AQID');
+  assert.equal(r.transaction,swapBytes());
   assert.equal(r.outLamports,'40000');
   assert.equal(r.networkFeeLamports,'5029');
   assert.equal(r.evidenceHash,hash(r.evidence));
@@ -121,7 +127,7 @@ test('CoinGecko marks the same balance beside the Jupiter bid, and a missing mar
   assert.equal(noPrice.market.reserveUsd,'2');
   const down=await exitOrder({wallet,source},{...fresh(),fetchJson:market(null,null)});
   assert.equal(down.market.available,false);
-  assert.equal(down.transaction,'AQID');
+  assert.equal(down.transaction,swapBytes());
   const noToken=await exitOrder({wallet,source},{...fresh(),fetchJson:market(null,{solana:{usd:150,last_updated_at:Date.parse('2026-12-11T12:00:00.000Z')/1000}})});
   assert.equal(noToken.market.available,false);
   assert.equal(noToken.market.solUsdMicros,'150000000');
@@ -234,12 +240,8 @@ test('receipt lookup outcomes are typed: pending, another receipt kind and provi
   await assert.rejects(exitRecord(sigX,reader(()=>{throw Error('Solana RPC unavailable.');})),(e:unknown)=>!(e instanceof ExitLookupError));
 });
 
-// A real, unsigned v0 swap stand-in paid by the holder; the preview must simulate it and never return it.
-const {SystemProgram,TransactionMessage,VersionedTransaction}=await import('@solana/web3.js');
-const swapBytes=(payer=wallet)=>Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:new PublicKey(payer),recentBlockhash:blockhash,
-  instructions:[SystemProgram.transfer({fromPubkey:new PublicKey(payer),toPubkey:new PublicKey(other),lamports:1})]}).compileToV0Message()).serialize()).toString('base64');
 const tokenAccount=(amount:bigint)=>{const b=Buffer.alloc(165);b.writeBigUInt64LE(amount,64);return {lamports:2039280,owner:TOKEN,data:[b.toString('base64'),'base64']};};
-const simulated=(extra:Record<string,unknown>={})=>({context:{slot:1},value:{err:null,logs:['Program log: ok'],fee:5000,preBalances:[1000000,0],postBalances:[1035000,0],accounts:[tokenAccount(0n)],unitsConsumed:91000,...extra}});
+const simulated=(extra:Record<string,unknown>={})=>({context:{slot:1},value:{err:null,logs:['Program log: ok'],fee:5000,preBalances:[1000000,0,0,1],postBalances:[1035000,0,0,1],innerInstructions:[],accounts:[tokenAccount(0n)],unitsConsumed:91000,...extra}});
 function previewDeps({quote=order({transaction:swapBytes()}),sim=simulated() as unknown}={}){
   const calls:{method:string;params:unknown[]}[]=[];
   return {calls,deps:{...deps().deps,
@@ -266,7 +268,7 @@ test('a wallet-free preview simulates the holder\'s exact quote over read-only R
   assert.deepEqual(r.simulation,{status:'passed',solChangeLamports:'35000',feeLamports:'5000',sourceAfter:'0',unitsConsumed:91000,at:'2026-12-11T12:00:00.000Z'});
   const sim=calls.find(c=>c.method==='simulateTransaction')!;
   assert.equal(sim.params[0],tx);
-  assert.deepEqual(sim.params[1],{encoding:'base64',sigVerify:false,replaceRecentBlockhash:true,commitment:'confirmed',accounts:{encoding:'base64',addresses:[source]}});
+  assert.deepEqual(sim.params[1],{encoding:'base64',sigVerify:false,replaceRecentBlockhash:true,commitment:'confirmed',innerInstructions:true,accounts:{encoding:'base64',addresses:[source]}});
   assert.deepEqual(calls.map(c=>c.method),['getAccountInfo','simulateTransaction']);
 });
 
@@ -381,4 +383,218 @@ test('swap-closed and emptied sources complete order, receipt and record',async(
       await assert.rejects(exitRecord(signature,reader(swap,badMemo)),/close|balance|held/);
     }
   }
+});
+
+
+// Accounts other than the holder's and the source. Each scenario is a real v0 transaction whose
+// accounts, balances and instructions (top-level and inner) are described by address.
+const {Keypair,AddressLookupTableAccount}=await import('@solana/web3.js');
+const {exitPreview}=await import('../lib/server/exit.ts');
+const {PUMP}=await import('../../src/pump-acquisition.ts');
+const SYS=SystemProgram.programId.toBase58(),TOKEN22='TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+const extra=()=>Keypair.generate().publicKey.toBase58();
+const B58='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function b58(b:Buffer){let n=BigInt('0x0'+b.toString('hex')),s='';while(n>0n){s=B58[Number(n%58n)]+s;n/=58n;}return '1'.repeat(b.findIndex(x=>x!==0)<0?b.length:b.findIndex(x=>x!==0))+s;}
+type Ixd={program:string;accounts:string[];data:Buffer};
+const u64=(n:number|bigint)=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(BigInt(n));return b;};
+const u32=(n:number)=>{const b=Buffer.alloc(4);b.writeUInt32LE(n);return b;};
+const sysTransfer=(from:string,to:string,n:number):Ixd=>({program:SYS,accounts:[from,to],data:Buffer.concat([u32(2),u64(n)])});
+const sysCreate=(from:string,to:string,n:number):Ixd=>({program:SYS,accounts:[from,to],data:Buffer.concat([u32(0),u64(n),u64(165),Buffer.alloc(32)])});
+const tokenInit=(account:string,mintAddress:string,owner:string):Ixd=>({program:TOKEN,accounts:[account,mintAddress],data:Buffer.concat([Buffer.from([18]),new PublicKey(owner).toBuffer()])});
+const tokenClose=(account:string,destination:string,owner:string):Ixd=>({program:TOKEN,accounts:[account,destination,owner],data:Buffer.from([9])});
+const pumpAccumulator=PublicKey.findProgramAddressSync([Buffer.from('user_volume_accumulator'),new PublicKey(wallet).toBuffer()],new PublicKey(PUMP))[0].toBase58();
+const pumpClose=(user:string,accumulator:string):Ixd=>({program:PUMP,accounts:[user,accumulator],data:Buffer.from([249,69,164,218,150,103,84,138])});
+type Scenario={accounts:string[];balances?:Record<string,[number,number]>;inner?:Ixd[];top?:Ixd[];walletListed?:boolean;omitSource?:boolean;
+  innerRaw?:unknown;lookup?:{key:string;addresses:string[];tableOwner?:string;read?:unknown;fail?:boolean;lookupWritable?:number[]};preLength?:number;slot?:number};
+// The program account and any address used by an instruction are added as keys so inner indexes resolve.
+async function run(s:Scenario,sim:Record<string,unknown>={}){
+  const keyMeta=(a:string,isWritable=true)=>({pubkey:new PublicKey(a),isSigner:false,isWritable});
+  const used=[...new Set([...(s.inner??[]),...(s.top??[])].flatMap(x=>x.accounts))].filter(a=>a!==wallet);
+  const programs=[...new Set([...(s.inner??[]),...(s.top??[])].map(x=>x.program))];
+  const lookupAddresses=s.lookup?.addresses??[];
+  const moved=[...s.accounts,...used].filter((a,i,l)=>l.indexOf(a)===i&&!lookupAddresses.includes(a));
+  const main=new TransactionInstruction({programId:new PublicKey(other),keys:[...(s.omitSource?[]:[keyMeta(source)]),...(s.walletListed?[{pubkey:new PublicKey(wallet),isSigner:true,isWritable:true}]:[]),
+    ...moved.map(a=>keyMeta(a)),...programs.map(p=>keyMeta(p,false)),...lookupAddresses.map(a=>keyMeta(a))],data:Buffer.alloc(0)});
+  const table=s.lookup?new AddressLookupTableAccount({key:new PublicKey(s.lookup.key),state:{deactivationSlot:2n**64n-1n,lastExtendedSlot:0,lastExtendedSlotStartIndex:0,authority:undefined,addresses:lookupAddresses.map(a=>new PublicKey(a))}}):null;
+  const tx=new VersionedTransaction(new TransactionMessage({payerKey:new PublicKey(wallet),recentBlockhash:blockhash,instructions:[main]}).compileToV0Message(table?[table]:[]));
+  const keys=[...tx.message.staticAccountKeys.map(k=>k.toBase58()),...(table?lookupAddresses:[])];
+  const at=(a:string)=>keys.indexOf(a);
+  const compiled=(x:Ixd)=>({programIdIndex:at(x.program),accounts:x.accounts.map(at),data:b58(x.data)});
+  const bal=(a:string,i:number)=>s.balances?.[a]?.[i]??1;
+  const pre=keys.map(a=>bal(a,0)),post=keys.map(a=>bal(a,1));
+  const {deps:d,calls}=previewDeps({quote:order({transaction:Buffer.from(tx.serialize()).toString('base64')}),
+    sim:simulated({preBalances:s.preLength?pre.slice(0,s.preLength):pre,postBalances:s.preLength?post.slice(0,s.preLength):post,accounts:[null],innerInstructions:s.innerRaw!==undefined?s.innerRaw:[{index:0,instructions:(s.inner??[]).map(compiled)}],...sim})});
+  const base=d.rpc;
+  d.rpc=async(method:string,params:unknown[])=>{
+    if(method==='getMultipleAccounts'){
+      calls.push({method,params});
+      if(s.lookup?.fail)throw Error('Solana RPC unavailable.');
+      if(s.lookup?.read!==undefined)return s.lookup.read;
+      const data=Buffer.concat([Buffer.alloc(56),...lookupAddresses.map(a=>new PublicKey(a).toBuffer())]);
+      return {value:[{owner:s.lookup?.tableOwner??'AddressLookupTab1e1111111111111111111111111',data:[data.toString('base64'),'base64'],lamports:1}]};
+    }
+    const r:any=await base(method,params);
+    if(method==='simulateTransaction'&&s.slot)r.context={slot:s.slot};
+    return r;
+  };
+  return {sim:(await exitPreview({wallet,source},d)).simulation as Record<string,unknown>,calls,keys};
+}
+const baseBalances={[wallet]:[1000000,2802662] as [number,number],[source]:[2039280,0] as [number,number]};
+
+test('a refund from an unrelated account that closes to the holder is reported apart and not counted as sale value',async()=>{
+  const a=extra();
+  const {sim:s}=await run({accounts:[a],balances:{...baseBalances,[a]:[1350000,0]},inner:[tokenClose(a,wallet,wallet)]});
+  assert.equal(s.status,'passed');
+  assert.equal(s.solChangeLamports,'1802662');
+  assert.equal(s.sourceClosed,true);
+  assert.equal(s.otherAccountsRefundLamports,'1350000');
+  assert.equal(s.otherAccountsDepositLamports,'0');
+  assert.equal(s.saleSolChangeLamports,'452662');
+  assert.equal('otherAccountsRefundPump' in s,false);
+  assert.equal('accountsUnresolved' in s,false);
+});
+
+test('a closed account whose lamports went to someone else is not subtracted from the sale',async()=>{
+  const a=extra(),b=extra();
+  const {sim:s}=await run({accounts:[a,b],balances:{...baseBalances,[a]:[1350000,0],[b]:[10,1350010]},inner:[tokenClose(a,b,wallet)]});
+  assert.equal(s.solChangeLamports,'1802662');
+  for(const k of ['saleSolChangeLamports','otherAccountsRefundLamports','otherAccountsDepositLamports'])assert.equal(k in s,false,k);
+  // A program that closes an account without naming the holder, with the lamports landing elsewhere.
+  const c=extra(),d=extra(),prog=extra();
+  const {sim:p}=await run({accounts:[c,d],balances:{...baseBalances,[c]:[1350000,0],[d]:[10,1350010]},inner:[{program:prog,accounts:[c,d],data:Buffer.from([1])}]});
+  assert.equal('otherAccountsRefundLamports' in p,false);
+  // The same close naming the holder, with no other account receiving that amount, is the holder's.
+  const {sim:q}=await run({accounts:[c],balances:{...baseBalances,[c]:[1350000,0]},inner:[{program:prog,accounts:[wallet,c],data:Buffer.from([1])}]});
+  assert.equal(q.otherAccountsRefundLamports,'1350000');
+  assert.equal('otherAccountsRefundPump' in q,false);
+});
+
+test('only pump.fun\'s own accumulator close is labelled as pump.fun\'s',async()=>{
+  const {sim:s}=await run({accounts:[pumpAccumulator],balances:{...baseBalances,[pumpAccumulator]:[1350000,0]},inner:[pumpClose(wallet,pumpAccumulator)]});
+  assert.equal(s.otherAccountsRefundLamports,'1350000');
+  assert.equal(s.otherAccountsRefundPump,true);
+  const other2=extra();
+  const {sim:t}=await run({accounts:[other2],balances:{...baseBalances,[other2]:[1350000,0]},inner:[pumpClose(wallet,other2)]});
+  assert.equal(t.otherAccountsRefundLamports,'1350000');
+  assert.equal('otherAccountsRefundPump' in t,false);
+});
+
+test('a created account counts as a deposit only when the holder paid for it and can close it',async()=>{
+  const owned=extra(),m=extra();
+  // The holder's own token account, funded by the holder: credited, capped at what the holder paid.
+  const ok=await run({accounts:[owned],balances:{...baseBalances,[owned]:[0,2090000]},inner:[sysCreate(wallet,owned,2039280),tokenInit(owned,m,wallet)]});
+  assert.equal(ok.sim.otherAccountsDepositLamports,'2039280');
+  assert.equal(ok.sim.saleSolChangeLamports,String(1802662+2039280));
+  // pump.fun's volume accumulator for this wallet, funded by the holder.
+  const pump=await run({accounts:[pumpAccumulator],balances:{...baseBalances,[pumpAccumulator]:[0,1350000]},inner:[sysTransfer(wallet,pumpAccumulator,1350000)]});
+  assert.equal(pump.sim.otherAccountsDepositLamports,'1350000');
+  // Funded by a pool or another party: the holder paid nothing, so nothing is credited.
+  const third=extra(),pool=extra();
+  const t=await run({accounts:[third,pool],balances:{...baseBalances,[third]:[0,2039280],[pool]:[5,5]},inner:[sysCreate(pool,third,2039280),tokenInit(third,m,wallet)]});
+  assert.equal('otherAccountsDepositLamports' in t.sim,false);
+  assert.equal('saleSolChangeLamports' in t.sim,false);
+  // Funded by the holder but not closable by the holder: a fee recipient, a token account owned by
+  // someone else, or a wrapped-SOL account. Each stays a cost.
+  const fee=extra(),theirs=extra(),wrapped=extra();
+  for(const [label,ixs,a] of [['plain account',[sysTransfer(wallet,fee,2039280)],fee],
+    ['someone else\'s token account',[sysCreate(wallet,theirs,2039280),tokenInit(theirs,m,other)],theirs],
+    ['wrapped SOL',[sysCreate(wallet,wrapped,2039280),tokenInit(wrapped,SOL,wallet)],wrapped]] as const){
+    const r=await run({accounts:[a],balances:{...baseBalances,[a]:[0,2039280]},inner:[...ixs]});
+    assert.equal('otherAccountsDepositLamports' in r.sim,false,label);
+    assert.equal('saleSolChangeLamports' in r.sim,false,label);
+  }
+  // A token account whose authority was changed is no longer the holder's to close.
+  const moved=extra();
+  const swapped=await run({accounts:[moved],balances:{...baseBalances,[moved]:[0,2039280]},inner:[sysCreate(wallet,moved,2039280),tokenInit(moved,m,wallet),
+    {program:TOKEN,accounts:[moved,wallet],data:Buffer.from([6,3,1,...Buffer.alloc(32,7)])}]});
+  assert.equal('otherAccountsDepositLamports' in swapped.sim,false);
+});
+
+test('an account made and closed inside the swap, and pools that only change balance, have no effect',async()=>{
+  const a=extra(),b=extra();
+  const {sim:s}=await run({accounts:[a,b],balances:{[wallet]:[1000000,1035000],[source]:[2039280,0],[a]:[0,0],[b]:[5000000,5300000]},inner:[]});
+  assert.equal(s.solChangeLamports,'35000');
+  for(const k of ['saleSolChangeLamports','otherAccountsRefundLamports','accountsUnresolved'])assert.equal(k in s,false,k);
+});
+
+test('accounts that cannot be resolved leave the simulation without a sale figure',async()=>{
+  const a=extra(),bal={...baseBalances,[a]:[1350000,0]};
+  const cases:[string,Scenario,RegExp][]=[
+    ['lookup table fetch fails',{accounts:[],lookup:{key:extra(),addresses:[a],fail:true},balances:bal},/lookup table could not be read/],
+    ['lookup table owned by another program',{accounts:[],lookup:{key:extra(),addresses:[a],tableOwner:extra()},balances:bal},/lookup table was not valid/],
+    ['lookup table missing',{accounts:[],lookup:{key:extra(),addresses:[a],read:{value:[null]}},balances:bal},/lookup table was not valid/],
+    ['lookup table too short',{accounts:[],lookup:{key:extra(),addresses:[a],read:{value:[{owner:'AddressLookupTab1e1111111111111111111111111',data:[Buffer.alloc(60).toString('base64'),'base64']}]}},balances:bal},/out of range/],
+    ['account count differs from the balance arrays',{accounts:[a],balances:bal,preLength:3},/did not match/],
+    ['token account not among the accounts',{accounts:[a],balances:bal,omitSource:true},/not found among/],
+  ];
+  for(const [label,scenario,reason] of cases){
+    const {sim:s}=await run(scenario);
+    assert.equal(s.status,'passed',label);
+    assert.equal(s.solChangeLamports,'1802662',label);
+    assert.equal(s.accountsUnresolved,true,label);
+    assert.match(String(s.accountsReason),reason,label);
+    for(const k of ['saleSolChangeLamports','otherAccountsRefundLamports','otherAccountsDepositLamports'])assert.equal(k in s,false,label+' '+k);
+  }
+  // No inner instructions reported while an account closed: it cannot be attributed.
+  const {sim:blind}=await run({accounts:[a],balances:bal},{innerInstructions:null});
+  assert.equal(blind.accountsUnresolved,true);
+});
+
+test('a resolved lookup table is read at or after the simulation slot, and its addresses are used in order',async()=>{
+  const a=extra();
+  const {sim:s,calls}=await run({accounts:[],lookup:{key:extra(),addresses:[a]},balances:{...baseBalances,[a]:[1350000,0]},slot:4242,inner:[tokenClose(a,wallet,wallet)]});
+  assert.equal(s.otherAccountsRefundLamports,'1350000');
+  assert.equal('accountsUnresolved' in s,false);
+  const read=calls.find(c=>c.method==='getMultipleAccounts')!;
+  assert.deepEqual(read.params[1],{encoding:'base64',commitment:'confirmed',minContextSlot:4242});
+});
+
+test('a sale that cannot be attributed is never shown as a win from the raw wallet change',async()=>{
+  const {shownVerdict,simulatedAdvantage,exitAnswer,previewGaps}=await import('../ui/model.ts');
+  // Like The Bull Toad: a quote of 2,758 lamports against a raw wallet change of +1,200,299.
+  const terms={accountDepositLamports:'2039280',quote:{outLamports:'2758',minOutLamports:null,networkFeeLamports:'5000',feesComplete:true},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}};
+  const raw={status:'passed' as const,solChangeLamports:'1200299'};
+  assert.equal(shownVerdict(terms,raw),'sell');
+  const unresolved={...raw,accountsUnresolved:true,accountsReason:'An address lookup table could not be read.'};
+  assert.equal(simulatedAdvantage(terms,unresolved),null);
+  assert.equal(shownVerdict(terms,unresolved),'unknown');
+  assert.equal(shownVerdict({...terms,quote:{...terms.quote,outLamports:'9000000'}},unresolved),'unknown');
+  assert.match(exitAnswer(terms,unresolved).certainty,/could not be attributed.*lookup table/);
+  assert.ok(previewGaps(terms,{available:false,reason:'x'},unresolved).some(g=>/could not be attributed/.test(g)));
+});
+
+test('a simulated win that loses at the slippage floor depends on the fill even when the source stays open',async()=>{
+  const {shownVerdict,minimumAdvantage}=await import('../ui/model.ts');
+  const terms={accountDepositLamports:'2039280',quote:{outLamports:'100000',minOutLamports:'50000',networkFeeLamports:'5000',feesComplete:true},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}};
+  // The quote says +100,000 ahead and +50,000 at the floor. The simulation shows only +20,000.
+  const s={status:'passed' as const,solChangeLamports:'20000'};
+  assert.equal(minimumAdvantage(terms,s),50000n-80000n);
+  assert.equal(shownVerdict(terms,s),'depends');
+  assert.equal(shownVerdict(terms,{status:'passed',solChangeLamports:'200000'}),'sell');
+});
+
+test('an exit order is refused when the quoted transaction is not paid and signed only by the wallet',async()=>{
+  await assert.rejects(exitOrder({wallet,source},deps({quote:order({transaction:swapBytes(other)})}).deps),/paid and signed only by this wallet/);
+  await assert.rejects(exitOrder({wallet,source},deps({quote:order({transaction:'AQID'})}).deps),/paid and signed only by this wallet/);
+  const twoSigners=Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:new PublicKey(wallet),recentBlockhash:blockhash,
+    instructions:[new TransactionInstruction({programId:new PublicKey(other),keys:[{pubkey:new PublicKey(source),isSigner:true,isWritable:true}],data:Buffer.alloc(0)})]}).compileToV0Message()).serialize()).toString('base64');
+  await assert.rejects(exitOrder({wallet,source},deps({quote:order({transaction:twoSigners})}).deps),/paid and signed only by this wallet/);
+});
+test('the RPC\'s own inner-instruction forms (parsed System and token, partially decoded program) are read the same way',async()=>{
+  const closed=extra(),made=extra(),m=extra(),pool=extra();
+  const parsed=(program:string,programId:string,type:string,info:Record<string,unknown>)=>({parsed:{type,info},program,programId,stackHeight:2});
+  const {sim:s}=await run({accounts:[closed,made,pool,pumpAccumulator],balances:{...baseBalances,[closed]:[682375,0],[made]:[0,2039280],[pool]:[5,5],[pumpAccumulator]:[1346200,0]},
+    innerRaw:[{index:0,instructions:[
+      parsed('spl-token',TOKEN,'closeAccount',{account:closed,destination:wallet,owner:wallet}),
+      parsed('system',SYS,'createAccount',{lamports:2039280,newAccount:made,owner:TOKEN,source:wallet,space:165}),
+      parsed('spl-token',TOKEN,'initializeAccount3',{account:made,mint:m,owner:wallet}),
+      {accounts:[wallet,pumpAccumulator,pool,PUMP],data:b58(Buffer.from([249,69,164,218,150,103,84,138])),programId:PUMP,stackHeight:2},
+    ]}]});
+  assert.equal(s.accountsUnresolved,undefined);
+  assert.equal(s.otherAccountsRefundLamports,String(682375+1346200));
+  assert.equal(s.otherAccountsDepositLamports,'2039280');
+  assert.equal('otherAccountsRefundPump' in s,false);
+  // A shape it cannot read leaves the sale without a figure.
+  const {sim:odd}=await run({accounts:[closed],balances:{...baseBalances,[closed]:[682375,0]},innerRaw:[{index:0,instructions:[{unknown:true}]}]});
+  assert.equal(odd.accountsUnresolved,true);
 });

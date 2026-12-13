@@ -1,0 +1,1621 @@
+{
+ "schema": "last-bid-recorded-check/2",
+ "source": "https://lastbid.gudman.xyz",
+ "readOnly": true,
+ "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+ "scannedAt": "2026-12-13T11:53:01.687Z",
+ "finishedAt": "2026-12-13T12:34:49.656Z",
+ "accountsLoaded": 8,
+ "accountsTotal": 6280,
+ "solUsd": {
+  "provider": "CoinGecko",
+  "micros": "57350000",
+  "at": "2026-12-13T12:09:07.000Z"
+ },
+ "rows": [
+  {
+   "row": {
+    "address": "124bZ74D1S9kBBmojKtcRhyzL2w6aKm6KU5Wuj5C9zCN",
+    "mint": "3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump",
+    "amount": "10968659163",
+    "decimals": 6,
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "state": "initialized",
+    "delegate": null,
+    "closeAuthority": null,
+    "lamports": 1513840,
+    "tokenExtensions": [
+     "immutableOwner"
+    ],
+    "status": "sellable",
+    "transfer": {
+     "kind": "ok",
+     "extensions": [
+      "metadataPointer",
+      "tokenMetadata"
+     ]
+    },
+    "quote": {
+     "kind": "sellable",
+     "outMicros": "17409",
+     "price": {
+      "micros": "57520000",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+      "at": "2026-12-13T11:52:27.000Z"
+     },
+     "outLamports": "302662",
+     "url": "https://api.jup.ag/swap/v2/order?inputMint=3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump&outputMint=So11111111111111111111111111111111111111112&amount=10968659163",
+     "at": "2026-12-13T11:52:54.631Z",
+     "status": 200
+    },
+    "pools": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "trades": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "purchase": {
+     "kind": "unknown",
+     "reason": "No matched buy in the examined records; may be incomplete"
+    },
+    "indexedPurchaseObserved": false,
+    "costMicros": null,
+    "lotDates": [],
+    "costSource": null,
+    "lots": [],
+    "evidence": {
+     "schema": "last-bid-evidence/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "mint": "3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump",
+     "source": "124bZ74D1S9kBBmojKtcRhyzL2w6aKm6KU5Wuj5C9zCN",
+     "amount": "10968659163",
+     "decimals": 6,
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "transfer": {
+      "kind": "ok",
+      "extensions": [
+       "metadataPointer",
+       "tokenMetadata"
+      ]
+     },
+     "quote": {
+      "kind": "sellable",
+      "outMicros": "17409",
+      "price": {
+       "micros": "57520000",
+       "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+       "at": "2026-12-13T11:52:27.000Z"
+      },
+      "outLamports": "302662",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump&outputMint=So11111111111111111111111111111111111111112&amount=10968659163",
+      "at": "2026-12-13T11:52:54.631Z",
+      "status": 200
+     },
+     "pools": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "trades": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "purchase": {
+      "kind": "unknown",
+      "reason": "No matched buy in the examined records; may be incomplete"
+     },
+     "cost": {
+      "costMicros": null,
+      "lotDates": [],
+      "costSource": null,
+      "lots": []
+     },
+     "thresholds": {
+      "dustMicros": "10000",
+      "poolMicros": "100000000",
+      "staleSecs": 604800
+     },
+     "checkedAt": "2026-12-13T11:52:55.019Z"
+    },
+    "evidenceHash": "cf0a9e48b14b7b6ea37159387340a393e0c0280ea39803d5ba3cbb77051a4579",
+    "marketComparison": {
+     "sourceAccount": "124bZ74D1S9kBBmojKtcRhyzL2w6aKm6KU5Wuj5C9zCN",
+     "mint": "3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump",
+     "amountRaw": "10968659163",
+     "decimals": 6,
+     "market": {
+      "available": true,
+      "source": "coingecko",
+      "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump?",
+      "at": "2026-12-13T11:52:54.174Z",
+      "status": 200,
+      "priceUsd": null,
+      "indexedPoolReservesUsd": "2673.35328678408859544576259652",
+      "volume24hUsd": "0.0",
+      "lastTradeAt": null
+     },
+     "bid": {
+      "kind": "quoted",
+      "source": "jupiter",
+      "outLamports": "302662",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump&outputMint=So11111111111111111111111111111111111111112&amount=10968659163",
+      "at": "2026-12-13T11:52:54.631Z",
+      "status": 200
+     },
+     "solUsd": {
+      "source": "coingecko",
+      "usd": "57.52",
+      "at": "2026-12-13T11:52:27.000Z",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true"
+     },
+     "observationGapMs": 457,
+     "markUsd": null,
+     "bidUsd": "0.01740911824",
+     "agreement": "unavailable",
+     "relation": null
+    }
+   },
+   "preview": {
+    "terms": {
+     "schema": "last-bid-exit/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "source": "124bZ74D1S9kBBmojKtcRhyzL2w6aKm6KU5Wuj5C9zCN",
+     "mint": "3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump",
+     "amount": "10968659163",
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "quote": {
+      "venue": "jupiter",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump&outputMint=So11111111111111111111111111111111111111112&amount=10968659163&taker=Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6&excludeRouters=jupiterz",
+      "requestId": "01a26f65-4030-778d-b6a1-f256d2f5d9e1",
+      "router": "metis",
+      "outLamports": "302662",
+      "minOutLamports": "299635",
+      "charges": [
+       {
+        "kind": "signature",
+        "lamports": "5000",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "priority",
+        "lamports": "718",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "rent",
+        "lamports": "0",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       }
+      ],
+      "networkFeeLamports": "5718",
+      "feesComplete": true,
+      "at": "2026-12-13T12:33:58.076Z"
+     },
+     "accountDepositLamports": "1513840",
+     "closeFeeLamports": "5000",
+     "burnAlternative": {
+      "proceedsLamports": "0",
+      "feeLamports": "5000",
+      "saleRecord": false
+     }
+    },
+    "market": {
+     "available": true,
+     "source": "coingecko",
+     "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/3CkfcWdAMi2w12xNuqzcSFG8HFWkbuMQdR2bFvGcpump",
+     "priceUrl": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+     "name": "ANTIDOTE",
+     "symbol": "ANTDOTE",
+     "priceUsd": null,
+     "reserveUsd": "2673.35328678408859544576259652",
+     "volume24hUsd": "0.0",
+     "lastTradeAt": null,
+     "markMicros": null,
+     "solUsdMicros": "57370000",
+     "solUsdAt": "2026-12-13T12:33:40.000Z",
+     "bidMicros": "17363",
+     "bidPercent": null,
+     "bidRelation": null,
+     "at": "2026-12-13T12:33:58.799Z"
+    },
+    "simulation": {
+     "status": "passed",
+     "solChangeLamports": "1501519",
+     "otherAccountsRefundLamports": "1346200",
+     "otherAccountsDepositLamports": "0",
+     "saleSolChangeLamports": "155319",
+     "otherAccountsRefundPump": true,
+     "feeLamports": "5718",
+     "sourceAfter": "0",
+     "unitsConsumed": 114951,
+     "at": "2026-12-13T12:33:58.426Z"
+    }
+   }
+  },
+  {
+   "row": {
+    "address": "128JFQ8Qi8sVnu5sikQpNWSL8tDJRcUQjWokbEfCJvSp",
+    "mint": "Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad",
+    "amount": "100000000",
+    "decimals": 6,
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "state": "initialized",
+    "delegate": null,
+    "closeAuthority": null,
+    "lamports": 1513840,
+    "tokenExtensions": [
+     "immutableOwner"
+    ],
+    "status": "market_signal",
+    "transfer": {
+     "kind": "ok",
+     "extensions": [
+      "metadataPointer",
+      "tokenMetadata"
+     ]
+    },
+    "quote": {
+     "kind": "dust",
+     "outMicros": "158",
+     "price": {
+      "micros": "57520000",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+      "at": "2026-12-13T11:52:27.000Z"
+     },
+     "outLamports": "2758",
+     "url": "https://api.jup.ag/swap/v2/order?inputMint=Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad&outputMint=So11111111111111111111111111111111111111112&amount=100000000",
+     "at": "2026-12-13T11:52:55.671Z",
+     "status": 200
+    },
+    "pools": {
+     "kind": "live",
+     "observed": [
+      {
+       "address": "FP3K9SQW1Gsb9awDM8pSwgpMkZPzuWByzvVzr6Eg83Cw",
+       "reserveMicros": "2183672000"
+      }
+     ],
+     "sources": [
+      "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad/pools?page=1"
+     ],
+     "at": "2026-12-13T11:52:56.201Z"
+    },
+    "trades": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "purchase": {
+     "kind": "unknown",
+     "reason": "No matched buy in the examined records; may be incomplete"
+    },
+    "indexedPurchaseObserved": false,
+    "costMicros": null,
+    "lotDates": [],
+    "costSource": null,
+    "lots": [],
+    "evidence": {
+     "schema": "last-bid-evidence/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "mint": "Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad",
+     "source": "128JFQ8Qi8sVnu5sikQpNWSL8tDJRcUQjWokbEfCJvSp",
+     "amount": "100000000",
+     "decimals": 6,
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "transfer": {
+      "kind": "ok",
+      "extensions": [
+       "metadataPointer",
+       "tokenMetadata"
+      ]
+     },
+     "quote": {
+      "kind": "dust",
+      "outMicros": "158",
+      "price": {
+       "micros": "57520000",
+       "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+       "at": "2026-12-13T11:52:27.000Z"
+      },
+      "outLamports": "2758",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad&outputMint=So11111111111111111111111111111111111111112&amount=100000000",
+      "at": "2026-12-13T11:52:55.671Z",
+      "status": 200
+     },
+     "pools": {
+      "kind": "live",
+      "observed": [
+       {
+        "address": "FP3K9SQW1Gsb9awDM8pSwgpMkZPzuWByzvVzr6Eg83Cw",
+        "reserveMicros": "2183672000"
+       }
+      ],
+      "sources": [
+       "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad/pools?page=1"
+      ],
+      "at": "2026-12-13T11:52:56.201Z"
+     },
+     "trades": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "purchase": {
+      "kind": "unknown",
+      "reason": "No matched buy in the examined records; may be incomplete"
+     },
+     "cost": {
+      "costMicros": null,
+      "lotDates": [],
+      "costSource": null,
+      "lots": []
+     },
+     "thresholds": {
+      "dustMicros": "10000",
+      "poolMicros": "100000000",
+      "staleSecs": 604800
+     },
+     "checkedAt": "2026-12-13T11:52:56.202Z"
+    },
+    "evidenceHash": "36722f70844d27dee846e774fc4364ecf64103b08894c301e9aa9d0cdf3be579",
+    "marketComparison": {
+     "sourceAccount": "128JFQ8Qi8sVnu5sikQpNWSL8tDJRcUQjWokbEfCJvSp",
+     "mint": "Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad",
+     "amountRaw": "100000000",
+     "decimals": 6,
+     "market": {
+      "available": true,
+      "source": "coingecko",
+      "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad?",
+      "at": "2026-12-13T11:52:55.439Z",
+      "status": 200,
+      "priceUsd": null,
+      "indexedPoolReservesUsd": "2329.74930097077512340058262463",
+      "volume24hUsd": "0.0",
+      "lastTradeAt": null
+     },
+     "bid": {
+      "kind": "quoted",
+      "source": "jupiter",
+      "outLamports": "2758",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad&outputMint=So11111111111111111111111111111111111111112&amount=100000000",
+      "at": "2026-12-13T11:52:55.671Z",
+      "status": 200
+     },
+     "solUsd": {
+      "source": "coingecko",
+      "usd": "57.52",
+      "at": "2026-12-13T11:52:27.000Z",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true"
+     },
+     "observationGapMs": 232,
+     "markUsd": null,
+     "bidUsd": "0.00015864016",
+     "agreement": "unavailable",
+     "relation": null
+    }
+   },
+   "preview": {
+    "terms": {
+     "schema": "last-bid-exit/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "source": "128JFQ8Qi8sVnu5sikQpNWSL8tDJRcUQjWokbEfCJvSp",
+     "mint": "Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad",
+     "amount": "100000000",
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "quote": {
+      "venue": "jupiter",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad&outputMint=So11111111111111111111111111111111111111112&amount=100000000&taker=Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6&excludeRouters=jupiterz",
+      "requestId": "01a26f65-53e1-7115-a8bf-f55cf50fa17f",
+      "router": "metis",
+      "outLamports": "2758",
+      "minOutLamports": "2730",
+      "charges": [
+       {
+        "kind": "signature",
+        "lamports": "5000",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "priority",
+        "lamports": "248",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "rent",
+        "lamports": "0",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       }
+      ],
+      "networkFeeLamports": "5248",
+      "feesComplete": true,
+      "at": "2026-12-13T12:34:03.106Z"
+     },
+     "accountDepositLamports": "1513840",
+     "closeFeeLamports": "5000",
+     "burnAlternative": {
+      "proceedsLamports": "0",
+      "feeLamports": "5000",
+      "saleRecord": false
+     }
+    },
+    "market": {
+     "available": true,
+     "source": "coingecko",
+     "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/Dw4SoebRVxMo7tGM2NcazxYVzUbykvPuxTk8dFPsboad",
+     "priceUrl": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+     "name": "The Bull Toad 🐂🐸",
+     "symbol": "BUAD",
+     "priceUsd": null,
+     "reserveUsd": "2329.74930097077512340058262463",
+     "volume24hUsd": "0.0",
+     "lastTradeAt": null,
+     "markMicros": null,
+     "solUsdMicros": "57370000",
+     "solUsdAt": "2026-12-13T12:33:40.000Z",
+     "bidMicros": "158",
+     "bidPercent": null,
+     "bidRelation": null,
+     "at": "2026-12-13T12:34:04.118Z"
+    },
+    "simulation": {
+     "status": "passed",
+     "solChangeLamports": "1202085",
+     "otherAccountsRefundLamports": "1346200",
+     "otherAccountsDepositLamports": "0",
+     "saleSolChangeLamports": "-144115",
+     "otherAccountsRefundPump": true,
+     "feeLamports": "5248",
+     "sourceAfter": "0",
+     "unitsConsumed": 108666,
+     "at": "2026-12-13T12:34:03.448Z"
+    }
+   }
+  },
+  {
+   "row": {
+    "address": "12MocCfVyhPRLvvsuSHcWNStnK9QaAm8AmckdP6mGTvk",
+    "mint": "BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump",
+    "amount": "40133375776",
+    "decimals": 6,
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "state": "initialized",
+    "delegate": null,
+    "closeAuthority": null,
+    "lamports": 1513840,
+    "tokenExtensions": [
+     "immutableOwner"
+    ],
+    "status": "sellable",
+    "transfer": {
+     "kind": "ok",
+     "extensions": [
+      "metadataPointer",
+      "tokenMetadata"
+     ]
+    },
+    "quote": {
+     "kind": "sellable",
+     "outMicros": "46831",
+     "price": {
+      "micros": "57520000",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+      "at": "2026-12-13T11:52:27.000Z"
+     },
+     "outLamports": "814185",
+     "url": "https://api.jup.ag/swap/v2/order?inputMint=BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump&outputMint=So11111111111111111111111111111111111111112&amount=40133375776",
+     "at": "2026-12-13T11:52:56.454Z",
+     "status": 200
+    },
+    "pools": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "trades": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "purchase": {
+     "kind": "unknown",
+     "reason": "No matched buy in the examined records; may be incomplete"
+    },
+    "indexedPurchaseObserved": false,
+    "costMicros": null,
+    "lotDates": [],
+    "costSource": null,
+    "lots": [],
+    "evidence": {
+     "schema": "last-bid-evidence/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "mint": "BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump",
+     "source": "12MocCfVyhPRLvvsuSHcWNStnK9QaAm8AmckdP6mGTvk",
+     "amount": "40133375776",
+     "decimals": 6,
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "transfer": {
+      "kind": "ok",
+      "extensions": [
+       "metadataPointer",
+       "tokenMetadata"
+      ]
+     },
+     "quote": {
+      "kind": "sellable",
+      "outMicros": "46831",
+      "price": {
+       "micros": "57520000",
+       "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+       "at": "2026-12-13T11:52:27.000Z"
+      },
+      "outLamports": "814185",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump&outputMint=So11111111111111111111111111111111111111112&amount=40133375776",
+      "at": "2026-12-13T11:52:56.454Z",
+      "status": 200
+     },
+     "pools": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "trades": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "purchase": {
+      "kind": "unknown",
+      "reason": "No matched buy in the examined records; may be incomplete"
+     },
+     "cost": {
+      "costMicros": null,
+      "lotDates": [],
+      "costSource": null,
+      "lots": []
+     },
+     "thresholds": {
+      "dustMicros": "10000",
+      "poolMicros": "100000000",
+      "staleSecs": 604800
+     },
+     "checkedAt": "2026-12-13T11:52:56.460Z"
+    },
+    "evidenceHash": "ee07e8654fbf48d71da8c788de4ccc81e9835f058f44cd8478b890909534d4c1",
+    "marketComparison": {
+     "sourceAccount": "12MocCfVyhPRLvvsuSHcWNStnK9QaAm8AmckdP6mGTvk",
+     "mint": "BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump",
+     "amountRaw": "40133375776",
+     "decimals": 6,
+     "market": {
+      "available": true,
+      "source": "coingecko",
+      "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump?",
+      "at": "2026-12-13T11:52:56.507Z",
+      "status": 200,
+      "priceUsd": null,
+      "indexedPoolReservesUsd": "442.03653596093561499238667572",
+      "volume24hUsd": "0.0",
+      "lastTradeAt": null
+     },
+     "bid": {
+      "kind": "quoted",
+      "source": "jupiter",
+      "outLamports": "814185",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump&outputMint=So11111111111111111111111111111111111111112&amount=40133375776",
+      "at": "2026-12-13T11:52:56.454Z",
+      "status": 200
+     },
+     "solUsd": {
+      "source": "coingecko",
+      "usd": "57.52",
+      "at": "2026-12-13T11:52:27.000Z",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true"
+     },
+     "observationGapMs": 53,
+     "markUsd": null,
+     "bidUsd": "0.0468319212",
+     "agreement": "unavailable",
+     "relation": null
+    }
+   },
+   "preview": {
+    "terms": {
+     "schema": "last-bid-exit/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "source": "12MocCfVyhPRLvvsuSHcWNStnK9QaAm8AmckdP6mGTvk",
+     "mint": "BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump",
+     "amount": "40133375776",
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "quote": {
+      "venue": "jupiter",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump&outputMint=So11111111111111111111111111111111111111112&amount=40133375776&taker=Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6&excludeRouters=jupiterz",
+      "requestId": "01a26f65-6794-77bd-a6c6-a31f17310320",
+      "router": "metis",
+      "outLamports": "814185",
+      "minOutLamports": "806043",
+      "charges": [
+       {
+        "kind": "signature",
+        "lamports": "5000",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "priority",
+        "lamports": "1320",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "rent",
+        "lamports": "0",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       }
+      ],
+      "networkFeeLamports": "6320",
+      "feesComplete": true,
+      "at": "2026-12-13T12:34:08.136Z"
+     },
+     "accountDepositLamports": "1513840",
+     "closeFeeLamports": "5000",
+     "burnAlternative": {
+      "proceedsLamports": "0",
+      "feeLamports": "5000",
+      "saleRecord": false
+     }
+    },
+    "market": {
+     "available": true,
+     "source": "coingecko",
+     "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/BDGnbD97TzzS7hQeDsqTj4XVY2BqenNE6SBKkWgvpump",
+     "priceUrl": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+     "name": "Stockcat",
+     "symbol": "Stockcat",
+     "priceUsd": null,
+     "reserveUsd": "442.03653596093561499238667572",
+     "volume24hUsd": "0.0",
+     "lastTradeAt": null,
+     "markMicros": null,
+     "solUsdMicros": "57370000",
+     "solUsdAt": "2026-12-13T12:33:40.000Z",
+     "bidMicros": "46709",
+     "bidPercent": null,
+     "bidRelation": null,
+     "at": "2026-12-13T12:34:10.216Z"
+    },
+    "simulation": {
+     "status": "passed",
+     "solChangeLamports": "1490240",
+     "otherAccountsRefundLamports": "682375",
+     "otherAccountsDepositLamports": "0",
+     "saleSolChangeLamports": "807865",
+     "feeLamports": "6320",
+     "sourceAfter": "0",
+     "unitsConsumed": 105781,
+     "at": "2026-12-13T12:34:08.455Z"
+    }
+   }
+  },
+  {
+   "row": {
+    "address": "12ZUnBEM9U3fSDqKVwqbtvz13deWMhZXYJq5ZXQ4GV6X",
+    "mint": "ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump",
+    "amount": "17000000000",
+    "decimals": 6,
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "state": "initialized",
+    "delegate": null,
+    "closeAuthority": null,
+    "lamports": 1513840,
+    "tokenExtensions": [
+     "immutableOwner"
+    ],
+    "status": "sellable",
+    "transfer": {
+     "kind": "ok",
+     "extensions": [
+      "metadataPointer",
+      "tokenMetadata"
+     ]
+    },
+    "quote": {
+     "kind": "sellable",
+     "outMicros": "26976",
+     "price": {
+      "micros": "57520000",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+      "at": "2026-12-13T11:52:27.000Z"
+     },
+     "outLamports": "468986",
+     "url": "https://api.jup.ag/swap/v2/order?inputMint=ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump&outputMint=So11111111111111111111111111111111111111112&amount=17000000000",
+     "at": "2026-12-13T11:52:56.779Z",
+     "status": 200
+    },
+    "pools": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "trades": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "purchase": {
+     "kind": "unknown",
+     "reason": "No matched buy in the examined records; may be incomplete"
+    },
+    "indexedPurchaseObserved": false,
+    "costMicros": null,
+    "lotDates": [],
+    "costSource": null,
+    "lots": [],
+    "evidence": {
+     "schema": "last-bid-evidence/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "mint": "ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump",
+     "source": "12ZUnBEM9U3fSDqKVwqbtvz13deWMhZXYJq5ZXQ4GV6X",
+     "amount": "17000000000",
+     "decimals": 6,
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "transfer": {
+      "kind": "ok",
+      "extensions": [
+       "metadataPointer",
+       "tokenMetadata"
+      ]
+     },
+     "quote": {
+      "kind": "sellable",
+      "outMicros": "26976",
+      "price": {
+       "micros": "57520000",
+       "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+       "at": "2026-12-13T11:52:27.000Z"
+      },
+      "outLamports": "468986",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump&outputMint=So11111111111111111111111111111111111111112&amount=17000000000",
+      "at": "2026-12-13T11:52:56.779Z",
+      "status": 200
+     },
+     "pools": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "trades": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "purchase": {
+      "kind": "unknown",
+      "reason": "No matched buy in the examined records; may be incomplete"
+     },
+     "cost": {
+      "costMicros": null,
+      "lotDates": [],
+      "costSource": null,
+      "lots": []
+     },
+     "thresholds": {
+      "dustMicros": "10000",
+      "poolMicros": "100000000",
+      "staleSecs": 604800
+     },
+     "checkedAt": "2026-12-13T11:52:56.783Z"
+    },
+    "evidenceHash": "02385176fc2f27b801d23fdb7ee68b613ccba0fdcc231f244d9b41785485303a",
+    "marketComparison": {
+     "sourceAccount": "12ZUnBEM9U3fSDqKVwqbtvz13deWMhZXYJq5ZXQ4GV6X",
+     "mint": "ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump",
+     "amountRaw": "17000000000",
+     "decimals": 6,
+     "market": {
+      "available": true,
+      "source": "coingecko",
+      "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump?",
+      "at": "2026-12-13T11:52:56.847Z",
+      "status": 200,
+      "priceUsd": null,
+      "indexedPoolReservesUsd": "1611.26011460807785307",
+      "volume24hUsd": "0.0",
+      "lastTradeAt": null
+     },
+     "bid": {
+      "kind": "quoted",
+      "source": "jupiter",
+      "outLamports": "468986",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump&outputMint=So11111111111111111111111111111111111111112&amount=17000000000",
+      "at": "2026-12-13T11:52:56.779Z",
+      "status": 200
+     },
+     "solUsd": {
+      "source": "coingecko",
+      "usd": "57.52",
+      "at": "2026-12-13T11:52:27.000Z",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true"
+     },
+     "observationGapMs": 68,
+     "markUsd": null,
+     "bidUsd": "0.02697607472",
+     "agreement": "unavailable",
+     "relation": null
+    }
+   },
+   "preview": {
+    "terms": {
+     "schema": "last-bid-exit/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "source": "12ZUnBEM9U3fSDqKVwqbtvz13deWMhZXYJq5ZXQ4GV6X",
+     "mint": "ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump",
+     "amount": "17000000000",
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "quote": {
+      "venue": "jupiter",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump&outputMint=So11111111111111111111111111111111111111112&amount=17000000000&taker=Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6&excludeRouters=jupiterz",
+      "requestId": "01a26f65-80ce-725f-b531-50d90574de16",
+      "router": "metis",
+      "outLamports": "468986",
+      "minOutLamports": "464296",
+      "charges": [
+       {
+        "kind": "signature",
+        "lamports": "5000",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "priority",
+        "lamports": "246",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "rent",
+        "lamports": "0",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       }
+      ],
+      "networkFeeLamports": "5246",
+      "feesComplete": true,
+      "at": "2026-12-13T12:34:14.616Z"
+     },
+     "accountDepositLamports": "1513840",
+     "closeFeeLamports": "5000",
+     "burnAlternative": {
+      "proceedsLamports": "0",
+      "feeLamports": "5000",
+      "saleRecord": false
+     }
+    },
+    "market": {
+     "available": true,
+     "source": "coingecko",
+     "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/ENvFGkmHg8c8P8ogvUByBUNhfZGAdfZyhLRXMGkQpump",
+     "priceUrl": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+     "name": "Billionamine",
+     "symbol": "BILLION",
+     "priceUsd": null,
+     "reserveUsd": "1611.26011460807785307",
+     "volume24hUsd": "0.0",
+     "lastTradeAt": null,
+     "markMicros": null,
+     "solUsdMicros": "57370000",
+     "solUsdAt": "2026-12-13T12:33:40.000Z",
+     "bidMicros": "26905",
+     "bidPercent": null,
+     "bidRelation": null,
+     "at": "2026-12-13T12:34:15.647Z"
+    },
+    "simulation": {
+     "status": "passed",
+     "solChangeLamports": "1809940",
+     "otherAccountsRefundLamports": "1346200",
+     "otherAccountsDepositLamports": "0",
+     "saleSolChangeLamports": "463740",
+     "otherAccountsRefundPump": true,
+     "feeLamports": "5246",
+     "sourceAfter": "0",
+     "unitsConsumed": 92909,
+     "at": "2026-12-13T12:34:14.985Z"
+    }
+   }
+  },
+  {
+   "row": {
+    "address": "13DPdR96UieevP7wpaxHD1izoMUvJhTaxGMcNR53i5KU",
+    "mint": "G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump",
+    "amount": "4000000",
+    "decimals": 6,
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "state": "initialized",
+    "delegate": null,
+    "closeAuthority": null,
+    "lamports": 1513840,
+    "tokenExtensions": [
+     "immutableOwner"
+    ],
+    "status": "market_signal",
+    "transfer": {
+     "kind": "ok",
+     "extensions": [
+      "metadataPointer",
+      "tokenMetadata"
+     ]
+    },
+    "quote": {
+     "kind": "dust",
+     "outMicros": "5",
+     "price": {
+      "micros": "57520000",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+      "at": "2026-12-13T11:52:27.000Z"
+     },
+     "outLamports": "95",
+     "url": "https://api.jup.ag/swap/v2/order?inputMint=G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump&outputMint=So11111111111111111111111111111111111111112&amount=4000000",
+     "at": "2026-12-13T11:52:57.491Z",
+     "status": 200
+    },
+    "pools": {
+     "kind": "live",
+     "observed": [
+      {
+       "address": "8gcHgiSMbF7R4CEzHgHJTKSy41kJthaPnATCquapwPCT",
+       "reserveMicros": "2747438000"
+      }
+     ],
+     "sources": [
+      "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump/pools?page=1"
+     ],
+     "at": "2026-12-13T11:52:57.772Z"
+    },
+    "trades": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "purchase": {
+     "kind": "unknown",
+     "reason": "No matched buy in the examined records; may be incomplete"
+    },
+    "indexedPurchaseObserved": false,
+    "costMicros": null,
+    "lotDates": [],
+    "costSource": null,
+    "lots": [],
+    "evidence": {
+     "schema": "last-bid-evidence/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "mint": "G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump",
+     "source": "13DPdR96UieevP7wpaxHD1izoMUvJhTaxGMcNR53i5KU",
+     "amount": "4000000",
+     "decimals": 6,
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "transfer": {
+      "kind": "ok",
+      "extensions": [
+       "metadataPointer",
+       "tokenMetadata"
+      ]
+     },
+     "quote": {
+      "kind": "dust",
+      "outMicros": "5",
+      "price": {
+       "micros": "57520000",
+       "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+       "at": "2026-12-13T11:52:27.000Z"
+      },
+      "outLamports": "95",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump&outputMint=So11111111111111111111111111111111111111112&amount=4000000",
+      "at": "2026-12-13T11:52:57.491Z",
+      "status": 200
+     },
+     "pools": {
+      "kind": "live",
+      "observed": [
+       {
+        "address": "8gcHgiSMbF7R4CEzHgHJTKSy41kJthaPnATCquapwPCT",
+        "reserveMicros": "2747438000"
+       }
+      ],
+      "sources": [
+       "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump/pools?page=1"
+      ],
+      "at": "2026-12-13T11:52:57.772Z"
+     },
+     "trades": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "purchase": {
+      "kind": "unknown",
+      "reason": "No matched buy in the examined records; may be incomplete"
+     },
+     "cost": {
+      "costMicros": null,
+      "lotDates": [],
+      "costSource": null,
+      "lots": []
+     },
+     "thresholds": {
+      "dustMicros": "10000",
+      "poolMicros": "100000000",
+      "staleSecs": 604800
+     },
+     "checkedAt": "2026-12-13T11:52:57.773Z"
+    },
+    "evidenceHash": "8ab95a8e8de77c842c8e9e4deff2c8c5f7720f2dce2e7578d61ce44b9fb75d79",
+    "marketComparison": {
+     "sourceAccount": "13DPdR96UieevP7wpaxHD1izoMUvJhTaxGMcNR53i5KU",
+     "mint": "G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump",
+     "amountRaw": "4000000",
+     "decimals": 6,
+     "market": {
+      "available": true,
+      "source": "coingecko",
+      "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump?",
+      "at": "2026-12-13T11:52:57.587Z",
+      "status": 200,
+      "priceUsd": null,
+      "indexedPoolReservesUsd": "2202.7102144668482336943324182",
+      "volume24hUsd": "0.0",
+      "lastTradeAt": null
+     },
+     "bid": {
+      "kind": "quoted",
+      "source": "jupiter",
+      "outLamports": "95",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump&outputMint=So11111111111111111111111111111111111111112&amount=4000000",
+      "at": "2026-12-13T11:52:57.491Z",
+      "status": 200
+     },
+     "solUsd": {
+      "source": "coingecko",
+      "usd": "57.52",
+      "at": "2026-12-13T11:52:27.000Z",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true"
+     },
+     "observationGapMs": 96,
+     "markUsd": null,
+     "bidUsd": "0.0000054644",
+     "agreement": "unavailable",
+     "relation": null
+    }
+   },
+   "preview": {
+    "terms": {
+     "schema": "last-bid-exit/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "source": "13DPdR96UieevP7wpaxHD1izoMUvJhTaxGMcNR53i5KU",
+     "mint": "G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump",
+     "amount": "4000000",
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "quote": {
+      "venue": "jupiter",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump&outputMint=So11111111111111111111111111111111111111112&amount=4000000&taker=Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6&excludeRouters=jupiterz",
+      "requestId": "01a26f65-9793-745a-bb1e-92df7d43820d",
+      "router": "metis",
+      "outLamports": "95",
+      "minOutLamports": "94",
+      "charges": [
+       {
+        "kind": "signature",
+        "lamports": "5000",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "priority",
+        "lamports": "283",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "rent",
+        "lamports": "0",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       }
+      ],
+      "networkFeeLamports": "5283",
+      "feesComplete": true,
+      "at": "2026-12-13T12:34:20.436Z"
+     },
+     "accountDepositLamports": "1513840",
+     "closeFeeLamports": "5000",
+     "burnAlternative": {
+      "proceedsLamports": "0",
+      "feeLamports": "5000",
+      "saleRecord": false
+     }
+    },
+    "market": {
+     "available": true,
+     "source": "coingecko",
+     "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/G47yFth1TM5Z6e85R1VFPZQujeBTwHgSLadV1J3Ppump",
+     "priceUrl": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+     "name": "wifbiketyson",
+     "symbol": "wifbike",
+     "priceUsd": null,
+     "reserveUsd": "2202.7102144668482336943324182",
+     "volume24hUsd": "0.0",
+     "lastTradeAt": null,
+     "markMicros": null,
+     "solUsdMicros": "57360000",
+     "solUsdAt": "2026-12-13T12:34:08.000Z",
+     "bidMicros": "5",
+     "bidPercent": null,
+     "bidRelation": null,
+     "at": "2026-12-13T12:34:21.236Z"
+    },
+    "simulation": {
+     "status": "passed",
+     "solChangeLamports": "677187",
+     "otherAccountsRefundLamports": "682375",
+     "otherAccountsDepositLamports": "0",
+     "saleSolChangeLamports": "-5188",
+     "feeLamports": "5283",
+     "sourceAfter": "0",
+     "unitsConsumed": 101779,
+     "at": "2026-12-13T12:34:20.746Z"
+    }
+   }
+  },
+  {
+   "row": {
+    "address": "13QW3L2iXGQko1YvSnpye7McW7w3EyYHUUti1vnBnxNt",
+    "mint": "86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump",
+    "amount": "10000000",
+    "decimals": 6,
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "state": "initialized",
+    "delegate": null,
+    "closeAuthority": null,
+    "lamports": 1513840,
+    "tokenExtensions": [
+     "immutableOwner"
+    ],
+    "status": "market_signal",
+    "transfer": {
+     "kind": "ok",
+     "extensions": [
+      "metadataPointer",
+      "tokenMetadata"
+     ]
+    },
+    "quote": {
+     "kind": "dust",
+     "outMicros": "11",
+     "price": {
+      "micros": "57520000",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+      "at": "2026-12-13T11:52:27.000Z"
+     },
+     "outLamports": "201",
+     "url": "https://api.jup.ag/swap/v2/order?inputMint=86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump&outputMint=So11111111111111111111111111111111111111112&amount=10000000",
+     "at": "2026-12-13T11:52:58.205Z",
+     "status": 200
+    },
+    "pools": {
+     "kind": "live",
+     "observed": [
+      {
+       "address": "3BWZeiMsnuxAsm7Bph5iPVxJutBhFqP7AkHsKRr8SL52",
+       "reserveMicros": "1535063700"
+      }
+     ],
+     "sources": [
+      "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump/pools?page=1"
+     ],
+     "at": "2026-12-13T11:52:59.084Z"
+    },
+    "trades": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "purchase": {
+     "kind": "unknown",
+     "reason": "No matched buy in the examined records; may be incomplete"
+    },
+    "indexedPurchaseObserved": false,
+    "costMicros": null,
+    "lotDates": [],
+    "costSource": null,
+    "lots": [],
+    "evidence": {
+     "schema": "last-bid-evidence/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "mint": "86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump",
+     "source": "13QW3L2iXGQko1YvSnpye7McW7w3EyYHUUti1vnBnxNt",
+     "amount": "10000000",
+     "decimals": 6,
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "transfer": {
+      "kind": "ok",
+      "extensions": [
+       "metadataPointer",
+       "tokenMetadata"
+      ]
+     },
+     "quote": {
+      "kind": "dust",
+      "outMicros": "11",
+      "price": {
+       "micros": "57520000",
+       "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+       "at": "2026-12-13T11:52:27.000Z"
+      },
+      "outLamports": "201",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump&outputMint=So11111111111111111111111111111111111111112&amount=10000000",
+      "at": "2026-12-13T11:52:58.205Z",
+      "status": 200
+     },
+     "pools": {
+      "kind": "live",
+      "observed": [
+       {
+        "address": "3BWZeiMsnuxAsm7Bph5iPVxJutBhFqP7AkHsKRr8SL52",
+        "reserveMicros": "1535063700"
+       }
+      ],
+      "sources": [
+       "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump/pools?page=1"
+      ],
+      "at": "2026-12-13T11:52:59.084Z"
+     },
+     "trades": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "purchase": {
+      "kind": "unknown",
+      "reason": "No matched buy in the examined records; may be incomplete"
+     },
+     "cost": {
+      "costMicros": null,
+      "lotDates": [],
+      "costSource": null,
+      "lots": []
+     },
+     "thresholds": {
+      "dustMicros": "10000",
+      "poolMicros": "100000000",
+      "staleSecs": 604800
+     },
+     "checkedAt": "2026-12-13T11:52:59.089Z"
+    },
+    "evidenceHash": "5770bdaaeaffc5f8767219fecb088d0c86c36999bbd2ae4aba3cd382c7de362d",
+    "marketComparison": {
+     "sourceAccount": "13QW3L2iXGQko1YvSnpye7McW7w3EyYHUUti1vnBnxNt",
+     "mint": "86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump",
+     "amountRaw": "10000000",
+     "decimals": 6,
+     "market": {
+      "available": true,
+      "source": "coingecko",
+      "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump?",
+      "at": "2026-12-13T11:52:58.222Z",
+      "status": 200,
+      "priceUsd": null,
+      "indexedPoolReservesUsd": "494.63661158479658984850164",
+      "volume24hUsd": "0.0",
+      "lastTradeAt": null
+     },
+     "bid": {
+      "kind": "quoted",
+      "source": "jupiter",
+      "outLamports": "201",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump&outputMint=So11111111111111111111111111111111111111112&amount=10000000",
+      "at": "2026-12-13T11:52:58.205Z",
+      "status": 200
+     },
+     "solUsd": {
+      "source": "coingecko",
+      "usd": "57.52",
+      "at": "2026-12-13T11:52:27.000Z",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true"
+     },
+     "observationGapMs": 17,
+     "markUsd": null,
+     "bidUsd": "0.00001156152",
+     "agreement": "unavailable",
+     "relation": null
+    }
+   },
+   "preview": {
+    "terms": {
+     "schema": "last-bid-exit/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "source": "13QW3L2iXGQko1YvSnpye7McW7w3EyYHUUti1vnBnxNt",
+     "mint": "86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump",
+     "amount": "10000000",
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "quote": {
+      "venue": "jupiter",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump&outputMint=So11111111111111111111111111111111111111112&amount=10000000&taker=Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6&excludeRouters=jupiterz",
+      "requestId": "01a26f65-a8d2-7059-bef0-1e5f01c773f1",
+      "router": "metis",
+      "outLamports": "201",
+      "minOutLamports": "198",
+      "charges": [
+       {
+        "kind": "signature",
+        "lamports": "5000",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "priority",
+        "lamports": "269",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "rent",
+        "lamports": "0",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       }
+      ],
+      "networkFeeLamports": "5269",
+      "feesComplete": true,
+      "at": "2026-12-13T12:34:24.776Z"
+     },
+     "accountDepositLamports": "1513840",
+     "closeFeeLamports": "5000",
+     "burnAlternative": {
+      "proceedsLamports": "0",
+      "feeLamports": "5000",
+      "saleRecord": false
+     }
+    },
+    "market": {
+     "available": true,
+     "source": "coingecko",
+     "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/86FRYUnaNEh37pMctTZFKQtATbXizTC381JyrNjCpump",
+     "priceUrl": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+     "name": "people out of resources",
+     "symbol": "POOR",
+     "priceUsd": null,
+     "reserveUsd": "494.63661158479658984850164",
+     "volume24hUsd": "0.0",
+     "lastTradeAt": null,
+     "markMicros": null,
+     "solUsdMicros": "57360000",
+     "solUsdAt": "2026-12-13T12:34:08.000Z",
+     "bidMicros": "11",
+     "bidPercent": null,
+     "bidRelation": null,
+     "at": "2026-12-13T12:34:25.137Z"
+    },
+    "simulation": {
+     "status": "passed",
+     "solChangeLamports": "677307",
+     "otherAccountsRefundLamports": "682375",
+     "otherAccountsDepositLamports": "0",
+     "saleSolChangeLamports": "-5068",
+     "feeLamports": "5269",
+     "sourceAfter": "0",
+     "unitsConsumed": 103125,
+     "at": "2026-12-13T12:34:25.106Z"
+    }
+   }
+  },
+  {
+   "row": {
+    "address": "13T7XyviYvHttw9eTFELRVcEd342GFHPa2eS9QEgUgfA",
+    "mint": "7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump",
+    "amount": "10000000000000",
+    "decimals": 6,
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "state": "initialized",
+    "delegate": null,
+    "closeAuthority": null,
+    "lamports": 1513840,
+    "tokenExtensions": [
+     "immutableOwner"
+    ],
+    "status": "sellable",
+    "transfer": {
+     "kind": "ok",
+     "extensions": [
+      "metadataPointer",
+      "tokenMetadata"
+     ]
+    },
+    "quote": {
+     "kind": "sellable",
+     "outMicros": "733440",
+     "price": {
+      "micros": "57520000",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+      "at": "2026-12-13T11:52:27.000Z"
+     },
+     "outLamports": "12751052",
+     "url": "https://api.jup.ag/swap/v2/order?inputMint=7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump&outputMint=So11111111111111111111111111111111111111112&amount=10000000000000",
+     "at": "2026-12-13T11:52:59.852Z",
+     "status": 200
+    },
+    "pools": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "trades": {
+     "kind": "unknown",
+     "reason": "Not queried: no actionable no-route or dust quote"
+    },
+    "purchase": {
+     "kind": "unknown",
+     "reason": "No matched buy in the examined records; may be incomplete"
+    },
+    "indexedPurchaseObserved": false,
+    "costMicros": null,
+    "lotDates": [],
+    "costSource": null,
+    "lots": [],
+    "evidence": {
+     "schema": "last-bid-evidence/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "mint": "7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump",
+     "source": "13T7XyviYvHttw9eTFELRVcEd342GFHPa2eS9QEgUgfA",
+     "amount": "10000000000000",
+     "decimals": 6,
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "transfer": {
+      "kind": "ok",
+      "extensions": [
+       "metadataPointer",
+       "tokenMetadata"
+      ]
+     },
+     "quote": {
+      "kind": "sellable",
+      "outMicros": "733440",
+      "price": {
+       "micros": "57520000",
+       "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+       "at": "2026-12-13T11:52:27.000Z"
+      },
+      "outLamports": "12751052",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump&outputMint=So11111111111111111111111111111111111111112&amount=10000000000000",
+      "at": "2026-12-13T11:52:59.852Z",
+      "status": 200
+     },
+     "pools": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "trades": {
+      "kind": "unknown",
+      "reason": "Not queried: no actionable no-route or dust quote"
+     },
+     "purchase": {
+      "kind": "unknown",
+      "reason": "No matched buy in the examined records; may be incomplete"
+     },
+     "cost": {
+      "costMicros": null,
+      "lotDates": [],
+      "costSource": null,
+      "lots": []
+     },
+     "thresholds": {
+      "dustMicros": "10000",
+      "poolMicros": "100000000",
+      "staleSecs": 604800
+     },
+     "checkedAt": "2026-12-13T11:52:59.852Z"
+    },
+    "evidenceHash": "206095faa2ab34e34f81e6e8e880f887393018e0c1cbe7a7217b75ad153d2fa4",
+    "marketComparison": {
+     "sourceAccount": "13T7XyviYvHttw9eTFELRVcEd342GFHPa2eS9QEgUgfA",
+     "mint": "7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump",
+     "amountRaw": "10000000000000",
+     "decimals": 6,
+     "market": {
+      "available": true,
+      "source": "coingecko",
+      "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump?",
+      "at": "2026-12-13T11:52:59.937Z",
+      "status": 200,
+      "priceUsd": null,
+      "indexedPoolReservesUsd": "1462.3875007105783836251025",
+      "volume24hUsd": "0.0",
+      "lastTradeAt": null
+     },
+     "bid": {
+      "kind": "quoted",
+      "source": "jupiter",
+      "outLamports": "12751052",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump&outputMint=So11111111111111111111111111111111111111112&amount=10000000000000",
+      "at": "2026-12-13T11:52:59.852Z",
+      "status": 200
+     },
+     "solUsd": {
+      "source": "coingecko",
+      "usd": "57.52",
+      "at": "2026-12-13T11:52:27.000Z",
+      "url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true"
+     },
+     "observationGapMs": 85,
+     "markUsd": null,
+     "bidUsd": "0.73344051104",
+     "agreement": "unavailable",
+     "relation": null
+    }
+   },
+   "preview": {
+    "terms": {
+     "schema": "last-bid-exit/1",
+     "mode": "mainnet-readonly",
+     "wallet": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+     "source": "13T7XyviYvHttw9eTFELRVcEd342GFHPa2eS9QEgUgfA",
+     "mint": "7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump",
+     "amount": "10000000000000",
+     "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+     "quote": {
+      "venue": "jupiter",
+      "url": "https://api.jup.ag/swap/v2/order?inputMint=7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump&outputMint=So11111111111111111111111111111111111111112&amount=10000000000000&taker=Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6&excludeRouters=jupiterz",
+      "requestId": "01a26f65-b8ae-774d-acda-2bc0647fdbb7",
+      "router": "metis",
+      "outLamports": "12768930",
+      "minOutLamports": "12641240",
+      "charges": [
+       {
+        "kind": "signature",
+        "lamports": "5000",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "priority",
+        "lamports": "62534",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       },
+       {
+        "kind": "rent",
+        "lamports": "754475",
+        "payer": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6"
+       }
+      ],
+      "networkFeeLamports": "822009",
+      "feesComplete": true,
+      "at": "2026-12-13T12:34:28.767Z"
+     },
+     "accountDepositLamports": "1513840",
+     "closeFeeLamports": "5000",
+     "burnAlternative": {
+      "proceedsLamports": "0",
+      "feeLamports": "5000",
+      "saleRecord": false
+     }
+    },
+    "market": {
+     "available": true,
+     "source": "coingecko",
+     "url": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/7kNdUNKF2Biq5Bb7Kcan61sk74uGCczJK5qwSrrJpump",
+     "priceUrl": "https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true",
+     "name": "UpsidedownAnsem",
+     "symbol": "USDA",
+     "priceUsd": null,
+     "reserveUsd": "1462.3875007105783836251025",
+     "volume24hUsd": "0.0",
+     "lastTradeAt": null,
+     "markMicros": null,
+     "solUsdMicros": "57360000",
+     "solUsdAt": "2026-12-13T12:34:08.000Z",
+     "bidMicros": "732425",
+     "bidPercent": null,
+     "bidRelation": null,
+     "at": "2026-12-13T12:34:29.266Z"
+    },
+    "simulation": {
+     "status": "passed",
+     "solChangeLamports": "11331598",
+     "otherAccountsRefundLamports": "2028575",
+     "otherAccountsDepositLamports": "767350",
+     "saleSolChangeLamports": "10070373",
+     "feeLamports": "67534",
+     "sourceAfter": "0",
+     "unitsConsumed": 438234,
+     "at": "2026-12-13T12:34:29.106Z"
+    }
+   }
+  }
+ ]
+}
