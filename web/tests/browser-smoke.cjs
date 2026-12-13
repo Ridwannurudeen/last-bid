@@ -140,31 +140,45 @@ const assert=require('node:assert/strict');
     await signing.getByText('0.0000012 SOL ahead of selling.',{exact:true}).waitFor();
     await signing.getByText('The unsigned simulation passed. No sale has been made.',{exact:true}).waitFor();
     assert.equal(await signing.getByText('Quoted proceeds',{exact:true}).isVisible(),false);
-    await signing.getByText('Show comparison details').click();
+    await signing.getByText('Show exact figures and comparison details').click();
     await signing.getByText('Quoted proceeds',{exact:true}).waitFor();
     assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
+    // The explanation comes first: both sides, the deposit once, and the market reason. Nothing signable is offered yet.
+    for(const text of ['If you burn','If you sell','Account deposit, back either way','What the market showed'])await signing.getByText(text,{exact:true}).first().waitFor();
+    assert.equal(await signing.getByRole('button',{name:/Sell anyway|Continue to wallet/}).count(),0,'no signing step before the review');
+    const reviewButton=signing.getByRole('button',{name:'Review sale in my wallet'});
+    assert.equal(await reviewButton.count(),1);
+    assert.equal(await reviewButton.getAttribute('class'),'secondary','a burn verdict is a quiet button');
+    await reviewButton.click();
     const sellAnyway=signing.getByRole('button',{name:'Sell anyway',exact:true});
     assert.equal(await sellAnyway.count(),1,'a burn verdict requires an explicit override');
     assert.equal(await sellAnyway.getAttribute('class'),'secondary');
+    await signing.getByText('Two wallet approvals follow.',{exact:true}).waitFor();
     assert.equal(await signing.getByRole('button',{name:/Sell in wallet/}).count(),0);
+    await signing.getByRole('button',{name:'Back',exact:true}).click();
     for(const [feesComplete,simulation,minimum,reason] of [
       [false,{status:'passed',solChangeLamports:'34000'},'30000',/Fees are incomplete/],
       [true,{status:'passed',solChangeLamports:null},'30000',/did not report.*SOL change/],
       [true,{status:'passed',solChangeLamports:'34000'},'5000',/The final price could change the answer/],
       [true,{status:'failed',solChangeLamports:null},'30000',/This sale failed simulation/],
     ]){
-      await signing.getByRole('button',{name:'Cancel'}).click();
+      await signing.getByRole('button',{name:'Leave it alone'}).click();
       orderEvidence={...evidence,quote:{...quote,feesComplete,minOutLamports:minimum}};
       orderSimulation=simulation;
       await configured.getByRole('button',{name:'Check the last bid',exact:true}).click();
       await signing.getByText(reason).waitFor();
       assert.equal(await signing.getByRole('button',{name:/Sell in wallet/}).count(),0);
       if(simulation.status==='failed'){
-        assert.equal(await sellAnyway.count(),0);
+        assert.equal(await reviewButton.count(),0);
         assert.equal(await signing.getByRole('button',{name:'Sale unavailable'}).isDisabled(),true);
+        await signing.getByText(/cannot be approved as a normal sale/).waitFor();
       }else{
+        assert.equal(await reviewButton.getAttribute('class'),'secondary');
+        assert.equal(await reviewButton.isEnabled(),true);
+        await reviewButton.click();
         assert.equal(await sellAnyway.getAttribute('class'),'secondary');
         assert.equal(await sellAnyway.isEnabled(),true);
+        await signing.getByRole('button',{name:'Back',exact:true}).click();
       }
     }
     assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
@@ -183,6 +197,7 @@ const assert=require('node:assert/strict');
       wallet,row:sellRow,order:{evidence,evidenceHash:hash(evidence),transaction,market:null},swapSignature,
       receiptSignature,receiptBlockhash:holdings[0],closeStatus:'closed-by-swap',
     });
+    await configured.route('**/api/receipt?*',route=>route.fulfill({status:202,json:{status:'pending'}}));
     await configured.reload({waitUntil:'networkidle'});
     await configured.getByRole('button',{name:'Sell with a wallet'}).click();
     await configured.getByRole('button',{name:'Phantom',exact:true}).click();
@@ -515,6 +530,278 @@ const assert=require('node:assert/strict');
     assert.equal(batchStarts.length,6,'discovery starts no check');
     assert.deepEqual(phoneErrors,[]);
     await phone.close();
-    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Product line, address form and Check in the first viewport; recorded example opens with no API call, wallet or signature; older recorded cases below',keyboard:'Check, example, teaser, receipt link and Developer reached by Tab; example and disclosures opened with Enter',phone375:'No horizontal scroll on landing, open preview or batch summary; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, nothing signable',marketEvidence:'Holder bid replaces the scan bid, three cost-basis kinds shown, nothing saved',batch:'CoinGecko ranking pre-ticked and untickable, real progress milestones, answer screen with one leading balance, uncertain results behind Show, stop while in flight, market questions change the ticked balances and the headline, a personal minimum hides only clear sells, purchase discovery adds a question without an exact-account claim',signingReview:'Unsigned fixtures show warnings before a neutral override, block failed simulation and request zero signatures',mobile:'Passed at 390px',api:'Mocked read-only scan, paginated mainnet selection, rejected program batch, Devnet vault, receipt and Wallet Standard discovery',consoleErrors:errors}));
+    // The full fixture journey: result, review, wallet checks, explanation, review panel, cancel, reload, receipt, share card and a wallet-free receipt lookup.
+    // A mock Wallet Standard wallet rejects every signature. No key signs anything and no mainnet request is made.
+    const journeyRuns=[];
+    const journey=async(width,height,mobile)=>{
+      const {Transaction,TransactionInstruction}=require('@solana/web3.js');
+      const holder=wallet,account=holdings[0],jmint=holdings[1],otherWallet=holdings[1];
+      const nowIso=new Date().toISOString(),stamp='2026-12-13T10:00:00.000Z';
+      const swapSig='3'.repeat(64),receiptSig='4'.repeat(64);
+      const ctx=await browser.newContext({viewport:{width,height},isMobile:mobile,hasTouch:mobile,acceptDownloads:true});
+      const exitBodies=[],scanUrls=[],unexpected=[];
+      const state={scanAmount:'1250',orderVariant:'changed',receiptStatus:null,receiptRecord:true,record:null};
+      await ctx.addInitScript(({address,bytes})=>{
+        window.walletIdentity={address,bytes};window.signs={sale:0,receipt:0};window.connects=0;
+        const reject=()=>{const e=new Error('User rejected the request.');e.code=4001;throw e;};
+        const make=()=>{
+          const {address,bytes}=window.walletIdentity;
+          return {address,publicKey:new Uint8Array(bytes),chains:['solana:mainnet'],features:['solana:signTransaction']};
+        };
+        let active=[];
+        const provider={name:'Phantom',version:'1.0.0',icon:'data:image/svg+xml;base64,',chains:['solana:mainnet'],get accounts(){return active;},
+          features:{
+            'standard:connect':{connect:async()=>{window.connects++;return {accounts:active=[make()]};}},
+            'standard:disconnect':{disconnect:async()=>{active=[];}},
+            'standard:events':{on:()=>()=>{}},
+            'solana:signTransaction':{supportedTransactionVersions:['legacy',0],signTransaction:async(...inputs)=>{
+              const t=inputs[0].transaction;window.signs[t[65]===0x80?'sale':'receipt']++;return reject();}}
+          }};
+        window.addEventListener('wallet-standard:app-ready',event=>event.detail.register(provider));
+      },{address:holder,bytes:Array.from(new PublicKey(holder).toBytes())});
+      const payer=new PublicKey(holder);
+      const swapTx=Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash:holdings[0],instructions:[SystemProgram.transfer({fromPubkey:payer,toPubkey:new PublicKey(holdings[1]),lamports:1})]}).compileToV0Message()).serialize()).toString('base64');
+      const terms={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:holder,source:account,mint:jmint,amount:'1250',
+        quote:{at:nowIso,outLamports:'40000',minOutLamports:'30000',networkFeeLamports:'6000',feesComplete:true,charges:[{kind:'signature',lamports:'5000',payer:holder},{kind:'priority',lamports:'1000',payer:holder}]},
+        accountDepositLamports:'2039280',closeFeeLamports:'5000',burnAlternative:{proceedsLamports:'0',feeLamports:'5000',saleRecord:false}};
+      const market={available:true,source:'coingecko',url:'https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/'+jmint,priceUsd:null,reserveUsd:'2.01',volume24hUsd:'0',markMicros:null,bidMicros:'7',at:nowIso,solUsdMicros:'150000000',solUsdAt:nowIso};
+      const changedTerms={...terms,quote:{...terms.quote,outLamports:'30000',minOutLamports:'25000'}};
+      const row=amount=>({mint:jmint,address:account,amount,decimals:2,status:'market_signal',transfer:{kind:'ok'},quote:{kind:'unknown',outLamports:'40000'},pools:{kind:'low',observed:[]},trades:{kind:'stale',latest:null},purchase:{kind:'unknown'},costMicros:null,label:'Journey fixture'});
+      const closedRecord=()=>({kind:'jupiter-exit',cluster:'mainnet-beta',signature:receiptSig,swapSignature:swapSig,wallet:holder,source:account,mint:jmint,amount:'1250',evidenceHash:hash(terms),evidence:terms,evidenceState:'matched',
+        closeStatus:'closed-by-swap',closeDestination:holder,swap:{feeLamports:'5029',solChangeLamports:'2074251',at:stamp},close:{feeLamports:'5000',solChangeLamports:'-5000',at:stamp},netSolChangeLamports:'2069251'});
+      await ctx.route('**/api/scan?*',route=>{
+        const url=new URL(route.request().url());scanUrls.push(url.search);
+        return route.fulfill({json:{wallet:url.searchParams.get('wallet'),mode:'mainnet-readonly',notes:[],rows:[row(state.scanAmount)]}});
+      });
+      await ctx.route('**/api/sell-tx',route=>route.fulfill({json:{clusters:{devnet:{enabled:false},'mainnet-beta':{enabled:true}},maxAssets:4}}));
+      await ctx.route('**/api/exit',route=>{
+        const body=route.request().postDataJSON();exitBodies.push(body);
+        if(body.step==='preview')return route.fulfill({json:{terms,market,simulation:{status:'passed',solChangeLamports:'34000',at:nowIso}}});
+        if(body.step==='order'){
+          const evidence=state.orderVariant==='changed'?changedTerms:terms;
+          return route.fulfill({json:{transaction:swapTx,evidence,evidenceHash:hash(evidence),market,simulation:{status:'passed',solChangeLamports:state.orderVariant==='changed'?'24000':'34000',at:nowIso}}});
+        }
+        if(body.step==='receipt'){
+          const memo=new TransactionInstruction({programId:new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'),data:Buffer.from('last-bid:exit:v2:'+hash(terms)+':'+swapSig+':'+account),keys:[{pubkey:payer,isSigner:true,isWritable:false}]});
+          const tx=new Transaction({feePayer:payer,blockhash:holdings[0],lastValidBlockHeight:10}).add(memo);
+          return route.fulfill({json:{base64:tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'),evidenceHash:hash(terms)}});
+        }
+        unexpected.push(body.step);return route.fulfill({status:400,json:{error:'unexpected step'}});
+      });
+      await ctx.route('**/api/rpc',route=>{
+        const {id,method,params}=route.request().postDataJSON();
+        const landed={slot:100,confirmations:1,err:null,confirmationStatus:'confirmed'};
+        let result;
+        if(method==='getSignatureStatuses')result={context:{slot:101},value:params[0].map(s=>s===swapSig?landed:s===receiptSig?state.receiptStatus:null)};
+        else if(method==='isBlockhashValid')result={context:{slot:101},value:true};
+        else if(method==='simulateTransaction')result={context:{slot:101},value:{err:null,logs:[],accounts:null,unitsConsumed:1}};
+        else{unexpected.push('rpc:'+method);return route.fulfill({json:{jsonrpc:'2.0',id,error:{code:-32601,message:'not mocked'}}});}
+        return route.fulfill({json:{jsonrpc:'2.0',id,result}});
+      });
+      await ctx.route('**/api/receipt?*',route=>{
+        const q=new URL(route.request().url()).searchParams;
+        if(q.get('signature')!==receiptSig||!state.receiptRecord)return route.fulfill({status:202,json:{status:'pending'}});
+        return route.fulfill({json:closedRecord()});
+      });
+      const open=async()=>{
+        const p=await ctx.newPage();
+        p.on('pageerror',e=>errors.push(String(e)));
+        p.on('console',m=>{if(m.type()==='error')errors.push('console error: '+m.text());});
+        await p.goto(base,{waitUntil:'networkidle'});
+        return p;
+      };
+      const fitsIn=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);
+      const setWallet=(p,address)=>p.evaluate(({address,bytes})=>{window.walletIdentity={address,bytes};},{address,bytes:Array.from(new PublicKey(address).toBytes())});
+      const signs=p=>p.evaluate(()=>window.signs);
+      const noAddress=text=>assert.doesNotMatch(text,/[1-9A-HJ-NP-Za-km-z]{32,}/,'no address, token account or signature in: '+text);
+      const label='at '+width+'px: ';
+
+      // 1. A read-only result, then a card made only on request.
+      const page=await open();
+      await page.getByLabel('Public wallet address').fill(holder);
+      await page.getByRole('button',{name:'Check',exact:true}).click();
+      await page.getByRole('button',{name:'Check 1 balance',exact:true}).click();
+      const result=page.locator('.result');
+      await result.getByRole('heading',{name:'1 balance was worth a second look.'}).waitFor();
+      assert.equal(await result.locator('img.share-preview').count(),0,label+'no card is drawn before the user asks');
+      await result.getByText('Make a result card',{exact:true}).click();
+      await result.getByRole('button',{name:'Create image'}).click();
+      const preview=result.locator('img.share-preview');
+      await preview.waitFor();
+      const alt=await preview.getAttribute('alt');
+      for(const t of ['Powered by CoinGecko API','No sale made','1 showed a clear benefit from selling','LAST BID'])assert.ok(alt.includes(t),label+'card says '+t+': '+alt);
+      noAddress(alt);
+      assert.equal((await preview.evaluate(img=>img.naturalWidth)),1200,label+'a real 1200 px image was drawn in the browser');
+      const [cardDownload]=await Promise.all([page.waitForEvent('download'),result.getByRole('link',{name:'Download image'}).click()]);
+      assert.equal(cardDownload.suggestedFilename(),'last-bid-result.png');
+      assert.equal(await fitsIn(page),true,label+'result and card fit');
+
+      // 2. "Review this balance" carries the account into the flow and moves nothing before a wallet is connected.
+      const ordersBefore=exitBodies.filter(b=>b.step!=='preview').length;
+      await result.getByRole('button',{name:'Review this balance'}).click();
+      await page.getByText('You can stop here. Nothing has moved. Connect your wallet only if you want to review a sale.',{exact:true}).waitFor();
+      const banner=page.getByRole('region',{name:'Your earlier check'});
+      await banner.getByText('Selling was estimated to return more.',{exact:false}).waitFor();
+      assert.equal(exitBodies.filter(b=>b.step!=='preview').length,ordersBefore,label+'no order was requested before connecting');
+      assert.deepEqual(await signs(page),{sale:0,receipt:0});
+      await banner.getByRole('button',{name:'Leave it alone'}).click();
+      await page.locator('.result').getByRole('heading',{name:'1 balance was worth a second look.'}).waitFor();
+      await page.getByText('Nothing was sold and nothing was signed. Your earlier check is unchanged.').waitFor();
+      await page.locator('.result').getByRole('button',{name:'Review this balance'}).click();
+
+      // 3. A changed balance stops the flow and keeps the earlier result on screen.
+      state.scanAmount='1251';
+      await page.getByRole('button',{name:'Phantom',exact:true}).click();
+      await page.getByText(/The balance in this account changed since it was checked \(12\.5 became 12\.51\)/).waitFor();
+      await banner.waitFor();
+      assert.equal(exitBodies.filter(b=>b.step==='order').length,0,label+'a changed amount asks for no order');
+      assert.equal(await page.getByRole('region',{name:'Mainnet sale review'}).count(),0);
+      state.scanAmount='1250';
+      await banner.getByRole('button',{name:'Leave it alone'}).click();
+      await page.locator('.result').getByRole('button',{name:'Review this balance'}).click();
+
+      // 4. A different wallet stops the flow too. Connecting the owner then continues it.
+      await setWallet(page,otherWallet);
+      await page.getByRole('button',{name:'Phantom',exact:true}).click();
+      await page.getByText(/belongs to wallet .* but wallet .* is connected/).waitFor();
+      await banner.waitFor();
+      assert.equal(exitBodies.filter(b=>b.step==='order').length,0,label+'a wallet mismatch asks for no order');
+      await page.getByRole('button',{name:'Disconnect'}).click();
+      await setWallet(page,holder);
+      await page.getByRole('button',{name:'Phantom',exact:true}).click();
+
+      // 5. A fresh order that differs from the preview needs a fresh review before anything signable appears.
+      const sale=page.getByRole('region',{name:'Mainnet sale review'});
+      await sale.getByRole('alert').getByText('This sale changed since your check').waitFor();
+      assert.deepEqual(exitBodies.filter(b=>b.step==='order'),[{step:'order',wallet:holder,source:account}]);
+      await sale.getByRole('alert').getByText(/Quoted proceeds:/).waitFor();
+      for(const text of ['If you burn','If you sell','Account deposit, back either way','Why this surprised us'])await sale.getByText(text,{exact:true}).first().waitFor();
+      await sale.getByText(/CoinGecko had no reported price for this token\. Jupiter still found a buyer for the full balance\./).waitFor();
+      assert.equal(await sale.getByText('0.00203928 SOL',{exact:true}).locator('visible=true').count(),1,label+'the deposit is shown once');
+      const review=sale.getByRole('button',{name:'Review sale in my wallet'});
+      assert.equal(await review.isDisabled(),true,label+'the changes must be read first');
+      await sale.getByRole('button',{name:'I have read what changed'}).click();
+      assert.equal(await review.isEnabled(),true);
+      await sale.getByText('Show exact figures and comparison details').click();
+      await sale.getByText('Quoted proceeds',{exact:true}).waitFor();
+      assert.equal(await fitsIn(page),true,label+'explanation fits');
+      await review.click();
+      const reviewPanel=sale.getByRole('group',{name:'Review this sale'});
+      for(const t of ['You give','You receive','Minimum return','Estimated fees','Account deposit'])await reviewPanel.getByText(t,{exact:true}).waitFor();
+      await reviewPanel.getByText('Two wallet approvals follow.',{exact:true}).waitFor();
+      await reviewPanel.getByText(/approve the receipt later/).waitFor();
+      assert.deepEqual(await signs(page),{sale:0,receipt:0},label+'review asks for no signature');
+      assert.equal(await fitsIn(page),true,label+'review panel fits');
+
+      // 6. Cancelling in the wallet leaves the app recoverable.
+      await reviewPanel.getByRole('button',{name:'Continue to wallet'}).click();
+      await page.getByRole('alert').getByText(/You cancelled in your wallet\. Nothing was signed or sent, and nothing was sold\./).waitFor();
+      assert.deepEqual(await signs(page),{sale:1,receipt:0});
+      assert.equal(await page.evaluate(()=>localStorage.getItem('last-bid:unfinished-exit')),null,label+'nothing is saved for a sale that was not signed');
+      await reviewPanel.getByRole('button',{name:'Continue to wallet'}).waitFor();
+      assert.equal(await reviewPanel.getByRole('button',{name:'Continue to wallet'}).isEnabled(),true);
+      await reviewPanel.getByRole('button',{name:'Back'}).click();
+      await sale.getByRole('button',{name:'Leave it alone'}).click();
+      await page.locator('.result').getByRole('heading',{name:'1 balance was worth a second look.'}).waitFor();
+      assert.deepEqual(unexpected,[]);
+      await page.close();
+
+      // 7. A sale that was sent, and then the receipt is cancelled: confirmed sale, receipt pending, never sold twice.
+      const saved=(extra={})=>({wallet:holder,row:{mint:jmint,address:account,amount:'1250',decimals:2,label:'Journey fixture'},order:{evidence:terms,evidenceHash:hash(terms),transaction:swapTx,market:null},swapSignature:swapSig,...extra});
+      const reopen=async()=>{
+        const p=await open();
+        await p.locator('.head-button').click();
+        await p.getByRole('button',{name:'Phantom',exact:true}).click();
+        await p.getByRole('button',{name:/Journey fixture/}).click();
+        return p;
+      };
+      const p2=await open();
+      await p2.evaluate(record=>localStorage.setItem('last-bid:unfinished-exit',JSON.stringify(record)),saved());
+      await p2.close();
+      let p=await reopen();
+      let panel=p.getByRole('region',{name:'Mainnet sale review'});
+      // The saved sale is looked up read-only on reload; the mock reports it landed, so the confirmed wording appears without any signature.
+      await panel.getByText('Sale confirmed, receipt still needs your approval.',{exact:true}).waitFor();
+      assert.equal(await panel.getByRole('button',{name:/Continue to wallet|Sell anyway|Review sale/}).count(),0,label+'a sent sale offers no way to sell again');
+      await panel.getByRole('button',{name:'Sign the receipt'}).click();
+      await p.getByRole('alert').getByText(/You cancelled the receipt in your wallet\. Your sale is already confirmed and will not be repeated\./).waitFor();
+      await panel.getByText('Sale confirmed, receipt still needs your approval.',{exact:true}).waitFor();
+      assert.deepEqual(await signs(p),{sale:0,receipt:1},label+'only the receipt was asked for');
+      await panel.getByRole('button',{name:'Sign the receipt'}).click();
+      await p.getByRole('alert').getByText(/will not be repeated/).waitFor();
+      assert.deepEqual(await signs(p),{sale:0,receipt:2});
+      assert.equal(await p.evaluate(()=>localStorage.getItem('last-bid:unfinished-exit')!==null),true,label+'the unfinished sale is still saved');
+      assert.equal(await fitsIn(p),true,label+'pending receipt fits');
+      await p.close();
+      // Reloading the pending receipt never repeats the sale.
+      p=await reopen();
+      panel=p.getByRole('region',{name:'Mainnet sale review'});
+      // The saved sale is looked up read-only on reload; the mock reports it landed, so the confirmed wording appears without any signature.
+      await panel.getByText('Sale confirmed, receipt still needs your approval.',{exact:true}).waitFor();
+      assert.equal(await panel.getByRole('button',{name:/Continue to wallet|Sell anyway|Review sale/}).count(),0);
+      assert.deepEqual(await signs(p),{sale:0,receipt:0},label+'a reload signs nothing');
+      await p.close();
+
+      // 8. The receipt, from what the transactions did: the sale and receipt are confirmed.
+      const p3=await open();
+      await p3.evaluate(record=>localStorage.setItem('last-bid:unfinished-exit',JSON.stringify(record)),saved({receiptSignature:receiptSig,receiptBlockhash:holdings[0],closeStatus:'closed-by-swap'}));
+      await p3.close();
+      state.receiptStatus={slot:101,confirmations:1,err:null,confirmationStatus:'confirmed'};
+      p=await reopen();
+      panel=p.getByRole('region',{name:'Mainnet sale review'});
+      await panel.getByRole('button',{name:'Check receipt status'}).click();
+      let receipt=p.getByRole('region',{name:'Sale receipt'});
+      await receipt.waitFor();
+      for(const [name,value] of [['Received from the sale','0.00004 SOL'],['Transaction fees','\u22120.000010029 SOL'],['Account deposit returned','0.00203928 SOL'],['Total wallet change','+0.002069251 SOL']]){
+        const line=receipt.locator('.receipt-lines div',{hasText:name});
+        assert.equal(await line.locator('dd').innerText(),value,label+name);
+      }
+      await receipt.getByText('Sale confirmed',{exact:true}).waitFor();
+      assert.equal(await receipt.getByRole('link',{name:/View transaction/}).first().getAttribute('href'),'https://explorer.solana.com/tx/'+swapSig);
+      assert.equal(await p.evaluate(()=>localStorage.getItem('last-bid:unfinished-exit')),null,label+'the finished sale is no longer pending');
+      assert.deepEqual(await signs(p),{sale:0,receipt:0});
+      const [saved1]=await Promise.all([p.waitForEvent('download'),receipt.getByRole('button',{name:'Save receipt'}).click()]);
+      assert.equal(saved1.suggestedFilename(),'last-bid-receipt-'+receiptSig.slice(0,8)+'.json');
+      const savedFile=JSON.parse(require('node:fs').readFileSync(await saved1.path(),'utf8'));
+      assert.equal(savedFile.lamports.totalWalletChange,'2069251');assert.equal(savedFile.receiptSignature,receiptSig);
+      assert.equal(await receipt.getByText('Create image',{exact:true}).isVisible(),false,label+'no share image before the user opens the choice');
+      await receipt.getByText('Share proof',{exact:true}).click();
+      await receipt.getByText(/Solana transactions are public/).waitFor();
+      await receipt.getByRole('button',{name:'Create image'}).click();
+      const proof=receipt.locator('img.share-preview');
+      await proof.waitFor();
+      const proofAlt=await proof.getAttribute('alt');
+      assert.match(proofAlt,/Total wallet change/);assert.match(proofAlt,/\+0\.002069251 SOL/);
+      noAddress(proofAlt);
+      assert.equal(proofAlt.includes(swapSig),false,label+'no signature by default');
+      await receipt.getByLabel('Include the transaction signature in the image').check();
+      assert.equal(await receipt.locator('img.share-preview').count(),0,label+'changing the choice clears the image');
+      await receipt.getByRole('button',{name:'Create image'}).click();
+      assert.ok((await receipt.locator('img.share-preview').getAttribute('alt')).includes(swapSig),label+'the signature appears only after opting in');
+      assert.equal(await fitsIn(p),true,label+'receipt fits');
+      if(output)await p.screenshot({path:join(output,'journey-receipt-'+width+'.png'),fullPage:true});
+      await p.close();
+
+      // 9. Anyone can reopen the receipt from a signature alone: no wallet, no connection, no signature request.
+      const p4=await open();
+      await p4.locator('.head-link').click();
+      await p4.getByLabel('Transaction signature').fill(receiptSig);
+      await p4.getByRole('button',{name:'Find sale'}).click();
+      receipt=p4.getByRole('region',{name:'Sale receipt'});
+      await receipt.waitFor();
+      assert.equal(await receipt.locator('.receipt-lines div',{hasText:'Total wallet change'}).locator('dd').innerText(),'+0.002069251 SOL');
+      await receipt.getByText('Sale confirmed',{exact:true}).waitFor();
+      assert.equal(await p4.evaluate(()=>window.connects),0,label+'no wallet was asked to connect');
+      assert.deepEqual(await signs(p4),{sale:0,receipt:0});
+      assert.equal(await fitsIn(p4),true,label+'wallet-free receipt fits');
+      await p4.close();
+      assert.deepEqual(unexpected,[]);
+      await ctx.close();
+      journeyRuns.push(width);
+    };
+    await journey(1440,1000,false);
+    await journey(375,812,true);
+    assert.deepEqual(journeyRuns,[1440,375]);
+    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Product line, address form and Check in the first viewport; recorded example opens with no API call, wallet or signature; older recorded cases below',keyboard:'Check, example, teaser, receipt link and Developer reached by Tab; example and disclosures opened with Enter',phone375:'No horizontal scroll on landing, open preview or batch summary; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, nothing signable',marketEvidence:'Holder bid replaces the scan bid, three cost-basis kinds shown, nothing saved',batch:'CoinGecko ranking pre-ticked and untickable, real progress milestones, answer screen with one leading balance, uncertain results behind Show, stop while in flight, market questions change the ticked balances and the headline, a personal minimum hides only clear sells, purchase discovery adds a question without an exact-account claim',journey:'Fixture journey at 1440 px and 375 px: result card on request, review carries the account, wallet and amount stop the flow, fresh order shows what changed, explanation then review with two approvals, wallet cancel recoverable, sent sale and pending receipt never sell again, observed receipt with save and share, wallet-free receipt lookup',signingReview:'Unsigned fixtures show warnings before a neutral override, block failed simulation and request zero signatures',mobile:'Passed at 390px',api:'Mocked read-only scan, paginated mainnet selection, rejected program batch, Devnet vault, receipt and Wallet Standard discovery',consoleErrors:errors}));
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

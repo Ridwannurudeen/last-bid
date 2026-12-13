@@ -359,3 +359,35 @@ summary:focus-visible{outline:2px solid #d45e3b;outline-offset:3px}
 @media (max-width:720px){
   .chip,.discover button{min-height:44px}
 }
+/* K3: explanation, review, receipt and share card */
+.journey-banner{border:1px solid var(--rim);border-left:4px solid var(--coral);border-radius:8px;background:var(--panel);padding:10px 14px;margin:12px 0;font-size:.82rem;line-height:1.5}
+.journey-banner p{margin:3px 0}
+.explain,.review-sale,.changes,.sale-state,.receipt-view{margin:10px 15px}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.side h4,.surprise h4,.review-sale h4,.changes h4{margin:6px 0 0;font-size:.82rem}
+.deposit-line,.difference{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;margin:8px 0;padding:8px 10px;border:1px dashed var(--rim);border-radius:7px;font-size:.78rem}
+.deposit-line p,.difference{margin:0}
+.deposit-line p:first-child{display:flex;justify-content:space-between;gap:12px;width:100%}
+.deposit-line .fine{width:100%}
+.difference span{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700}
+.surprise p{margin:4px 0;line-height:1.5}
+.changes{border:1px solid var(--coral);border-radius:8px;padding:8px 12px;background:#fff7f2}
+.changes.small{border-color:var(--rim);background:transparent}
+.changes ul{margin:6px 0;padding-left:18px}
+.review-sale{border:1px solid var(--ink);border-radius:8px;padding:6px 12px 10px;background:var(--panel)}
+.sale-state{border:1px solid var(--rim);border-radius:8px;padding:8px 12px;background:var(--panel)}
+.sale-state p{margin:4px 0;line-height:1.5}
+.receipt-view{border:1px solid var(--rim);border-radius:10px;padding:12px 14px;background:var(--panel)}
+.receipt-state{display:flex;align-items:center;gap:6px;font-size:1.05rem;margin:0 0 2px}
+.receipt-token{margin:0 0 6px;color:var(--muted)}
+.receipt-lines{border:1px solid var(--rim);border-radius:7px;padding:0 10px;margin:8px 0}
+.receipt-lines div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #eeeee4;font-size:.8rem}
+.receipt-lines div:last-child{border-bottom:0}
+.receipt-lines dt{min-width:0}
+.receipt-lines dd{margin:0;text-align:right;font-family:ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}
+.receipt-lines .net{font-weight:800}
+.share-box{margin:10px 0;font-size:.8rem}
+.share-box summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
+.share-body{padding:4px 0 8px}
+.share-preview{display:block;width:100%;max-width:560px;height:auto;border:1px solid var(--rim);border-radius:8px;margin:10px 0}
+@media (max-width:620px){.sides{grid-template-columns:1fr}.explain,.review-sale,.changes,.sale-state,.receipt-view{margin-inline:8px}.receipt-lines dd{white-space:normal}.receipt-lines div{flex-wrap:wrap}}

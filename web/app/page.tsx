@@ -8,6 +8,10 @@ import {simulationExtras,examples,statusLabel,cut,units,money,net,sols,receiptCs
 import type {BoughtInfo,CheckItem,Check,Cluster,Discovery,MarketScope,MinDifference,Config,Draft,ExitMarket as Market,RecordedCheck,ExitTerms,Offer,Receipt,Recorded,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from '../ui/model';
 import type {Wallet} from '../ui/wallet';
 import type {WalletBrand} from '../ui/wallet-standard';
+import {snapshot,reviewTarget,verifySource,saleInFlight,finishFirstNote,orderMatches,compareSnapshots,orderStop,explainSides,surpriseNote,nextExitStep,exitStage,stageText,isWalletCancel,cancelMessage,isExitRecord,receiptBreakdown,receiptLines,receiptFile,evidenceDeposit} from '../ui/journey';
+import type {Change,ReviewTarget,ExitRecordData} from '../ui/journey';
+import {checkCardModel,receiptCardModel,renderCard,cardStrings} from '../ui/share-card';
+import type {CardModel} from '../ui/share-card';
 type Mode='example'|'address'|'mainnet'|'devnet';
 type BrowserWallets=Window & {phantom?:{solana?:Wallet};solflare?:Wallet;backpack?:{solana?:Wallet}|Wallet};
 type Review={kind:'sale';rows:Row[];draft:Draft;offered:Offer[];included:Row[];remaining:Row[]}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
@@ -16,7 +20,7 @@ type ExitEvidence=Record<string,unknown>&ExitTerms&{quote:{at:string;charges:{ki
 type ExitRecord={kind:'jupiter-exit';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;evidence:Record<string,unknown>|null;evidenceState:'matched'|'not-found'|'not-archived';closeStatus?:'closed-by-swap';closeDestination?:string;
   swap:{feeLamports:string;solChangeLamports:string;at:string|null};close:{feeLamports:string;solChangeLamports:string;at:string|null};netSolChangeLamports:string};
 type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;simulation?:Simulation;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
-type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string;receiptBlockhash?:string;receiptConfirmed?:boolean;closeStatus?:'closed-by-swap'};
+type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string;receiptBlockhash?:string;receiptConfirmed?:boolean;closeStatus?:'closed-by-swap';saleConfirmed?:boolean;changes?:{changes:Change[];material:boolean};orderAt?:number};
 type Simulation={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;saleSolChangeLamports?:string|null;otherAccountsRefundLamports?:string|null;otherAccountsDepositLamports?:string|null;otherAccountsRefundPump?:boolean;accountsUnresolved?:boolean;accountsReason?:string;feeLamports?:string|null;unitsConsumed?:number|null;sourceClosed?:boolean;reason?:string;logs?:string[];at:string};
 type MarketRead={source:string;data?:Parameters<typeof evidenceView>[0];error?:string};
 type PreviewData={terms:ExitEvidence;market:Market;simulation:Simulation};
@@ -105,13 +109,13 @@ function MinDifferenceControl({rate,rateAt,asOf,value,onChange,hiddenCount}:{rat
     {dollarsOff&&<p className="fine" role="status">Dollar choices are off because the SOL/USD rate is missing or out of date. SOL amounts are still shown.</p>}
     {active&&<p className="fine" role="status">{hiddenCount===0?'No clear result is hidden.':plural(hiddenCount,'clear result is','clear results are')+' hidden.'} This only filters this list. It does not change what you can sell or sign.</p>}</div>;
 }
-function CheckResult({items,rate,rateAt=null,asOf,scope='all',tag,rateNote,onReview,actions,chips}:{items:CheckItem[];rate:string|null;rateAt?:string|null;asOf?:number;scope?:MarketScope;tag:string;rateNote:string;onReview?:(item:CheckItem)=>void;actions?:ReactNode;chips?:ReactNode}){
+function CheckResult({items,rate,rateAt=null,asOf,scope='all',tag,rateNote,onReview,actions,chips,card}:{items:CheckItem[];rate:string|null;rateAt?:string|null;asOf?:number;scope?:MarketScope;tag:string;rateNote:string;card?:{recorded:boolean;at:string};onReview?:(item:CheckItem)=>void;actions?:ReactNode;chips?:ReactNode}){
   const [minDiff,setMinDiff]=useState<MinDifference>('any'),[uncertainOpen,setUncertainOpen]=useState(false),now=asOf??Date.now();
   const min=minDifferenceLamports(minDiff,{solUsdMicros:rate,solUsdAt:rateAt},now);
   // A chosen minimum opens the uncertain group so those items stay visible. The user can still close it; a new minimum opens it again.
   const minKey=String(min);
   useEffect(()=>{setUncertainOpen(minKey!=='null');},[minKey]);
-  const s=summarizeChecks(items,min),n=s.clear.length,totalUsd=rateDollars(s.total,rate,false),titleId=useId();
+  const s=summarizeChecks(items,min),all=summarizeChecks(items,null),n=s.clear.length,totalUsd=rateDollars(s.total,rate,false),titleId=useId();
   const minLabel=minDifferenceChoices.find(c=>c.id===minDiff&&min!==null)?.label??null;
   const providers=[...new Set(items.map(i=>i.provider))].sort();
   const counts=[s.checked+' checked',s.uncertain.length+' uncertain',s.notAhead.length?s.notAhead.length+' where selling wasn\'t ahead':'',s.belowThreshold.length?plural(s.belowThreshold.length,'clear result','clear results')+' under the minimum':'','Nothing sold'].filter(Boolean).join(' · ');
@@ -132,6 +136,9 @@ function CheckResult({items,rate,rateAt=null,asOf,scope='all',tag,rateNote,onRev
       <details className="verdict-details"><summary>How this was counted</summary>
         <p>The total adds only the clear sells, from exact lamports. Uncertain results and results where selling wasn&apos;t ahead add nothing. Each answer compares one burn-and-close with selling the whole balance at the Jupiter quote, checked by an unsigned simulation. The account deposit comes back either way, so it cancels. A simulation is not a fill: the price can move before a real sale.</p>
         <p>{rateNote} Dollar figures are rounded to the cent, so the rows can add up to a cent or two away from the total, which is calculated from the exact amounts.</p></details>
+      {card&&<ShareImage label="Make a result card" file="last-bid-result.png"
+        intro={<p className="fine">The card shows the counts and the estimated difference only{card.recorded?', and says it is a recorded example':''}. It has no wallet address, no signature and no list of token accounts, and it says no sale was made. Nothing is uploaded. The image is only made when you press Create image.</p>}
+        build={()=>checkCardModel({unpriced:all.unpriced,clear:all.clear.length,uncertain:all.uncertain.length,totalText:rateDollars(all.total,rate,false)||sols(all.total),recorded:card.recorded,at:card.at})}/>}
       {actions}
       <p className="fine">Token data by {providers.length?providers.map((p,i)=><span key={p}>{i>0&&' and '}<a href={providerUrl(p)} target="_blank" rel="noreferrer">{p==='GeckoTerminal'?'GeckoTerminal':'CoinGecko API'}</a></span>):<a href={providerUrl('CoinGecko')} target="_blank" rel="noreferrer">CoinGecko API</a>}. SOL price by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>. Bids by Jupiter. Nothing was signed or sent.</p>
     </div></section>;
@@ -172,7 +179,7 @@ function ScanBatchPanel({candidates,loaded,pool,scope,chips,bought,onScope,disco
     {running&&<Progress stage="batch" done={batch?.sources.length??0} total={batch?.total??0}/>}
   </section>
   {dropped>0&&<p className="notice" role="status">{plural(dropped,'earlier comparison was','earlier comparisons were')} dropped because the balance changed since it was made. Check it again.</p>}
-  {finished&&<><CheckResult items={items} rate={rate} rateAt={fresh?.solUsdAt??null} scope={batchScope} tag={'Live check · '+dateTime+' · '+coverageLine(loaded,scanned.tokenAccounts)+' · Nothing sold'}
+  {finished&&<><CheckResult card={{recorded:false,at:stamps.length?stamps[stamps.length-1]:batch?.completedAt??new Date().toISOString()}} items={items} rate={rate} rateAt={fresh?.solUsdAt??null} scope={batchScope} tag={'Live check · '+dateTime+' · '+coverageLine(loaded,scanned.tokenAccounts)+' · Nothing sold'}
       rateNote={rate?'Dollar figures use the SOL/USD rate CoinGecko reported for this check ('+ratePhrase(rate)+').':'No fresh CoinGecko SOL/USD rate came back, so only exact SOL amounts are shown.'} onReview={onReview}/>
     <details className="verdict-details batch-details"><summary>Every check, one by one</summary><div className="batch-summary">
       <p>{count(summary.cannotSell,'apparently valuable balance cannot sell now','apparently valuable balances cannot sell now')} (market price of at least $0.10, with no buyer or a failed simulation).</p>
@@ -232,6 +239,86 @@ function ExitRecordView({r,evidenceOk,href}:{r:ExitRecord;evidenceOk:boolean|nul
     <p className="hash">Evidence hash in the memo: {r.evidenceHash}. {evidenceOk===true?<>It matches the <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">stored pre-sale evidence</a>.</>:evidenceOk===false?'The stored evidence does not match this hash.':r.evidenceState==='not-found'?'No stored copy was found, or storage could not be reached. Compare it with the evidence JSON saved before the sale.':'This server does not archive evidence. Compare it with the evidence JSON saved before the sale.'}</p>
     <p><a href={explorer('tx',r.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction <Icon name="external" size={12}/></a> · <a href={explorer('tx',r.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt transaction <Icon name="external" size={12}/></a></p>
     <div className="report-actions"><a className="secondary" href={href('csv')} download>Exit record CSV</a><a className="secondary" href={href('pdf')} download>Exit record PDF</a><a className="secondary" href={href('json')} target="_blank" rel="noreferrer">Exit record JSON</a></div>
+  </div>;
+}
+// Explanation screen: burn and sell side by side, the deposit on its own line, and the real market reason behind the result.
+function ExplainScreen({e,sim,market}:{e:ExitEvidence;sim?:Simulation;market:Market|null}){
+  const s=explainSides(e,sim),notes=surpriseNote(market,e,sim),verdict=shownVerdict(e,sim),rate=market,minus=(x:bigint)=>'\u2212'+sols(x);
+  return <div className="explain">
+    <div className="sides">
+      <div className="side"><h4>If you burn</h4><dl><div><dt>Transaction cost</dt><dd>{minus(s.burn.fees)}</dd></div>
+        <div className="net"><dt>Wallet change, before the deposit</dt><dd>{signedSols(s.burn.beforeDeposit)}</dd></div></dl></div>
+      <div className="side"><h4>If you sell</h4><dl><div><dt>Sale proceeds</dt><dd>{sols(s.sell.proceeds)}</dd></div><div><dt>Transaction costs</dt><dd>{minus(s.sell.fees)}</dd></div>
+        <div className="net"><dt>Wallet change, before the deposit</dt><dd>{signedSols(s.sell.beforeDeposit)}</dd></div></dl><p className="fine">Figures at the Jupiter quote.{s.fromSimulation?' The estimated difference below comes from the simulation, so it can differ a little.':''}</p></div>
+    </div>
+    <div className="deposit-line"><p><strong>Account deposit, back either way</strong> <span>{s.deposit!==null?sols(s.deposit):'not stated'}</span></p><p className="fine">{s.depositNote}</p></div>
+    {s.difference!==null&&<p className="difference"><strong>Estimated difference</strong> <span>{signedSols(s.difference)+marginDollars(s.difference,rate)}{s.fromSimulation?' by simulation':' at the quote'}</span></p>}
+    <div className="surprise"><h4>{verdict==='sell'||verdict==='depends'?'Why this surprised us':'What the market showed'}</h4>{notes.map(n=><p key={n}>{n}</p>)}</div>
+  </div>;
+}
+function ChangesNotice({changes,seen,onSeen}:{changes:{changes:Change[];material:boolean}|undefined;seen:boolean;onSeen:()=>void}){
+  if(!changes||changes.changes.length===0)return null;
+  const list=<ul>{changes.changes.map(c=><li key={c.label}><strong>{c.label}:</strong> {c.before} then, {c.after} now</li>)}</ul>;
+  return changes.material?<div className="changes" role="alert"><h4>This sale changed since your check</h4>{list}
+    {seen?<p className="fine">You accepted the new figures. They are the ones shown here.</p>:<><p>The figures below are the fresh ones. Read what changed before you go on.</p><button type="button" className="secondary" onClick={onSeen}>I have read what changed</button></>}</div>:
+    <details className="changes small"><summary>Small differences since your check</summary>{list}</details>;
+}
+function ReviewSale({e,row,name,override,gate,busy,stale,onBack,onGo,onRefresh}:{e:ExitEvidence;row:Row;name:string;override:boolean;gate:boolean;busy:boolean;stale:boolean;onBack:()=>void;onGo:()=>void;onRefresh:()=>void}){
+  const fees=BigInt(e.quote.networkFeeLamports)+BigInt(e.closeFeeLamports);
+  return <div className="review-sale" role="group" aria-label="Review this sale"><h4>Review this sale</h4>
+    <dl><div><dt>You give</dt><dd>Full balance of {name} ({units(row.amount,row.decimals)})</dd></div>
+      <div><dt>You receive</dt><dd>About {sols(e.quote.outLamports)}</dd></div>
+      <div><dt>Minimum return</dt><dd>{e.quote.minOutLamports?sols(e.quote.minOutLamports):'Not stated'}</dd></div>
+      <div><dt>Estimated fees</dt><dd>{sols(fees)}{e.quote.feesComplete?'':' (incomplete)'}</dd></div>
+      <div><dt>Account deposit</dt><dd>{isUInt(e.accountDepositLamports)?sols(e.accountDepositLamports)+', returned to you when the account closes':'Returned to you when the account closes'}</dd></div></dl>
+    <p><strong>Two wallet approvals follow.</strong> First you approve a real transaction that sells the tokens. Then a second approval records the receipt on Solana. If you decline the receipt, the sale still stands, and you can approve the receipt later.</p>
+    <div className="row-actions">{stale?<button type="button" className="primary" disabled={busy} onClick={onRefresh}>Get a fresh order</button>:
+      <button type="button" className={override?'secondary':'primary'} disabled={busy||gate} onClick={onGo}>{override?'Sell anyway':'Continue to wallet'} <Icon name="arrow" size={17}/></button>}
+      <button type="button" className="text-button on-light" disabled={busy} onClick={onBack}>Back</button></div>
+  </div>;
+}
+// A share image is drawn in this browser, only when the button is pressed. Nothing is uploaded.
+function ShareImage({label,intro,file,build,signatureOption}:{label:string;intro:ReactNode;file:string;build:(withSignature:boolean)=>CardModel;signatureOption?:string}){
+  const [made,setMade]=useState<{url:string;blob:Blob;alt:string}|null>(null),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[withSignature,setWithSignature]=useState(false),[shared,setShared]=useState('');
+  useEffect(()=>()=>{if(made)URL.revokeObjectURL(made.url);},[made]);
+  async function create(){
+    setBusy(true);setErr('');setShared('');
+    try{const model=build(withSignature),blob=await renderCard(model);setMade({url:URL.createObjectURL(blob),blob,alt:cardStrings(model).join('. ')});}
+    catch(e){setErr(fromErrors(e));}
+    finally{setBusy(false);}
+  }
+  async function share(){
+    if(!made)return;
+    const f=new File([made.blob],file,{type:'image/png'});
+    try{if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f],title:'Last Bid'});setShared('Shared.');}else setShared('This browser cannot share images. Download it instead.');}
+    catch(e){setShared(isWalletCancel(e)||(e as Error)?.name==='AbortError'?'Sharing cancelled.':'This browser could not share the image. Download it instead.');}
+  }
+  return <details className="share-box"><summary>{label}</summary><div className="share-body">{intro}
+    {signatureOption&&<label className="select-row"><input type="checkbox" checked={withSignature} onChange={ev=>{setWithSignature(ev.target.checked);setMade(null);}}/> {signatureOption}</label>}
+    <div className="row-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>void create()}>{busy?'Drawing…':made?'Draw it again':'Create image'}</button></div>
+    {err&&<p role="alert">{err}</p>}
+    {made&&<><img className="share-preview" src={made.url} alt={made.alt}/><div className="row-actions"><a className="secondary" href={made.url} download={file}>Download image</a>
+      <button type="button" className="secondary" onClick={()=>void share()}>Share…</button></div>{shared&&<p className="fine" role="status">{shared}</p>}</>}
+  </div></details>;
+}
+// What actually happened, read from the finalized transactions. Opens from a signature alone, with no wallet.
+function ReceiptView({r,evidenceOk,href,name}:{r:ExitRecord;evidenceOk:boolean|null;href:(format:'csv'|'pdf'|'json')=>string;name?:string|null}){
+  const data=r as unknown as ExitRecordData,b=receiptBreakdown(data,evidenceDeposit(r,evidenceOk)),lines=receiptLines(b);
+  function save(){
+    const url=URL.createObjectURL(new Blob([JSON.stringify(receiptFile(data,b),null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='last-bid-receipt-'+r.signature.slice(0,8)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
+  return <div className="receipt-view" role="region" aria-label="Sale receipt">
+    <p className="receipt-state"><Icon name="check" size={18}/> <strong>Sale confirmed</strong></p>
+    <p className="receipt-token">{name??'Token '+cut(r.mint)} · sold on {utc(r.swap.at)}</p>
+    <dl className="receipt-lines">{lines.map(l=><div key={l.label} className={l.kind==='total'?'net':undefined}><dt>{l.label}</dt><dd>{l.value}</dd></div>)}</dl>
+    <p className="fine">{b.note} These are the wallet&apos;s observed SOL changes in the two finalized transactions{b.closedBySwap&&b.depositTo==='wallet'&&b.received!==null?', except the split between sale and deposit, which uses the deposit recorded before the sale.':', not an estimate.'}</p>
+    <p>Confirmed on Solana. <a href={explorer('tx',r.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">View transaction <Icon name="external" size={12}/></a> · <a href={explorer('tx',r.signature,'mainnet-beta')} target="_blank" rel="noreferrer">View receipt transaction <Icon name="external" size={12}/></a></p>
+    <div className="row-actions"><button type="button" className="secondary" onClick={save}><Icon name="file" size={16}/> Save receipt</button></div>
+    <ShareImage label="Share proof" file="last-bid-receipt.png" signatureOption="Include the transaction signature in the image"
+      intro={<p className="fine">The image shows what the sale returned. It has no wallet address, no token account and, unless you tick the box, no signature. Solana transactions are public: anyone with a signature can look up the wallet behind it. Nothing is uploaded, and the image is only made when you press Create image.</p>}
+      build={withSignature=>receiptCardModel(b,{at:r.swap.at,signature:withSignature?r.swapSignature:null})}/>
+    <details className="verdict-details"><summary>Exact records and exports</summary><ExitRecordView r={r} evidenceOk={evidenceOk} href={href}/></details>
   </div>;
 }
 function RecordedCase({r,control}:{r:Recorded;control?:boolean}){
@@ -308,6 +395,9 @@ export default function Page(){
   const [discovery,setDiscovery]=useState<Discovery|null>(null),[discoveryBusy,setDiscoveryBusy]=useState(false),[discoveryError,setDiscoveryError]=useState('');
   const stopBatch=useRef(false);
   const [showSynthetic,setShowSynthetic]=useState(false),[showRecorded,setShowRecorded]=useState(false),[batchOn,setBatchOn]=useState<Record<string,boolean>>({}),[reviewFocus,setReviewFocus]=useState<string|null>(null),[reviewOwner,setReviewOwner]=useState(''),[reviewRow,setReviewRow]=useState<Row|null>(null),[reviewNote,setReviewNote]=useState('');
+  const [target,setTarget]=useState<ReviewTarget|null>(null),[step,setStep]=useState<'explain'|'review'>('explain'),[changesSeen,setChangesSeen]=useState(false);
+  const [sold,setSold]=useState<{signature:string;record?:{record:ExitRecord;evidenceOk:boolean|null};waiting:boolean;error:string}|null>(null);
+  const stash=useRef<{scan:Scan|null;holderChecks:Record<string,Preview>;scanBatch:ScanBatch|null;batchOn:Record<string,boolean>;scope:MarketScope;discovery:Discovery|null}|null>(null);
   const resaleClosed=vault?.resalePriceLamports==='0';
   const nextUnlock=vault?.vault.reduce<number|null>((next,row)=>{
     const release=resaleAvailableTime(row.resaleAvailableAt);
@@ -335,7 +425,18 @@ export default function Page(){
   useEffect(()=>{
     if(mode!=='mainnet'||!wallet||exit)return;
     const saved=savedExit();
-    if(saved?.wallet===wallet)setExit({row:saved.row,order:saved.order,swapSignature:saved.swapSignature,receiptSignature:saved.receiptSignature,receiptBlockhash:saved.receiptBlockhash,closeStatus:saved.closeStatus});
+    if(saved?.wallet!==wallet)return;
+    setExit({row:saved.row,order:saved.order,swapSignature:saved.swapSignature,receiptSignature:saved.receiptSignature,receiptBlockhash:saved.receiptBlockhash,closeStatus:saved.closeStatus});
+    // A read-only look at whether the saved sale landed. It never signs or sends, and a failed look leaves the neutral wording.
+    const swapSignature=saved.swapSignature;
+    if(!swapSignature)return;
+    void (async()=>{
+      try{
+        const {connectChain}=await import('../ui/wallet');
+        const s=(await connectChain('mainnet-beta').getSignatureStatuses([swapSignature],{searchTransactionHistory:true})).value[0];
+        if(s&&!s.err&&(s.confirmationStatus==='confirmed'||s.confirmationStatus==='finalized'))setExit(x=>x&&x.swapSignature===swapSignature?{...x,saleConfirmed:true}:x);
+      }catch{/* the wording stays neutral */}
+    })();
   },[mode,wallet,exit]);
   function actionPath(row:Row,c:Cluster){
     return '/api/actions/sell?'+new URLSearchParams({cluster:c,mint:row.mint});
@@ -374,7 +475,7 @@ export default function Page(){
     if(saleLock.current||m===mode){if(scroll)desk.current?.scrollIntoView();return;}
     generation.current++; activeScan.current?.abort();discoveryRun.current?.abort();setDiscoveryBusy(false);
     if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');setUnreviewed(null);}
-    setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setExit(null);setHolderChecks({});setScanBatch(null);setBatchOn({});setScope('all');setDiscovery(null);setDiscoveryError('');setReviewFocus(null);setReviewNote('');setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
+    setConfigurationBusy(Boolean(modeCluster(m)));setMode(m);setExit(null);setHolderChecks({});setScanBatch(null);setBatchOn({});setScope('all');setDiscovery(null);setDiscoveryError('');setReviewFocus(null);setReviewNote('');setTarget(null);setSold(null);setStep('explain');setChangesSeen(false);setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
     if(scroll)requestAnimationFrame(()=>{desk.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(m==='address')addressBox.current?.focus({preventScroll:true});});
   }
   const reducedMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -382,7 +483,7 @@ export default function Page(){
   // The one starting point: a public address runs the read-only scan, then offers the balances worth checking.
   async function startCheck(){
     if(saleLock.current||busy||review||batchBusy)return;
-    setShowRecorded(false);
+    setShowRecorded(false);setReviewNote('');
     if(mode!=='address')change('address');
     toDesk();
     await fetchScan(address.trim(),false);
@@ -395,25 +496,76 @@ export default function Page(){
   function ownAddress(){setShowRecorded(false);window.scrollTo({top:0,behavior:reducedMotion()?'auto':'smooth'});addressBox.current?.focus({preventScroll:true});}
   // A sale is reached from a result: connect the wallet that holds the balance, then its row opens ready to check.
   function reviewBalance(item:CheckItem){
-    const owner=scan?.wallet??'';
+    const owner=scan?.wallet??'',checked=holderChecks[item.key];
     // A balance found by purchase discovery may lie beyond the first page. Carry its verified row along.
-    const carried=pool.find(r=>r.address===item.key)??null;
+    const carried=pool.find(r=>r.address===item.key)??null,source=checked?.row??carried;
+    if(!source||!owner||!checked?.data||saleLock.current)return;
+    // The read-only result stays in memory, so leaving the review brings the same result back.
+    stash.current={scan,holderChecks,scanBatch,batchOn,scope,discovery};
+    const chosen=reviewTarget({account:source.address,mint:source.mint,amount:source.amount,decimals:source.decimals,owner,name:item.name,
+      check:{terms:checked.data.terms,simulation:checked.data.simulation,market:checked.data.market}});
     change('mainnet',true);
-    setReviewFocus(item.key);setReviewOwner(owner);setReviewRow(carried);
+    setReviewFocus(item.key);setReviewOwner(owner);setReviewRow(carried);setTarget(chosen);setStep('explain');setChangesSeen(false);
+  }
+  // Back to the read-only result exactly as it was. Nothing was signed, so there is nothing to undo.
+  function leaveAlone(){
+    if(saleLock.current||(exit?.swapSignature&&!exit.receiptConfirmed))return;
+    const kept=stash.current;
+    change('address',true);
+    if(kept){setScan(kept.scan);setHolderChecks(kept.holderChecks);setScanBatch(kept.scanBatch);setBatchOn(kept.batchOn);setScope(kept.scope);setDiscovery(kept.discovery);}
+    stash.current=null;
+    setReviewNote('Nothing was sold and nothing was signed. Your earlier check is unchanged.');
   }
   // Open the balance once its wallet is connected and loaded, then forget it so "Load more" never reopens it.
   useEffect(()=>{
     if(mode!=='mainnet'||!reviewFocus||!wallet)return;
-    if(reviewOwner&&wallet!==reviewOwner){setReviewNote('This balance belongs to wallet '+cut(reviewOwner)+', but wallet '+cut(wallet)+' is connected. Disconnect and connect the wallet that holds it.');setReviewFocus(null);return;}
-    if(!scan||scan.wallet!==wallet)return;
+    if(reviewOwner&&wallet!==reviewOwner){setReviewNote('This balance belongs to wallet '+cut(reviewOwner)+', but wallet '+cut(wallet)+' is connected. Disconnect and connect the wallet that holds it. Nothing was prepared or signed.');return;}
+    if(!scan||scan.wallet!==wallet||busy)return;
     const found=scan.rows.find(r=>r.address===reviewFocus),row=found??(reviewRow?.address===reviewFocus?reviewRow:undefined);
     if(row){
+      // The account must still be the one that was checked, still hold exactly that balance, and belong to this wallet.
+      const verified=target?verifySource(target,wallet,row):null;
+      if(verified&&!verified.ok){setReviewNote(verified.message);setReviewFocus(null);setReviewRow(null);return;}
+      if(saleInFlight(exit,savedExit()?.wallet,wallet)){setReviewNote(finishFirstNote);setReviewFocus(null);setReviewRow(null);return;}
       if(!found)setScan(previous=>previous&&previous.wallet===wallet&&!previous.rows.some(r=>r.address===row.address)?{...previous,rows:[...previous.rows,row]}:previous);
       setOpen(row.address||row.mint);setReviewNote('');
+      // A fresh order and a fresh simulation, never the earlier preview.
+      void prepareExit(row);
     }
     else setReviewNote('That balance is not among the accounts loaded for this wallet. Choose Load more holdings, or check that this is the wallet that holds it.');
     setReviewFocus(null);setReviewRow(null);
-  },[mode,reviewFocus,reviewOwner,reviewRow,wallet,scan]);
+  },[mode,reviewFocus,reviewOwner,reviewRow,wallet,scan,busy]);
+  // The observed receipt is read from finalized transactions, which takes about a minute. Reading never signs or sends anything.
+  async function readSold(signature:string):Promise<'pending'|{record:ExitRecord;evidenceOk:boolean|null}|{error:string}>{
+    try{
+      const r=await fetch('/api/receipt?cluster=mainnet-beta&signature='+encodeURIComponent(signature),{cache:'no-store'});
+      if(r.status===202)return 'pending';
+      const data=await r.json().catch(()=>null);
+      if(!r.ok)return {error:apiMessage(data,'The finalized receipt could not be read yet.')};
+      if(!isExitRecord(data,signature))return {error:'The finalized receipt could not be verified.'};
+      const {exitEvidenceHash}=await import('../ui/wallet');
+      const record=data as unknown as ExitRecord;
+      return {record,evidenceOk:record.evidence?await exitEvidenceHash(record.evidence)===record.evidenceHash:null};
+    }catch(e){return {error:fromErrors(e)};}
+  }
+  const [soldTick,setSoldTick]=useState(0);
+  useEffect(()=>{
+    const signature=exit?.receiptConfirmed?exit.receiptSignature:undefined;
+    if(!signature)return;
+    let stopped=false;
+    (async()=>{
+      setSold(s=>s?.signature===signature&&s.record?s:{signature,waiting:true,error:''});
+      for(let i=0;i<40&&!stopped;i++){
+        const result=await readSold(signature);
+        if(stopped)return;
+        if(result!=='pending'&&'record' in result){setSold({signature,record:result,waiting:false,error:''});return;}
+        if(result!=='pending'){setSold({signature,waiting:false,error:result.error});return;}
+        await new Promise(resolve=>setTimeout(resolve,6000));
+      }
+      if(!stopped)setSold({signature,waiting:false,error:'Solana has not finalized the receipt yet. Check again in a moment.'});
+    })();
+    return ()=>{stopped=true;};
+  },[exit?.receiptConfirmed,exit?.receiptSignature,soldTick]);
   async function fetchScan(w:string, dev:boolean,cursor?:string){
     const t=++generation.current; activeScan.current?.abort(); const controller=new AbortController();activeScan.current=controller;
     setError('');if(!cursor){discoveryRun.current?.abort();setDiscoveryBusy(false);setScan(null);setPicks([]);setOpen(null);setFilter('all');setHolderChecks({});setScanBatch(null);setBatchOn({});setScope('all');setDiscovery(null);setDiscoveryError('');setMarketRead(null);}setBusy(true);
@@ -480,6 +632,7 @@ export default function Page(){
   }
   async function prepareExit(row:Row){
     if(cluster!=='mainnet-beta'||!wallet||!walletProvider.current||busy||saleLock.current||pending)return;
+    if(saleInFlight(exit,savedExit()?.wallet,wallet)){setReviewNote(finishFirstNote);return;}
     setBusy(true);setError('');setExit(null);
     try{
       const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'order',wallet,source:row.address})});
@@ -489,7 +642,14 @@ export default function Page(){
       inspectExitSwap(data.transaction,wallet);
       if(data.evidence?.wallet!==wallet||data.evidence?.source!==row.address||await exitEvidenceHash(data.evidence)!==data.evidenceHash)
         throw Error('The sale evidence could not be verified. No signature requested.');
-      setExit({row,order:data});
+      // The order must be for exactly the account and balance on screen. A changed amount never reuses an earlier decision.
+      if(!orderMatches(data.evidence,{owner:wallet,account:row.address,mint:row.mint,amount:row.amount}))
+        throw Error('The balance in this account no longer matches the one that was loaded, so the earlier decision does not apply. Check this balance again. No signature requested.');
+      // What the fresh order says compared with the read-only preview the user saw.
+      const prior=target&&target.account===row.address&&target.amount===row.amount?target.preview:null;
+      const changes=prior?compareSnapshots(prior,snapshot(data.evidence,data.simulation)):undefined;
+      setStep('explain');setChangesSeen(false);
+      setExit({row,order:data,orderAt:Date.now(),changes});
     }catch(e){setError(fromErrors(e));}
     finally{setBusy(false);}
   }
@@ -569,7 +729,7 @@ export default function Page(){
     if(!exit||!wallet||cluster!=='mainnet-beta'||!walletProvider.current||saleLock.current)return;
     const provider=walletProvider.current,{row,order}=exit;
     saleLock.current=true;setBusy(true);setError('');
-    let swapSignature=exit.swapSignature,failedOnChain=false;
+    let swapSignature=exit.swapSignature,failedOnChain=false,asking:'sale'|'receipt'|null=null;
     try{
       const {inspectExitSwap,inspectExitReceipt,checkSigned,checkSignedV0,signatureId,simulate,connectChain,sendReviewed}=await import('../ui/wallet');
       const rpc=connectChain('mainnet-beta');
@@ -585,11 +745,16 @@ export default function Page(){
       const status=async(signature:string)=>(await rpc.getSignatureStatuses([signature],{searchTransactionHistory:true})).value[0];
       const settled=(s:Awaited<ReturnType<typeof status>>)=>!s?.err&&(s?.confirmationStatus==='confirmed'||s?.confirmationStatus==='finalized');
       if(!swapSignature){
-        if(order.simulation?.status==='failed')throw Error('This sale failed simulation, so it would not go through as quoted. Nothing was signed.');
+        // Only this step ever asks the wallet to sign the sale, and it exists only while no sale signature is saved.
+        if(nextExitStep({swapSignature})!=='sign-sale')throw Error('This sale was already sent. Nothing was signed again.');
+        const stop=orderStop(order,Date.now(),true,exit.orderAt);
+        if(stop){if(stop.code==='stale')setExit({...exit});throw Error(stop.message);}
+        if(exit.changes?.material&&!changesSeen)throw Error('The fresh order differs from the check you saw. Read what changed and accept the new figures first. Nothing was signed.');
         if(!provider.signVersionedTransaction)throw Error('This wallet cannot sign versioned transactions.');
         const tx=inspectExitSwap(order.transaction,wallet);
         await simulate(rpc,tx);
-        const message=tx.message.serialize(),signed=await provider.signVersionedTransaction(tx);
+        const message=tx.message.serialize();
+        asking='sale';const signed=await provider.signVersionedTransaction(tx);asking=null;
         await checkSignedV0(message,signed,wallet);
         const signature=signatureId(signed.signatures[0]);
         saveExit({row,order,swapSignature:signature},wallet);
@@ -603,6 +768,7 @@ export default function Page(){
         }
       }
       await landed(swapSignature).catch(e=>{if(failedOnChain){saveExit(null);swapSignature=undefined;setExit({row,order});}throw e;});
+      setExit(x=>x&&{...x,swapSignature,saleConfirmed:true});
       if(exit.receiptSignature){
         let s=await status(exit.receiptSignature);
         if(!s&&exit.receiptBlockhash){
@@ -621,16 +787,17 @@ export default function Page(){
       if(data.evidenceHash!==order.evidenceHash)throw Error('The receipt evidence changed. No signature requested.');
       const receiptTx=inspectExitReceipt(data.base64,wallet,row.address,order.evidenceHash,swapSignature);
       const closeStatus=receiptTx.instructions.length===1?'closed-by-swap' as const:undefined;
-      const message=receiptTx.serializeMessage(),signed=await provider.signTransaction(receiptTx);
+      const message=receiptTx.serializeMessage();
+      asking='receipt';const signed=await provider.signTransaction(receiptTx);asking=null;
       checkSigned(message,signed,wallet);
       const receiptSignature=signatureId(signed.signatures[0].signature!);
       const submitted={row,order,swapSignature,receiptSignature,receiptBlockhash:receiptTx.recentBlockhash,closeStatus};
-      saveExit(submitted,wallet);setExit(submitted);
+      saveExit(submitted,wallet);setExit({...submitted,saleConfirmed:true});
       await sendReviewed(rpc,signed.serialize(),receiptSignature);
       await landed(receiptSignature);
       saveExit(null);
       setExit({...submitted,receiptConfirmed:true});
-    }catch(e){setError((swapSignature?'The sale was sent and is saved in this browser. Check it on Solana Explorer, then retry the receipt. ':failedOnChain?'Nothing was sold. Check the last bid again for a fresh quote. ':'')+fromErrors(e));}
+    }catch(e){setError(asking&&isWalletCancel(e)?cancelMessage(asking):(swapSignature?'The sale was sent and is saved in this browser. Check it on Solana Explorer, then retry the receipt. ':failedOnChain?'Nothing was sold. Check the last bid again for a fresh quote. ':'')+fromErrors(e));}
     finally{saleLock.current=false;setBusy(false);}
   }
   async function prepareResale(row:VaultRow){
@@ -788,10 +955,10 @@ export default function Page(){
       if(r.status===202)throw Error('This signature is not finalized yet, or has no Last Bid sale. Finalization usually takes about a minute.');
       if(!r.ok)throw Error(apiMessage(data,'No finalized Last Bid sale was found for this signature.'));
       if(data?.kind==='jupiter-exit'){
-        if(data.signature!==signature||!sig.test(data.swapSignature)||!/^[a-f0-9]{64}$/.test(data.evidenceHash)||![data.netSolChangeLamports,data.swap?.solChangeLamports,data.close?.solChangeLamports].every(x=>typeof x==='string'&&/^-?\d+$/.test(x))||![data.swap?.feeLamports,data.close?.feeLamports].every(isUInt))
+        if(!isExitRecord(data,signature))
           throw Error('The exit receipt could not be verified.');
         const {exitEvidenceHash}=await import('../ui/wallet');
-        setFoundExit({record:data,evidenceOk:data.evidence?await exitEvidenceHash(data.evidence)===data.evidenceHash:null});
+        setFoundExit({record:data as unknown as ExitRecord,evidenceOk:data.evidence?await exitEvidenceHash(data.evidence)===data.evidenceHash:null});
         return;
       }
       if(data?.signature!==signature||data?.cluster!==network||
@@ -833,16 +1000,31 @@ export default function Page(){
     return '/api/report?'+q;
   }
   const reviewCluster=review&&clusterName(review.draft.cluster);
-  const exitPanel=exit&&<div className="review-packet" role="region" aria-label="Mainnet sale review">{(()=>{const e=exit.order.evidence,a=exitAnswer(e,exit.order.simulation,exit.order.market),blocked=!exit.swapSignature&&a.verdict==='failed',override=!exit.swapSignature&&['unknown','depends','burn'].includes(a.verdict);return <>
-                    <VerdictLines {...a} tone={a.verdict} certainty={exit.swapSignature?'This was the estimate before the sale was sent.':a.certainty}/>
-                    <details className="verdict-details"><summary>Show comparison details</summary>
+  const exitPanel=exit&&<div className="review-packet" role="region" aria-label="Mainnet sale review">{(()=>{const e=exit.order.evidence,a=exitAnswer(e,exit.order.simulation,exit.order.market),stage=exitStage(exit),presale=stage==='review';
+    const stop=presale?orderStop(exit.order,Date.now(),true,exit.orderAt):null,stale=stop?.code==='stale',blocked=presale&&a.verdict==='failed',override=presale&&['unknown','depends','burn'].includes(a.verdict);
+    const gate=presale&&!!exit.changes?.material&&!changesSeen,shown=sold&&sold.signature===exit.receiptSignature?sold:null,name=target?.account===exit.row.address&&target.name?target.name:cleanName(exit.row.label)||cut(exit.row.mint);
+    return <>
+                    {(presale||exit.order.simulation)&&<VerdictLines {...a} tone={a.verdict} certainty={presale?a.certainty:'This was the estimate before the sale was sent.'}/>}
+                    {presale&&<ChangesNotice changes={exit.changes} seen={changesSeen} onSeen={()=>setChangesSeen(true)}/>}
+                    {presale&&<ExplainScreen e={e} sim={exit.order.simulation} market={exit.order.market}/>}
+                    <details className="verdict-details"><summary>Show exact figures and comparison details</summary>
                     <p><strong>Live Jupiter bid for the full balance</strong>, quoted {utc(e.quote.at)}. The sale is simulated again before your wallet opens. {exit.order.archived&&<a href={'/api/evidence/'+exit.order.evidenceHash} target="_blank" rel="noreferrer">Read the stored evidence</a>} <a download={'last-bid-exit-'+exit.order.evidenceHash+'.json'} href={'data:application/json,'+encodeURIComponent(JSON.stringify(e,null,2))}>Download the evidence JSON</a></p>
                     <Comparison e={e} holder={wallet} sim={exit.order.simulation} rate={exit.order.market}/>
                     {exit.order.market&&<MarketView market={exit.order.market} verdict={a.verdict} outLamports={e.quote.outLamports}/>}</details>
-                    {exit.swapSignature&&!exit.receiptSignature&&<p><a href={explorer('tx',exit.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a> sent. Saved in this browser until the receipt is confirmed, so a reload can finish it.</p>}
-                    {exit.receiptSignature&&!exit.receiptConfirmed&&<p role="status"><a href={explorer('tx',exit.receiptSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Saved receipt</a> is waiting for confirmation.</p>}
-                    {exit.receiptConfirmed?<p role="status"><Icon name="check" size={15}/> {exit.closeStatus==='closed-by-swap'?'Sale confirmed. Token account closed by the swap.':'Sold and closed, confirmed on Mainnet.'} <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a> · <a href="#report" onClick={()=>{setReportSignature(exit.receiptSignature!);setLookupCluster('mainnet-beta');setFoundExit(null);setFoundReport(null);setReportError('');}}>Fill in the receipt lookup</a>. The lookup reads finalized transactions, usually about a minute later.</p>:
-                    <div className="row-actions"><button type="button" className={override||blocked?'secondary':'primary'} disabled={busy||blocked} onClick={()=>void runExit()}>{exit.receiptSignature?'Check receipt status':exit.swapSignature?'Sign the receipt':blocked?'Sale unavailable':override?'Sell anyway':'Sell in wallet, then sign the receipt'} <Icon name="arrow" size={17}/></button>{!exit.swapSignature&&<button type="button" className="text-button on-light" disabled={busy} onClick={()=>setExit(null)}>Cancel</button>}</div>}
+                    {blocked&&stop&&<p role="status">{stop.message}</p>}
+                    {presale&&step==='explain'&&<div className="row-actions">{blocked?<button type="button" className="secondary" disabled>Sale unavailable</button>:
+                      stale?<button type="button" className="primary" disabled={busy} onClick={()=>void prepareExit(exit.row)}>Get a fresh order</button>:
+                      <button type="button" className={override?'secondary':'primary'} disabled={busy||gate} onClick={()=>setStep('review')}>Review sale in my wallet <Icon name="arrow" size={17}/></button>}
+                      <button type="button" className="text-button on-light" disabled={busy} onClick={()=>target?leaveAlone():setExit(null)}>Leave it alone</button></div>}
+                    {presale&&step==='review'&&!blocked&&<ReviewSale e={e} row={exit.row} name={name} override={override} gate={gate} busy={busy} stale={stale} onBack={()=>setStep('explain')} onGo={()=>void runExit()} onRefresh={()=>void prepareExit(exit.row)}/>}
+                    {!presale&&stage!=='complete'&&<div className="sale-state" role="status"><p><strong>{stageText[stage].title}</strong></p><p>{stageText[stage].body}</p>
+                      <p>{exit.swapSignature&&<a href={explorer('tx',exit.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a>}{exit.receiptSignature&&<> · <a href={explorer('tx',exit.receiptSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Saved receipt</a></>} Saved in this browser until the receipt is confirmed, so a reload can finish it.</p>
+                      <div className="row-actions"><button type="button" className="primary" disabled={busy} onClick={()=>void runExit()}>{stage==='receipt-sent'?'Check receipt status':stage==='sale-confirmed'?'Sign the receipt':'Check the sale and finish the receipt'} <Icon name="arrow" size={17}/></button></div></div>}
+                    {stage==='complete'&&<>
+                      <p role="status"><Icon name="check" size={15}/> {exit.closeStatus==='closed-by-swap'?'Sale confirmed. Token account closed by the swap.':'Sold and closed, confirmed on Mainnet.'} <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a> · <a href="#report" onClick={()=>{setReportSignature(exit.receiptSignature!);setLookupCluster('mainnet-beta');setFoundExit(null);setFoundReport(null);setReportError('');}}>Fill in the receipt lookup</a>. The lookup reads finalized transactions, usually about a minute later.</p>
+                      {shown?.record?<ReceiptView r={shown.record.record} evidenceOk={shown.record.evidenceOk} name={name} href={format=>reportHref({cluster:'mainnet-beta',signature:exit.receiptSignature!},format)}/>:
+                        <div className="sale-state" role="status"><p>{sold?.error||'Reading what actually happened from the finalized transactions. This usually takes about a minute.'}</p><div className="row-actions"><button type="button" className="secondary" disabled={sold?.waiting} onClick={()=>setSoldTick(t=>t+1)}>Check again</button></div></div>}
+                    </>}
                   </>;})()}</div>;
   const previewPanel=(preview:Preview)=><div className="review-packet preview-panel" role="region" aria-label="Live comparison, no wallet">{preview.error?<>
                     <VerdictLines headline={preview.refused?'This balance could not be checked.':'The check is unavailable.'} amount="The difference is unknown." certainty="No sale has been made." tone="none"/>
@@ -887,7 +1069,7 @@ export default function Page(){
 
       {showRecorded&&<section id="example" className="shell example" aria-label="Recorded example">
         <div className="desk-head"><div><p className="micro section-index">RECORDED EXAMPLE · NO WALLET NEEDED</p><h2>What the check found</h2></div><button type="button" className="secondary" onClick={()=>setShowRecorded(false)}>Close example</button></div>
-        <CheckResult chips={<MarketChips chips={recordedChipList} scope={recordedScope} onSelect={setRecordedScope}/>} items={recordedItems(recordedCheck,recordedScope)} rate={recordedCheck.solUsd.micros} rateAt={recordedCheck.solUsd.at} asOf={Date.parse(recordedCheck.solUsd.at)} scope={recordedScope} tag={'Recorded check · '+teaser.date+' · '+recordedCheck.accountsLoaded+' of '+(recordedCheck.accountsTotal??recordedCheck.accountsLoaded).toLocaleString('en-US')+' accounts loaded · Nothing sold'}
+        <CheckResult card={{recorded:true,at:recordedCheck.scannedAt}} chips={<MarketChips chips={recordedChipList} scope={recordedScope} onSelect={setRecordedScope}/>} items={recordedItems(recordedCheck,recordedScope)} rate={recordedCheck.solUsd.micros} rateAt={recordedCheck.solUsd.at} asOf={Date.parse(recordedCheck.solUsd.at)} scope={recordedScope} tag={'Recorded check · '+teaser.date+' · '+recordedCheck.accountsLoaded+' of '+(recordedCheck.accountsTotal??recordedCheck.accountsLoaded).toLocaleString('en-US')+' accounts loaded · Nothing sold'}
           rateNote={'Dollar figures use the SOL/USD rate saved with this recording ('+ratePhrase(recordedCheck.solUsd.micros)+' from '+recordedCheck.solUsd.provider+' at '+utc(recordedCheck.solUsd.at)+'), not today\'s rate.'}
           actions={<><p className="result-note">This is a recording from {teaser.date}, not a live check. It was read-only: no wallet was connected, and nothing was signed or sold. Only {recordedCheck.accountsLoaded} of {(recordedCheck.accountsTotal??recordedCheck.accountsLoaded).toLocaleString('en-US')} token accounts in the public wallet {cut(recordedCheck.wallet)} were loaded, so the rest of that wallet was not checked.</p>
             <div className="row-actions result-actions"><button type="button" className="primary" onClick={ownAddress}>Check your own wallet <Icon name="arrow" size={17}/></button></div></>}/>
@@ -904,13 +1086,18 @@ export default function Page(){
           <div><span className={'chain-chip '+(cluster==='mainnet-beta'?'live':'test')}>{cluster==='mainnet-beta'?'REAL FUNDS / MAINNET':'TEST FIXTURES / DEVNET'}</span><h3>{clusterName(cluster)} wallet</h3></div>
           <p>{cluster==='mainnet-beta'?'Mainnet uses real tokens and SOL. Review exactly which accounts will close, the payout, and fees before authorizing anything in your wallet.':'Allowlisted test tokens only. Market and purchase checks are deliberately skipped. No mainnet funds move here.'}</p>
           {configurationBusy?<p role="status">Checking transaction availability…</p>:!config?.enabled&&<p className="wallet-warning" role="status">{cluster==='mainnet-beta'?'Last Bid program sales are not live on mainnet. You can still sell a balance with a buyer through Jupiter and get an on-chain receipt.':'This network is not configured for Last Bid transactions. You can still use the read-only vault or scan an address.'}</p>}
-          {reviewFocus&&!wallet&&<p role="status">To review this balance, connect the wallet that holds it. Nothing is signed until you approve the exact sale in your wallet.</p>}
+          {target&&<section className="journey-banner" aria-label="Your earlier check"><p className="micro">YOUR EARLIER CHECK · NOTHING HAS MOVED</p>
+            <p><strong>{target.name??cut(target.mint)}</strong> · account {cut(target.account)} · {units(target.amount,target.decimals)}</p>
+            <p>{target.headline}{target.detail?' '+target.detail:''}</p>
+            {!exit&&<button type="button" className="text-button on-light" disabled={busy} onClick={()=>leaveAlone()}>Leave it alone</button>}</section>}
+          {reviewFocus&&!wallet&&<p role="status">You can stop here. Nothing has moved. Connect your wallet only if you want to review a sale.</p>}
           {reviewFocus&&wallet&&(!scan||scan.wallet!==wallet)&&<p role="status">{busy?'Loading this wallet\u2019s balances. The one you chose opens when they are ready.':'This wallet\u2019s balances are not loaded yet. Choose Check holdings, and the balance you chose opens when they load.'}</p>}
           {reviewNote&&<p role="status">{reviewNote}</p>}
           <div className="connect-controls">{wallet?<><span className="wallet-label"><Icon name="wallet"/> {brand} · {cut(wallet)}</span><button type="button" className="secondary" disabled={busy||!!review} onClick={()=>void fetchScan(wallet,cluster==='devnet')}><Icon name="refresh" size={15}/> {cluster==='devnet'?'Check test tokens':'Check holdings'}</button><button type="button" className="text-button on-light" disabled={busy||!!review} onClick={()=>void endWallet()}>Disconnect</button></>:<><button type="button" className="primary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Phantom')}><Icon name="wallet" size={16}/> Phantom</button><button type="button" className="secondary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Solflare')}><Icon name="wallet" size={16}/> Solflare</button><button type="button" className="secondary" disabled={busy||(cluster==='devnet'&&!config?.enabled)} onClick={()=>void connect('Backpack')}><Icon name="wallet" size={16}/> Backpack</button></>}</div>
         </div>}
         {cluster&&<p className="transaction-note">A burn does not create a Last Bid receipt. A completed sale does. <a href="#report">Records are not tax advice.</a></p>}
         {error&&<div className="notice warning" role="alert"><Icon name="info" size={17}/><span>{error}</span></div>}
+        {mode==='address'&&reviewNote&&<div className="notice" role="status"><Icon name="check" size={17}/><span>{reviewNote}</span></div>}
         {pending&&<div className="notice" role="status"><Icon name="external" size={17}/><span><a href={explorer('tx',pending.signature,pending.cluster)} target="_blank" rel="noreferrer">Check {clusterName(pending.cluster)} transaction</a>. The remaining holdings were not signed or sent. <button className="inline-btn" type="button" disabled={busy} onClick={()=>void recheck()}>Recheck finalization</button></span></div>}
         {unreviewed&&unreviewed.wallet===wallet&&unreviewed.cluster===cluster&&<div className="notice" role="status"><Icon name="info" size={17}/><span>{unreviewed.rows.length} {unreviewed.rows.length===1?'holding was':'holdings were'} not signed or sent. <button className="inline-btn" type="button" disabled={busy||!!pending||!!review} onClick={()=>void prepare(unreviewed.rows)}>Review remaining holdings with fresh evidence</button></span></div>}
         {resaleDone&&<div className="notice" role="status"><Icon name="check" size={17}/><span>Vault purchase finalized on {clusterName(resaleDone.cluster)}. <a href={explorer('tx',resaleDone.signature,resaleDone.cluster)} target="_blank" rel="noreferrer">View transaction</a>.</span></div>}
@@ -992,7 +1179,7 @@ export default function Page(){
             <button className="primary" type="submit" disabled={reportBusy}><Icon name="search" size={17}/>{reportBusy?'Checking…':'Find sale'}</button>
           </form>
           {reportError&&<p className="lookup-alert" role="alert">{reportError}</p>}
-          {foundExit&&<ExitRecordView r={foundExit.record} evidenceOk={foundExit.evidenceOk} href={format=>reportHref({cluster:'mainnet-beta',signature:foundExit.record.signature},format)}/>}
+          {foundExit&&<ReceiptView r={foundExit.record} evidenceOk={foundExit.evidenceOk} href={format=>reportHref({cluster:'mainnet-beta',signature:foundExit.record.signature},format)}/>}
           {foundReport&&<><div className="report-found" role="status"><span>Finalized on {clusterName(foundReport.cluster)}.</span><div className="report-actions"><a className="secondary" href={reportHref(foundReport,'csv')} download>Disposal record CSV</a><a className="secondary" href={reportHref(foundReport,'pdf')} download>Disposal PDF</a><a className="secondary" href={reportHref(foundReport,'json')} target="_blank" rel="noreferrer">Evidence package</a></div></div><div className="lookup-preview"><ReportPreview signature={foundReport.signature} cluster={foundReport.cluster} currency={reportCurrency}/></div></>}
         </section>
       </section>
