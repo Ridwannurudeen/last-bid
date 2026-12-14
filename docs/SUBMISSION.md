@@ -15,7 +15,7 @@ https://lastbid.gudman.xyz
 
 ## 1. Public GitHub repository
 
-<!-- REPO-URL -->
+https://github.com/Ridwannurudeen/last-bid
 
 ## 2. Demo video, up to 3 minutes (YouTube, Loom or X), viewable by anyone with the link
 

@@ -4,7 +4,7 @@
 
 - **Live app:** [lastbid.gudman.xyz](https://lastbid.gudman.xyz)
 - **Demo video:** <!-- VIDEO-URL -->
-- **Repository:** <!-- REPO-URL -->
+- **Repository:** https://github.com/Ridwannurudeen/last-bid
 
 ![Last Bid first screen on desktop: "Before you burn it, see what it could sell for", a public address field, and the recorded check from 13 December 2026](web/docs/screenshots/01-first-screen.png)
 

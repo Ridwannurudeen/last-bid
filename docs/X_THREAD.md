@@ -29,7 +29,7 @@ On 11 Dec we rechecked 234 balances from four selected wallets. 222 simulated cl
 If you choose to sell, you sign the swap and a receipt that anyone can reopen. <!-- REAL-SALE --> That flow is tested on fixtures. A real wallet sale is still pending.
 
 Try it: https://lastbid.gudman.xyz
-Code: <!-- REPO-URL -->
+Code: https://github.com/Ridwannurudeen/last-bid
 
 ## Where each number comes from
 
