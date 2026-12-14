@@ -20,6 +20,9 @@ const SEND_PROGRAMS = new Set([
   "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
   "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo", MEMO_PROGRAM,
   "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", // Jupiter aggregator, as in src/history.ts
+  // Jupiter Swap v2 also builds orders on these routers (observed 14 Dec 2026).
+  "DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH", // DFlow JIT Router
+  "proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u", // OKX DEX Router
   PUMP,
 ]);
 export function allowedSendPrograms(tx: VersionedTransaction): boolean {

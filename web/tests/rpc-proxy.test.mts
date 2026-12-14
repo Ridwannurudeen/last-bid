@@ -73,6 +73,10 @@ test('only canonical packets with approved top-level programs reach the mock RPC
   assert.equal(sent.length,0);
   for(const id of [PUMP,TOKEN,TOKEN22])assert.equal((await call(send(order(id)))).status,200);
   assert.equal(sent.length,3);
+  const routers=fixture('192.0.2.5');
+  for(const id of ['DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH','proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u'])
+    assert.equal((await routers.call(send(order(id)))).status,200);
+  assert.equal(routers.sent.length,2);
 });
 
 test('60 calls and 6 sends per rolling minute per IP, including simulation traffic',async t=>{
