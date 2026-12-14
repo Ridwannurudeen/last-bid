@@ -5,11 +5,12 @@
 [Live app](https://lastbid.gudman.xyz) · Demo video: pending <!-- VIDEO-URL --> · [Repository](https://github.com/Ridwannurudeen/last-bid)
 
 **Judge route**
-1. Press **Try a real example**.
+1. Open the landing page and press **Try a real example** (it opens `/check?example=1`).
 2. Pick **Small markets** to narrow seven balances to two.
 3. Switch back to **All with a buyer**. Expand **3 results where selling wasn't ahead**. Read why **BUAD** says burn, including its pump.fun refund line.
-4. Paste any public Solana address and press **Check** for live results. <!-- DEMO-ADDRESS -->
-5. In **Find a completed sale**, enter a receipt signature. A real example is pending. <!-- REAL-SALE -->
+4. On **Check a wallet** (`/check`), paste any public Solana address and press **Check** for live results. <!-- DEMO-ADDRESS -->
+5. On **Receipts** (`/receipts`), in **Find a completed sale**, enter a receipt signature. A real example is pending. <!-- REAL-SALE -->
+6. **How it works** (`/how-it-works`) holds the method, the recorded evidence and the limits.
 
 **The CoinGecko moment.** CoinGecko data prioritized seven balances with no reported price on 13 Dec. A burn-if-unpriced rule would skip the check. Jupiter quoted all seven.
 
