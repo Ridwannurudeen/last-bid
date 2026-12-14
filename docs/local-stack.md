@@ -25,7 +25,7 @@ bash onchain/local-validator/run.sh HEAD sales-only
 On Windows PowerShell the same command can run directly:
 
 ```powershell
-wsl.exe -d Ubuntu --cd /mnt/c/Users/gudma/OneDrive/Desktop/GITHUB-FILES/last-bid -- bash -lc 'bash onchain/local-validator/run.sh'
+wsl.exe -d Ubuntu --cd /mnt/c/path/to/last-bid -- bash -lc 'bash onchain/local-validator/run.sh'
 ```
 
 A different clone can run from its own WSL working directory. The first optional argument selects the source commit. The runner must match that commit and takes all helpers from its archived tree. The second selects `hold` (default) or `sales-only` with a zero resale price. The runner needs Node 24.10+, npm, Rust with Cargo and rustup, Python 3, Git, curl, binutils, bzip2, iproute2 and ordinary Linux process/namespace tools. It checks prerequisites, verifies the pinned Agave 4.4.2 and SBPF platform-tools artifacts, and installs locked npm dependencies in its own scratch space. Allow several minutes for a fresh build.
