@@ -221,7 +221,7 @@ function ResultRow({item,rate,onReview}:{item:CheckItem;rate:string|null;onRevie
   return <li className="result-row"><div className="result-line"><span className="result-name"><strong>{item.name??cut(item.mint)}</strong>{item.name&&<small>{cut(item.mint)}</small>}</span>
     {item.clear&&item.lamports!==null?<span className="result-amount"><strong>{dollars||signedSols(item.lamports)}</strong>{dollars&&<small>{signedSols(item.lamports)}</small>}</span>:
       <span className="result-amount muted"><span>{checkLabel[item.verdict]}</span>{item.lamports!==null&&<small>{(dollars?dollars+' · ':'')+signedSols(item.lamports)+' vs burning'}</small>}</span>}</div>
-    <p className="result-reason">{checkReason(item)}</p><KeepLine source={item.key}/>
+    <p className="result-reason">{checkReason(item)}</p>{item.extras.map(t=><p className="fine" key={t}>{t}</p>)}<KeepLine source={item.key}/>
     {onReview&&item.clear&&<div className="row-actions"><button type="button" className="secondary" onClick={()=>onReview(item)}>Review this balance</button></div>}</li>;
 }
 // One answer screen for the recorded check and for a live batch. Dollars come only from the rate passed in.

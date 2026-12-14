@@ -100,7 +100,9 @@ export function simulatedAdvantage(e:ExitTerms,s:SimulationView){
 export function simulationExtras(s:SimulationView){
   const refund=s.otherAccountsRefundLamports,deposit=s.otherAccountsDepositLamports;
   return [
-    ...(refund&&isUInt(refund)&&BigInt(refund)>0n?['This sale would also refund '+sols(refund)+' from '+(s.otherAccountsRefundPump===true?'your pump.fun volume account':'a separate account in your name')+'. That refund isn\'t this token\'s value, so it isn\'t counted.']:[]),
+    ...(refund&&isUInt(refund)&&BigInt(refund)>0n?[s.otherAccountsRefundPump===true?
+      'Selling would also trigger a '+sols(refund)+' refund from your pump.fun volume account. You can claim that refund without selling, so it isn\'t counted as this token\'s value.':
+      'This sale would also refund '+sols(refund)+' from a separate account in your name. That refund isn\'t this token\'s value, so it isn\'t counted.']:[]),
     ...(deposit&&isUInt(deposit)&&BigInt(deposit)>0n?['This sale would put '+sols(deposit)+' into a new account in your name that you can close later. It isn\'t counted as a cost.']:[]),
   ];
 }
@@ -384,7 +386,8 @@ export function checkItem(x:CheckItemInput){
   const verdict:CheckVerdict=x.check?shownVerdict(x.check.terms,x.check.simulation):x.state==='no_route'?'no_route':'unchecked';
   const lamports=x.check&&verdict!=='unknown'&&verdict!=='failed'?simulatedAdvantage(x.check.terms,x.check.simulation):null;
   return {key:x.key,mint:x.mint,name:cleanName(x.name),priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n,
-    reasons:x.reasons?.filter(r=>r!=='no_route'&&r!=='bought')??[],bought:x.bought??null};
+    reasons:x.reasons?.filter(r=>r!=='no_route'&&r!=='bought')??[],bought:x.bought??null,
+    extras:x.check?.simulation.status==='passed'?simulationExtras(x.check.simulation):[]};
 }
 // Which provider's data a check used: GeckoTerminal when that was the market source, else CoinGecko.
 export const providerLabel=(source:string|null|undefined)=>source==='geckoterminal'?'GeckoTerminal' as const:'CoinGecko' as const;

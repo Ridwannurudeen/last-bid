@@ -516,3 +516,12 @@ test('the default chip only says "with a buyer" when every listed balance has on
   assert.equal(mixed.label,'All worth a look');
   assert.equal(mixed.count,2);
 });
+test('result rows show a separate refund the sale would trigger, and only then',()=>{
+  const items=recordedItems(recording),buad=items.find(i=>i.mint.startsWith('Dw4Soe'))!;
+  assert.deepEqual(buad.extras,['Selling would also trigger a 0.0013462 SOL refund from your pump.fun volume account. You can claim that refund without selling, so it isn\'t counted as this token\'s value.']);
+  assert.equal(buad.verdict,'burn');
+  const other=checkItem({key:'o',mint:'o',check:{terms:legs(9000,9000),simulation:{...simPassed(2000),otherAccountsRefundLamports:'682375',otherAccountsRefundPump:false}}});
+  assert.match(other.extras[0],/^This sale would also refund 0\.000682375 SOL from a separate account in your name\./);
+  assert.deepEqual(checkItem({key:'n',mint:'n',check:{terms:legs(9000,9000),simulation:simPassed(2000)}}).extras,[]);
+  assert.deepEqual(checkItem({key:'f',mint:'f',check:{terms:legs(9000,9000),simulation:{status:'failed',reason:'x',otherAccountsRefundLamports:'1'} as never}}).extras,[]);
+});
