@@ -322,7 +322,36 @@ export function inspectExitReceipt(base64:string,wallet:string,source:string,evi
   ensure(memo.programId.toBase58()===MEMO&&memo.keys.length===1&&memo.keys[0].pubkey.equals(owner)&&memo.keys[0].isSigner&&
     eq(memo.data,bytes(body)),'The receipt memo does not match the reviewed evidence. No signature requested.');
   return tx;
-}export async function exitEvidenceHash(evidence:unknown){
+}
+export function inspectBurnTransaction(base64:string,wallet:string,source:string,mint:string,amount:string,tokenProgram:string,evidenceHash:string){
+  ensure(typeof base64==='string'&&base64.length>0&&base64.length<=1644);
+  const tx=VersionedTransaction.deserialize(Buffer.from(base64,'base64'));
+  const owner=new PublicKey(wallet),account=new PublicKey(source),mintKey=new PublicKey(mint);
+  ensure(tx.version===0&&tx.message.addressTableLookups.length===0&&tx.message.header.numRequiredSignatures===1&&tx.message.staticAccountKeys[0]?.equals(owner)&&
+    tx.signatures.length===1&&tx.signatures[0].every(n=>n===0),'The burn transaction must be a v0 transaction paid and signed only by the connected wallet. No signature requested.');
+  const instructions=TransactionMessage.decompile(tx.message).instructions;
+  ensure(instructions.length===3,'The burn transaction has an unexpected instruction count. No signature requested.');
+  ensure(tokenProgram===TOKEN||tokenProgram===TOKEN22,'Unsupported token program. No signature requested.');
+  const burnIx=instructions[0],closeIx=instructions[1],memoIx=instructions[2];
+  const expectedBurn=Buffer.alloc(9);
+  expectedBurn[0]=8;
+  expectedBurn.writeBigUInt64LE(BigInt(amount),1);
+  ensure(burnIx.programId.toBase58()===tokenProgram&&eq(burnIx.data,expectedBurn)&&burnIx.keys.length===3&&
+    burnIx.keys[0].pubkey.equals(account)&&burnIx.keys[0].isWritable&&!burnIx.keys[0].isSigner&&
+    burnIx.keys[1].pubkey.equals(mintKey)&&burnIx.keys[1].isWritable&&!burnIx.keys[1].isSigner&&
+    burnIx.keys[2].pubkey.equals(owner)&&burnIx.keys[2].isSigner,
+    'The burn instruction does not match the reviewed token account and amount. No signature requested.');
+  ensure(closeIx.programId.toBase58()===tokenProgram&&eq(closeIx.data,Uint8Array.of(9))&&closeIx.keys.length===3&&
+    closeIx.keys[0].pubkey.equals(account)&&closeIx.keys[0].isWritable&&!closeIx.keys[0].isSigner&&
+    closeIx.keys[1].pubkey.equals(owner)&&closeIx.keys[1].isWritable&&
+    closeIx.keys[2].pubkey.equals(owner)&&closeIx.keys[2].isSigner,
+    'The close instruction may only close the burned account back to this wallet. No signature requested.');
+  const body='last-bid:burn:v1:'+evidenceHash+':'+source;
+  ensure(memoIx.programId.toBase58()===MEMO&&memoIx.keys.length===1&&memoIx.keys[0].pubkey.equals(owner)&&memoIx.keys[0].isSigner&&
+    eq(memoIx.data,bytes(body)),'The burn memo does not match the reviewed evidence. No signature requested.');
+  return tx;
+}
+export async function exitEvidenceHash(evidence:unknown){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(stable(evidence)));
   return Buffer.from(digest).toString('hex');
 }

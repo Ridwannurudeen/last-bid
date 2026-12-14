@@ -277,3 +277,22 @@ test('the RPC relay carries a wallet-adjusted receipt and nothing wider',async()
   assert.equal(await send(walletSigns(unsignedReceipt([lighthouse(),plainMemo]))),false);
   assert.equal(await send(walletSigns(unsignedReceipt([lighthouse(),...reviewedIx(),...reviewedIx(true)]))),false);
 });
+test('inspectBurnTransaction accepts exact burn+close+memo and refuses tampered instructions',async()=>{
+  const {inspectBurnTransaction}=await import('../ui/wallet.ts');
+  const mint=pk('burn-mint');
+  const amount='123456';
+  const burnData=Buffer.alloc(9);burnData[0]=8;burnData.writeBigUInt64LE(BigInt(amount),1);
+  const burnIx=new TransactionInstruction({programId:TOKEN,data:burnData,
+    keys:[{pubkey:source,isSigner:false,isWritable:true},{pubkey:mint,isSigner:false,isWritable:true},{pubkey:holderKey,isSigner:true,isWritable:false}]});
+  const closeIx=new TransactionInstruction({programId:TOKEN,data:Buffer.from([9]),
+    keys:[{pubkey:source,isSigner:false,isWritable:true},{pubkey:holderKey,isSigner:false,isWritable:true},{pubkey:holderKey,isSigner:true,isWritable:false}]});
+  const memoIx=new TransactionInstruction({programId:MEMO,data:Buffer.from('last-bid:burn:v1:'+evidenceHash+':'+source.toBase58()),
+    keys:[{pubkey:holderKey,isSigner:true,isWritable:false}]});
+  const encode=(ixs:TransactionInstruction[])=>Buffer.from(new VersionedTransaction(new TransactionMessage({
+    payerKey:holderKey,recentBlockhash:blockhash,instructions:ixs}).compileToV0Message()).serialize()).toString('base64');
+  const args=[holderKey.toBase58(),source.toBase58(),mint.toBase58(),amount,TOKEN.toBase58(),evidenceHash] as const;
+  assert.ok(inspectBurnTransaction(encode([burnIx,closeIx,memoIx]),...args));
+  assert.throws(()=>inspectBurnTransaction(encode([burnIx,closeIx,new TransactionInstruction({programId:MEMO,data:Buffer.from('last-bid:burn:v1:'+'00'.repeat(32)+':'+source.toBase58()),keys:memoIx.keys})]),...args));
+  assert.throws(()=>inspectBurnTransaction(encode([burnIx,memoIx]),...args));
+  assert.throws(()=>inspectBurnTransaction(encode([burnIx,closeIx,memoIx]),holderKey.toBase58(),source.toBase58(),mint.toBase58(),'999',TOKEN.toBase58(),evidenceHash));
+});

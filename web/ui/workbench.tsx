@@ -436,6 +436,7 @@ export default function Workbench(){
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[wallet,setWallet]=useState(''),[brand,setBrand]=useState('');
   const [review,setReview]=useState<Review|null>(null),[receipt,setReceipt]=useState<Receipt[]>([]),[pending,setPending]=useState<Pending|null>(null);
   const [unreviewed,setUnreviewed]=useState<{wallet:string;cluster:Cluster;rows:Row[]}|null>(null);
+  const [burnDone,setBurnDone]=useState<{signature:string;mint:string;depositLamports:string}|null>(null);
   const [saleConfig,setSaleConfig]=useState<Config|null>(null),[configurationBusy,setConfigurationBusy]=useState(false),[picks,setPicks]=useState<string[]>([]),[resaleDone,setResaleDone]=useState<{signature:string;cluster:Cluster}|null>(null);
   const [reportCurrency,setReportCurrency]=useState<'usd'|'eur'|'gbp'>('usd');
   const [copiedAction,setCopiedAction]=useState<string|null>(null);
@@ -759,6 +760,33 @@ export default function Workbench(){
       setExit({row,order:data,orderAt:Date.now(),changes});
     }catch(e){setError(fromErrors(e));}
     finally{setBusy(false);}
+  }
+  async function burnHolding(row:Row){
+    if(cluster!=='mainnet-beta')return;
+    if(needWallet('burn and close this token account'))return;
+    if(busy||saleLock.current||pending)return;
+    if(saleInFlight(exit,savedExit()?.wallet,wallet)){setReviewNote(finishFirstNote);return;}
+    const provider=walletProvider.current;
+    if(!provider?.signVersionedTransaction){setError('This wallet cannot sign versioned transactions.');return;}
+    saleLock.current=true;setBusy(true);setError('');setBurnDone(null);
+    try{
+      const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'burn',wallet,source:row.address})});
+      const data=await r.json().catch(()=>null);
+      if(!r.ok)throw Error(apiMessage(data,'No burn transaction could be prepared for this balance.'));
+      const {inspectBurnTransaction,checkSignedReceipt,exitEvidenceHash,signatureId,connectChain,sendReviewed}=await import('./wallet');
+      if(data.evidence?.wallet!==wallet||data.evidence?.source!==row.address||await exitEvidenceHash(data.evidence)!==data.evidenceHash)
+        throw Error('The pre-burn evidence could not be verified. No signature requested.');
+      const tx=inspectBurnTransaction(data.base64,wallet,row.address,data.mint,data.amount,data.tokenProgram,data.evidenceHash);
+      const signed=await withWalletTimeout(()=>provider.signVersionedTransaction!(tx),WALLET_SIGN_MS);
+      await checkSignedReceipt(tx.message.serialize(),signed,wallet);
+      const serialized=signed.serialize();
+      const signature=signatureId(serialized);
+      const rpc=connectChain('mainnet-beta');
+      await sendReviewed(rpc,serialized,signature);
+      await rpc.confirmTransaction({signature,blockhash:data.blockhash,lastValidBlockHeight:data.lastValidBlockHeight},'finalized');
+      setBurnDone({signature,mint:row.mint,depositLamports:String(data.accountDepositLamports??'0')});
+    }catch(e){setError(fromErrors(e));}
+    finally{saleLock.current=false;setBusy(false);}
   }
   // Wallet-free: the server quotes and simulates the holder's exact balance and returns no transaction.
   async function requestPreview(row:Row,w:string,cancelled:()=>boolean):Promise<Preview|null>{
@@ -1232,7 +1260,8 @@ export default function Workbench(){
           {reviewNote&&<p role="status">{reviewNote}</p>}
           <div className="connect-controls">{wallet?<><span className="wallet-label"><Icon name="wallet"/> {brand} · {cut(wallet)}</span><button type="button" className="secondary" disabled={busy||!!review} onClick={()=>void fetchScan(wallet,cluster==='devnet')}><Icon name="refresh" size={15}/> {cluster==='devnet'?'Check test tokens':'Check holdings'}</button><button type="button" className="text-button on-light" disabled={busy||!!review} onClick={()=>void endWallet()}>Disconnect</button></>:connectButtons}</div>
         </div>}
-        {cluster&&<p className="transaction-note">A burn does not create a Last Bid receipt. A completed sale does. <a href="/receipts">Look up a receipt.</a> Records are not tax advice.</p>}
+        {cluster&&<p className="transaction-note">Completed sales and Last Bid burn+close transactions create on-chain disposal receipts. <a href="/receipts">Look up a receipt or export a year-end packet.</a> Records are not tax advice.</p>}
+        {burnDone&&<div className="notice" role="status"><Icon name="check" size={17}/><span>Burn and close finalized on Mainnet ({cut(burnDone.mint)}, deposit {sols(burnDone.depositLamports)} returned). <a href={'/receipts?signature='+encodeURIComponent(burnDone.signature)}>View disposal receipt &amp; exports</a></span></div>}
         {error&&<div className="notice warning" role="alert"><Icon name="info" size={17}/><span>{error}</span></div>}
         {mode==='address'&&reviewNote&&<div className="notice" role="status"><Icon name="check" size={17}/><span>{reviewNote}</span></div>}
         {pending&&<div className="notice" role="status"><Icon name="external" size={17}/><span><a href={explorer('tx',pending.signature,pending.cluster)} target="_blank" rel="noreferrer">Check {clusterName(pending.cluster)} transaction</a>. The remaining holdings were not signed or sent. <button className="inline-btn" type="button" disabled={busy} onClick={()=>void recheck()}>Recheck finalization</button></span></div>}
@@ -1282,6 +1311,7 @@ export default function Workbench(){
                   {(mode==='address'||mode==='mainnet')&&scan?.mode==='mainnet-readonly'&&<div className="row-actions"><button type="button" className="secondary" disabled={busy||marketBusy} onClick={()=>void readMarket(row)}>{marketBusy&&!marketRead?'Reading…':'Compare the market price and what you paid'}</button></div>}
                   {marketRead?.source===row.address&&<MarketEvidence read={marketRead} row={row} check={checked?.data?{quote:checked.data.terms.quote,market:checked.data.market}:order?.market?{quote:order.evidence.quote,market:order.market}:undefined}/>} {mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}
                   {mode==='mainnet'&&wallet&&isUInt(row.quote.outLamports)&&exit?.row.address!==row.address&&<div className="row-actions"><button type="button" className="primary" disabled={busy||!!review||!!pending||(!!exit?.swapSignature&&!exit.receiptConfirmed)} onClick={()=>void prepareExit(row)}>Check the last bid <Icon name="arrow" size={17}/></button></div>}
+                  {mode==='mainnet'&&wallet&&<div className="row-actions"><button type="button" className="secondary" disabled={busy||!!review||!!pending||(!!exit?.swapSignature&&!exit.receiptConfirmed)} onClick={()=>void burnHolding(row)}>Burn &amp; get record</button></div>}
                   {(mode==='address'||mode==='mainnet')&&<details className="technical-evidence"><summary>Technical scan evidence</summary><Evidence row={row} mode={mode} history={scan?.history?.sources}/></details>}
                   {cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">
                   <button type="button" disabled={busy||!wallet||!!review||!!pending} className="primary" onClick={()=>void prepare([row])}>Review this sale <Icon name="arrow" size={17}/></button>

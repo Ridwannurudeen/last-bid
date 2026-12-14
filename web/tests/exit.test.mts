@@ -619,3 +619,113 @@ test('unavailable relay programs remain visible in read-only previews but never 
   assert.equal(calls.some(c=>c.method==='simulateTransaction'),true);
   await assert.rejects(exitOrder({wallet,source},d),/unsupported program/);
 });
+
+test('burnOrder builds a single burn+close+memo transaction and allowedBurnSendPrograms accepts only that exact shape',async()=>{
+  const {burnOrder,allowedBurnSendPrograms,allowedReceiptSendPrograms,COMPUTE_BUDGET_PROGRAM,LIGHTHOUSE_PROGRAM,MEMO_PROGRAM}=await import('../lib/server/exit.ts');
+  const d=deps({quote:{status:400,payload:{errorCode:'NO_ROUTES_FOUND'}}});
+  const res=await burnOrder({wallet,source},d.deps);
+  assert.equal(res.evidence.schema,'last-bid-burn/1');
+  assert.equal(res.evidence.quote.status,'no-buyer');
+  assert.equal(res.evidence.burnFeeLamports,'5000');
+  const tx=VersionedTransaction.deserialize(Buffer.from(res.base64,'base64'));
+  assert.equal(allowedBurnSendPrograms(tx),true);
+  assert.equal(allowedReceiptSendPrograms(tx),false);
+
+  // Wallet-added compute budget & Lighthouse overhead still pass.
+  const msg=TransactionMessage.decompile(tx.message);
+  const withOverhead=new VersionedTransaction(new TransactionMessage({
+    payerKey:new PublicKey(wallet),recentBlockhash:blockhash,
+    instructions:[
+      new TransactionInstruction({programId:new PublicKey(COMPUTE_BUDGET_PROGRAM),keys:[],data:Buffer.from([2,100,0,0,0])}),
+      new TransactionInstruction({programId:new PublicKey(LIGHTHOUSE_PROGRAM),keys:[],data:Buffer.from([1])}),
+      ...msg.instructions,
+    ],
+  }).compileToV0Message());
+  assert.equal(allowedBurnSendPrograms(withOverhead),true);
+
+  // Refusals: wrong memo, burn without close, close without burn, mismatched account, extra transfer, wrong token program.
+  const badMemo=new VersionedTransaction(new TransactionMessage({
+    payerKey:new PublicKey(wallet),recentBlockhash:blockhash,
+    instructions:[msg.instructions[0],msg.instructions[1],new TransactionInstruction({
+      programId:new PublicKey(MEMO_PROGRAM),keys:[{pubkey:new PublicKey(wallet),isSigner:true,isWritable:false}],
+      data:Buffer.from('last-bid:burn:v1:not-a-hash:'+source,'utf8'),
+    })],
+  }).compileToV0Message());
+  assert.equal(allowedBurnSendPrograms(badMemo),false);
+
+  const noClose=new VersionedTransaction(new TransactionMessage({
+    payerKey:new PublicKey(wallet),recentBlockhash:blockhash,
+    instructions:[msg.instructions[0],msg.instructions[2]],
+  }).compileToV0Message());
+  assert.equal(allowedBurnSendPrograms(noClose),false);
+
+  const noBurn=new VersionedTransaction(new TransactionMessage({
+    payerKey:new PublicKey(wallet),recentBlockhash:blockhash,
+    instructions:[msg.instructions[1],msg.instructions[2]],
+  }).compileToV0Message());
+  assert.equal(allowedBurnSendPrograms(noBurn),false);
+
+  const wrongAccountClose=new VersionedTransaction(new TransactionMessage({
+    payerKey:new PublicKey(wallet),recentBlockhash:blockhash,
+    instructions:[
+      msg.instructions[0],
+      new TransactionInstruction({
+        programId:new PublicKey(TOKEN),data:Buffer.from([9]),
+        keys:[{pubkey:new PublicKey(other),isSigner:false,isWritable:true},{pubkey:new PublicKey(wallet),isSigner:false,isWritable:true},{pubkey:new PublicKey(wallet),isSigner:true,isWritable:false}],
+      }),
+      msg.instructions[2],
+    ],
+  }).compileToV0Message());
+  assert.equal(allowedBurnSendPrograms(wrongAccountClose),false);
+
+  const withExtra=new VersionedTransaction(new TransactionMessage({
+    payerKey:new PublicKey(wallet),recentBlockhash:blockhash,
+    instructions:[...msg.instructions,new TransactionInstruction({programId:new PublicKey(SYS),keys:[],data:Buffer.alloc(0)})],
+  }).compileToV0Message());
+  assert.equal(allowedBurnSendPrograms(withExtra),false);
+});
+
+test('exitRecord reads finalized last-bid-burn transactions and discoverWalletYearRecords pages by UTC year',async()=>{
+  const {exitRecord,discoverWalletYearRecords,MEMO_PROGRAM}=await import('../lib/server/exit.ts');
+  const burnSig='7'.repeat(88);
+  const evidenceHash='ab'.repeat(32);
+  const burnTx={
+    slot:12,blockTime:1765454400,
+    meta:{err:null,fee:5000,preBalances:[1000000,2039280],postBalances:[3034280,0],
+      preTokenBalances:[{accountIndex:1,mint,owner:wallet,uiTokenAmount:{amount:'5000'}}],
+      postTokenBalances:[]},
+    transaction:{message:{
+      accountKeys:[{pubkey:wallet,signer:true},{pubkey:source,signer:false}],
+      instructions:[
+        {programId:TOKEN,parsed:{type:'burn',info:{account:source,mint,authority:wallet,amount:'5000'}}},
+        {programId:TOKEN,parsed:{type:'closeAccount',info:{account:source,destination:wallet,owner:wallet}}},
+        {programId:MEMO_PROGRAM,parsed:'last-bid:burn:v1:'+evidenceHash+':'+source},
+      ],
+    }},
+  };
+  const rec=await exitRecord(burnSig,{rpc:async(m)=>m==='getTransaction'?burnTx:null} as never);
+  assert.equal(rec.kind,'last-bid-burn');
+  assert.equal(rec.depositReturnedLamports,'2039280');
+  assert.equal(rec.burn.feeLamports,'5000');
+  assert.equal(rec.netSolChangeLamports,'2034280');
+
+  // Year discovery: 2026 UTC, stops when blockTime < 2026-01-01T00:00:00Z, filters err and non-Last-Bid memos.
+  const t2026=Math.floor(Date.UTC(2026,5,1)/1000),t2025=Math.floor(Date.UTC(2025,11,31)/1000);
+  const exitSig='6'.repeat(88);
+  const yearRes=await discoverWalletYearRecords({wallet,year:2026},{
+    rpc:async(m)=>{
+      assert.equal(m,'getSignaturesForAddress');
+      return [
+        {signature:burnSig,err:null,blockTime:t2026,memo:'[100] last-bid:burn:v1:'+evidenceHash+':'+source},
+        {signature:exitSig,err:null,blockTime:t2026-10,memo:'[100] last-bid:exit:v1:'+evidenceHash+':'+swapSignature},
+        {signature:'5'.repeat(88),err:{InstructionError:[0,'Custom']},blockTime:t2026-20,memo:'last-bid:burn:v1:'+evidenceHash+':'+source},
+        {signature:'4'.repeat(88),err:null,blockTime:t2026-30,memo:'unrelated memo'},
+        {signature:'3'.repeat(88),err:null,blockTime:t2025,memo:'last-bid:burn:v1:'+evidenceHash+':'+source},
+      ];
+    },
+  });
+  assert.deepEqual(yearRes.signatures,[burnSig,exitSig]);
+  assert.equal(yearRes.records[0].kind,'last-bid-burn');
+  assert.equal(yearRes.records[1].kind,'jupiter-exit');
+  assert.equal(yearRes.truncated,false);
+});

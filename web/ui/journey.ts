@@ -229,6 +229,15 @@ export function cancelMessage(phase:'sale'|'receipt'){
 // 6. The receipt, from what the transaction actually did.
 // ---------------------------------------------------------------------------------------------
 
+export type BurnRecordData={kind:'last-bid-burn';signature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;
+  depositReturnedLamports:string;burn:{feeLamports:string;solChangeLamports:string;at:string|null};netSolChangeLamports:string;
+  evidence?:Record<string,unknown>|null};
+export function isBurnRecord(data:unknown,signature:string):data is BurnRecordData{
+  const d=data as BurnRecordData|null;
+  return !!d&&typeof d==='object'&&d.kind==='last-bid-burn'&&d.signature===signature&&HASH.test(d.evidenceHash)&&
+    isUInt(d.depositReturnedLamports)&&isUInt(d.burn?.feeLamports)&&
+    [d.netSolChangeLamports,d.burn?.solChangeLamports].every(x=>typeof x==='string'&&SIGNED_INT.test(x));
+}
 export type ExitRecordData={kind:'jupiter-exit';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;
   closeStatus?:'closed-by-swap';closeDestination?:string;
   swap:{feeLamports:string;solChangeLamports:string;at:string|null;otherRefundLamports?:string|null;otherRefundPump?:boolean;sourceDepositLamports?:string};

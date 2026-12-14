@@ -1,7 +1,7 @@
 import {isIP} from 'node:net';
 import {PACKET_DATA_SIZE,VersionedTransaction} from '@solana/web3.js';
 import {base58Width} from '../../../src/core.ts';
-import {allowedReceiptSendPrograms,allowedSendPrograms} from './exit.ts';
+import {allowedBurnSendPrograms,allowedReceiptSendPrograms,allowedSendPrograms} from './exit.ts';
 import {boundedBody} from './market.ts';
 
 // Browsers are refused by the public mainnet RPC, so the sale flow's own reads and sends go through here.
@@ -53,7 +53,7 @@ function permittedTransaction(params:unknown){
     if(bytes.length>PACKET_DATA_SIZE||bytes.toString('base64')!==params[0])return false;
     const tx=VersionedTransaction.deserialize(bytes);
     if(!bytes.equals(tx.serialize()))return false;
-    return allowedSendPrograms(tx)||allowedReceiptSendPrograms(tx);
+    return allowedSendPrograms(tx)||allowedReceiptSendPrograms(tx)||allowedBurnSendPrograms(tx);
   }catch{return false;}
 }
 

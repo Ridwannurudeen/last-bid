@@ -54,6 +54,35 @@ export function allowedReceiptSendPrograms(tx: VersionedTransaction): boolean {
   }
   return memos === 1 && closes <= 1;
 }
+// The relay may also carry a single-transaction burn+close+memo: one signer, one SPL/Token-2022
+// Burn (full balance) + CloseAccount on the same account and program, one last-bid:burn:v1 memo,
+// and wallet compute/Lighthouse overhead. Anything else is refused.
+export function allowedBurnSendPrograms(tx: VersionedTransaction): boolean {
+  const { compiledInstructions, staticAccountKeys, header } = tx.message;
+  if (tx.version !== 0 || header.numRequiredSignatures !== 1 || tx.message.addressTableLookups.length) return false;
+  let burnIx: { program: string; accountIdx: number } | null = null;
+  let closeIx: { program: string; accountIdx: number } | null = null;
+  let memoAccount: string | null = null;
+  for (const ix of compiledInstructions) {
+    const program = staticAccountKeys[ix.programIdIndex]?.toBase58();
+    if (program === COMPUTE_BUDGET_PROGRAM || program === LIGHTHOUSE_PROGRAM) continue;
+    if ((program === TOKEN || program === TOKEN22) && ix.data.length === 9 && ix.data[0] === 8) {
+      if (burnIx || ix.accountKeyIndexes.length !== 3 || ix.accountKeyIndexes[2] !== 0) return false;
+      burnIx = { program, accountIdx: ix.accountKeyIndexes[0] };
+    } else if ((program === TOKEN || program === TOKEN22) && ix.data.length === 1 && ix.data[0] === 9) {
+      if (closeIx || ix.accountKeyIndexes.length !== 3 || ix.accountKeyIndexes[1] !== 0 || ix.accountKeyIndexes[2] !== 0) return false;
+      closeIx = { program, accountIdx: ix.accountKeyIndexes[0] };
+    } else if (program === MEMO_PROGRAM) {
+      if (memoAccount !== null || ix.accountKeyIndexes.length !== 1 || ix.accountKeyIndexes[0] !== 0) return false;
+      const m = BURN_MEMO.exec(Buffer.from(ix.data).toString("utf8"));
+      if (!m || !pubkey(m[2])) return false;
+      memoAccount = m[2];
+    } else return false;
+  }
+  if (!burnIx || !closeIx || memoAccount === null) return false;
+  if (burnIx.program !== closeIx.program || burnIx.accountIdx !== closeIx.accountIdx) return false;
+  return staticAccountKeys[burnIx.accountIdx]?.toBase58() === memoAccount;
+}
 // A compiled instruction count that ignores wallet-added compute budget and Lighthouse overhead.
 const walletOverhead = (program: unknown) => program === COMPUTE_BUDGET_PROGRAM || program === LIGHTHOUSE_PROGRAM;
 export class ExitNoRouteError extends Error {}
@@ -946,7 +975,285 @@ export class ExitLookupError extends Error {
     this.code = code;
   }
 }
+export async function burnOrder(
+  { wallet, source }: { wallet: string; source: string },
+  deps: ExitDeps,
+) {
+  if (!pubkey(wallet) || !pubkey(source))
+    throw Error("Enter a valid wallet and token account address.");
+  const h = await holding(deps, wallet, source);
+  if (h.amount === "0") throw Error("This token account is empty.");
+  const quotedAt = deps.now();
+  const url =
+    "https://api.jup.ag/swap/v2/order?" +
+    new URLSearchParams({
+      inputMint: h.mint,
+      outputMint: SOL,
+      amount: h.amount,
+      taker: wallet,
+      excludeRouters: "jupiterz",
+    });
+  let quote:
+    | {
+        venue: "jupiter";
+        status: "quoted";
+        url: string;
+        requestId: string | null;
+        router: string | null;
+        outLamports: string;
+        minOutLamports: string | null;
+        networkFeeLamports: string;
+        feesComplete: boolean;
+        at: string;
+      }
+    | {
+        venue: "jupiter";
+        status: "no-buyer" | "quote-unavailable";
+        url: string;
+        outLamports: null;
+        minOutLamports: null;
+        networkFeeLamports: null;
+        feesComplete: false;
+        at: string;
+      };
+  try {
+    const { status, payload: p } = await deps.fetchJson(
+      url,
+      deps.jupiterHeaders ?? {},
+    );
+    if ([200, 400].includes(status) && ROUTE_CODES.includes(p?.errorCode)) {
+      quote = {
+        venue: "jupiter",
+        status: "no-buyer",
+        url,
+        outLamports: null,
+        minOutLamports: null,
+        networkFeeLamports: null,
+        feesComplete: false,
+        at: quotedAt,
+      };
+    } else if (
+      status === 200 &&
+      p?.inputMint === h.mint &&
+      p?.outputMint === SOL &&
+      p?.inAmount === h.amount &&
+      p?.taker === wallet &&
+      !(typeof p?.signatureFeePayer === "string" && p.signatureFeePayer !== wallet) &&
+      raw(p?.outAmount)
+    ) {
+      const charges = (
+        [
+          ["signature", p.signatureFeeLamports, p.signatureFeePayer],
+          ["priority", p.prioritizationFeeLamports, p.prioritizationFeePayer],
+          ["rent", p.rentFeeLamports, p.rentFeePayer],
+        ] as const
+      ).map(([kind, lamports, payer]) => ({
+        kind,
+        lamports: known(lamports) ? String(lamports) : null,
+        payer: typeof payer === "string" ? payer : null,
+      }));
+      const networkFeeLamports = String(
+        charges
+          .filter((c) => c.payer === null || c.payer === wallet)
+          .reduce((sum, c) => sum + fee(Number(c.lamports)), 0n),
+      );
+      quote = {
+        venue: "jupiter",
+        status: "quoted",
+        url,
+        requestId: typeof p.requestId === "string" ? p.requestId : null,
+        router: typeof p.router === "string" ? p.router : null,
+        outLamports: p.outAmount as string,
+        minOutLamports: raw(p.otherAmountThreshold) ? (p.otherAmountThreshold as string) : null,
+        networkFeeLamports,
+        feesComplete: charges.every(
+          (c) => c.lamports !== null && (c.lamports === "0" || c.payer !== null),
+        ),
+        at: quotedAt,
+      };
+    } else {
+      quote = {
+        venue: "jupiter",
+        status: "quote-unavailable",
+        url,
+        outLamports: null,
+        minOutLamports: null,
+        networkFeeLamports: null,
+        feesComplete: false,
+        at: quotedAt,
+      };
+    }
+  } catch {
+    quote = {
+      venue: "jupiter",
+      status: "quote-unavailable",
+      url,
+      outLamports: null,
+      minOutLamports: null,
+      networkFeeLamports: null,
+      feesComplete: false,
+      at: quotedAt,
+    };
+  }
+  const [market, latest] = await Promise.all([
+    marketMark(deps, h, quote.outLamports ?? "0"),
+    deps.rpc("getLatestBlockhash", [{ commitment: "confirmed" }]),
+  ]);
+  const blockhash = latest?.value?.blockhash;
+  const lastValidBlockHeight = latest?.value?.lastValidBlockHeight;
+  if (typeof blockhash !== "string" || !Number.isSafeInteger(lastValidBlockHeight))
+    throw Error("Recent blockhash unavailable.");
+  const evidence = {
+    schema: "last-bid-burn/1",
+    mode: "mainnet-readonly",
+    wallet,
+    source,
+    mint: h.mint,
+    amount: h.amount,
+    decimals: h.decimals,
+    tokenProgram: h.tokenProgram,
+    accountDepositLamports: h.lamports,
+    burnFeeLamports: BASE_FEE_LAMPORTS,
+    quote,
+    market,
+    at: quotedAt,
+  };
+  const evidenceHash = hash(evidence);
+  const owner = new PublicKey(wallet),
+    account = new PublicKey(source),
+    mintKey = new PublicKey(h.mint),
+    tokenProgramId = new PublicKey(h.tokenProgram);
+  const burnData = Buffer.alloc(9);
+  burnData[0] = 8;
+  burnData.writeBigUInt64LE(BigInt(h.amount), 1);
+  const burnIx = new TransactionInstruction({
+    programId: tokenProgramId,
+    data: burnData,
+    keys: [
+      { pubkey: account, isSigner: false, isWritable: true },
+      { pubkey: mintKey, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: false },
+    ],
+  });
+  const closeIx = new TransactionInstruction({
+    programId: tokenProgramId,
+    data: Buffer.from([9]),
+    keys: [
+      { pubkey: account, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: false },
+    ],
+  });
+  const memoIx = new TransactionInstruction({
+    programId: new PublicKey(MEMO_PROGRAM),
+    data: Buffer.from("last-bid:burn:v1:" + evidenceHash + ":" + source, "utf8"),
+    keys: [{ pubkey: owner, isSigner: true, isWritable: false }],
+  });
+  const tx = new VersionedTransaction(
+    new TransactionMessage({
+      payerKey: owner,
+      recentBlockhash: blockhash,
+      instructions: [burnIx, closeIx, memoIx],
+    }).compileToV0Message(),
+  );
+  return {
+    base64: Buffer.from(tx.serialize()).toString("base64"),
+    evidence,
+    evidenceHash,
+    blockhash,
+    lastValidBlockHeight: lastValidBlockHeight as number,
+    tokenProgram: h.tokenProgram,
+    mint: h.mint,
+    amount: h.amount,
+    decimals: h.decimals,
+    accountDepositLamports: h.lamports,
+    burnFeeLamports: BASE_FEE_LAMPORTS,
+    market,
+    quote,
+  };
+}
+
 const RECEIPT_MEMO = /^last-bid:exit:(v1|v2):([a-f0-9]{64}):([1-9A-HJ-NP-Za-km-z]{64,88})(?::([1-9A-HJ-NP-Za-km-z]{32,44}))?$/;
+const BURN_MEMO = /^last-bid:burn:v1:([a-f0-9]{64}):([1-9A-HJ-NP-Za-km-z]{32,44})$/;
+const MEMO_IN_SIG = /last-bid:(?:exit:(?:v1|v2):[a-f0-9]{64}:[1-9A-HJ-NP-Za-km-z]{64,88}(?::[1-9A-HJ-NP-Za-km-z]{32,44})?|burn:v1:[a-f0-9]{64}:[1-9A-HJ-NP-Za-km-z]{32,44})/;
+const MAX_SIG_PAGES = 10;
+const MAX_YEAR_RECORDS = 50;
+
+export async function discoverWalletYearRecords(
+  { wallet, year }: { wallet: string; year: number },
+  deps: Pick<ExitDeps, "rpc">,
+) {
+  if (!pubkey(wallet)) throw Error("Enter a valid Solana wallet address.");
+  if (!Number.isInteger(year) || year < 2020 || year > 2100)
+    throw Error("Enter a valid calendar year (2020 to 2100).");
+  const yearStart = Math.floor(Date.UTC(year, 0, 1) / 1000);
+  const yearEnd = Math.floor(Date.UTC(year + 1, 0, 1) / 1000);
+  const seen = new Set<string>();
+  const records: { signature: string; blockTime: number | null; kind: "jupiter-exit" | "last-bid-burn" }[] = [];
+  let before: string | undefined;
+  let scannedSignatures = 0;
+  let pagesScanned = 0;
+  let reachedBeforeYear = false;
+  let truncated = false;
+  let truncatedReason: string | null = null;
+  for (let p = 0; p < MAX_SIG_PAGES; p++) {
+    const page = await deps.rpc("getSignaturesForAddress", [
+      wallet,
+      { limit: 1000, commitment: "finalized", ...(before ? { before } : {}) },
+    ]);
+    if (!Array.isArray(page)) throw Error("Could not read wallet transaction history.");
+    pagesScanned++;
+    if (!page.length) break;
+    scannedSignatures += page.length;
+    for (const row of page) {
+      const sig = row?.signature;
+      if (typeof sig !== "string" || !SIGNATURE.test(sig)) continue;
+      if (row.err !== null) continue;
+      if (typeof row.blockTime === "number") {
+        if (row.blockTime < yearStart) {
+          reachedBeforeYear = true;
+          break;
+        }
+        if (row.blockTime >= yearEnd) continue;
+      } else {
+        continue;
+      }
+      if (typeof row.memo !== "string") continue;
+      const m = MEMO_IN_SIG.exec(row.memo);
+      if (!m) continue;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      records.push({
+        signature: sig,
+        blockTime: row.blockTime,
+        kind: m[0].startsWith("last-bid:burn:") ? "last-bid-burn" : "jupiter-exit",
+      });
+      if (records.length >= MAX_YEAR_RECORDS) {
+        truncated = true;
+        truncatedReason = `Stopped at ${MAX_YEAR_RECORDS} records (the packet limit). Export these or paste remaining signatures manually.`;
+        break;
+      }
+    }
+    if (reachedBeforeYear || truncated || page.length < 1000) break;
+    const lastSig = page[page.length - 1]?.signature;
+    if (typeof lastSig !== "string" || !SIGNATURE.test(lastSig)) break;
+    before = lastSig;
+  }
+  if (!reachedBeforeYear && !truncated && pagesScanned === MAX_SIG_PAGES) {
+    truncated = true;
+    truncatedReason = `Scanned the latest ${scannedSignatures.toLocaleString("en-US")} finalized transactions. Earlier transactions in ${year} were not scanned.`;
+  }
+  return {
+    wallet,
+    year,
+    signatures: records.map((r) => r.signature),
+    records,
+    scannedSignatures,
+    pagesScanned,
+    truncated,
+    truncatedReason,
+  };
+}
 const keyOf = (k: any) => (typeof k === "string" ? k : k?.pubkey);
 function solChange(tx: any) {
   const before = tx.meta?.preBalances?.[0],
@@ -994,11 +1301,76 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     (i) => i?.programId === MEMO_PROGRAM && typeof i.parsed === "string",
   )?.parsed;
   const m = RECEIPT_MEMO.exec(memo ?? "");
-  if (!m)
-    throw new ExitLookupError(
-      "This is not a Last Bid exit receipt. Paste the signature of the closing receipt, not the sale.",
-      "other",
+  if (!m) {
+    const b = BURN_MEMO.exec(memo ?? "");
+    if (!b)
+      throw new ExitLookupError(
+        "This is not a Last Bid exit receipt. Paste the signature of the closing receipt, not the sale.",
+        "other",
+      );
+    const [, evidenceHash, memoSource] = b;
+    const signer = close.transaction.message.accountKeys?.[0];
+    const wallet = keyOf(signer);
+    if (!pubkey(memoSource) || !pubkey(wallet) || signer?.signer !== true)
+      throw new ExitLookupError("The burn receipt format is invalid.", "invalid");
+    const nonOverhead = instructions.filter((i) => !walletOverhead(i?.programId));
+    const burnIx = nonOverhead.find(
+      (i) =>
+        [TOKEN, TOKEN22].includes(i?.programId) &&
+        (i.parsed?.type === "burn" || i.parsed?.type === "burnChecked"),
     );
+    const shutIx = nonOverhead.find(
+      (i) =>
+        [TOKEN, TOKEN22].includes(i?.programId) &&
+        i.parsed?.type === "closeAccount",
+    );
+    const burnInfo = burnIx?.parsed?.info;
+    const shutInfo = shutIx?.parsed?.info;
+    if (
+      nonOverhead.length !== 3 ||
+      !burnIx ||
+      !shutIx ||
+      burnIx.programId !== shutIx.programId ||
+      burnInfo?.account !== memoSource ||
+      burnInfo?.authority !== wallet ||
+      shutInfo?.account !== memoSource ||
+      shutInfo?.owner !== wallet ||
+      shutInfo?.destination !== wallet
+    )
+      throw new ExitLookupError("The burn receipt did not burn and close the holder's own token account.", "invalid");
+    const keys: unknown[] = (close.transaction?.message?.accountKeys ?? []).map(keyOf);
+    const index = keys.indexOf(memoSource);
+    const find = (list: unknown) =>
+      Array.isArray(list) ? list.find((x: any) => x?.accountIndex === index) : undefined;
+    const before = find(close.meta?.preTokenBalances),
+      after = find(close.meta?.postTokenBalances);
+    if (
+      index < 0 ||
+      !raw(before?.uiTokenAmount?.amount) ||
+      before.uiTokenAmount.amount === "0" ||
+      !pubkey(before.mint) ||
+      (before.owner !== undefined && before.owner !== wallet) ||
+      !(after === undefined || after?.uiTokenAmount?.amount === "0") ||
+      !known(close.meta?.preBalances?.[index]) ||
+      close.meta.preBalances[index] <= 0 ||
+      close.meta?.postBalances?.[index] !== 0
+    )
+      throw new ExitLookupError("The burn receipt did not burn the full balance and close the account.", "invalid");
+    const c = solChange(close);
+    return {
+      kind: "last-bid-burn" as const,
+      cluster: "mainnet-beta" as const,
+      signature,
+      wallet: wallet as string,
+      source: memoSource,
+      mint: before.mint as string,
+      amount: before.uiTokenAmount.amount as string,
+      evidenceHash,
+      depositReturnedLamports: String(close.meta.preBalances[index]),
+      burn: c,
+      netSolChangeLamports: c.solChangeLamports,
+    };
+  }
   const [, version, evidenceHash, swapSignature, memoSource] = m;
   const closedBySwap = version === "v2";
   if ((closedBySwap && (!pubkey(memoSource) || instructions.filter((i) => !walletOverhead(i?.programId)).length !== 1)) || (!closedBySwap && memoSource))

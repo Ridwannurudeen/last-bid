@@ -1,5 +1,5 @@
 import { pubkey } from "../../../../src/core.ts";
-import { ExitNoRouteError, exitOrder, exitPreview, exitReceipt } from "../../../lib/server/exit.ts";
+import { ExitNoRouteError, burnOrder, exitOrder, exitPreview, exitReceipt } from "../../../lib/server/exit.ts";
 import { exitDeps as deps } from "../../../lib/server/exit-deps.ts";
 import { allowance } from "../../../lib/server/devnet.ts";
 import { boundedBody, unavailable } from "../../../lib/server/market.ts";
@@ -54,6 +54,12 @@ export async function POST(req: Request) {
         ),
         { headers },
       );
+    if (j.step === "burn") {
+      const order = await burnOrder({ wallet: j.wallet, source: j.source }, deps);
+      const archived = hasDurableEvidence();
+      if (archived) await archiveEvidence(order.evidence, "mainnet-beta");
+      return Response.json({ ...order, archived }, { headers });
+    }
     return unavailable("Unknown exit step.", 400);
   } catch (e) {
     if (j.step === "preview" && e instanceof ExitNoRouteError)
