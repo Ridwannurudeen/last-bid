@@ -180,6 +180,37 @@ export function isWalletCancel(e:unknown){
   const text=String(x.message??'')+' '+String(x.name??'');
   return /reject|declin|denied|cancel|dismiss|closed the|user abort/i.test(text);
 }
+// A wallet that never answers must not freeze the page. Every wallet call is raced against a deadline.
+// A late answer is discarded: the caller has already stopped, so nothing is sent.
+export const WALLET_CONNECT_MS=30_000;
+export const WALLET_SIGN_MS=60_000;
+export class WalletTimeout extends Error{
+  ms:number;
+  constructor(ms:number){super('The wallet did not respond in '+Math.round(ms/1000)+' seconds.');this.name='WalletTimeout';this.ms=ms;}
+}
+export const isWalletTimeout=(e:unknown)=>e instanceof WalletTimeout;
+export function withWalletTimeout<T>(call:()=>Promise<T>,ms:number):Promise<T>{
+  return new Promise<T>((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new WalletTimeout(ms)),ms);
+    let pending:Promise<T>;
+    try{pending=call();}catch(e){clearTimeout(timer);reject(e);return;}
+    pending.then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
+  });
+}
+// What the "Finish your sale" panel offers, from the saved sale's wallet and the wallet connected now.
+export type FinishState={state:'hidden'|'connect'|'wrong-wallet'|'ready';message:string};
+export function finishState(savedWallet:string|null|undefined,connected:string,hasProvider:boolean):FinishState{
+  if(!savedWallet)return {state:'hidden',message:''};
+  const short=(a:string)=>a.length>10?a.slice(0,4)+'…'+a.slice(-4):a;
+  if(!connected||!hasProvider)return {state:'connect',message:'Connect wallet '+short(savedWallet)+' to sign the receipt. Nothing was signed or sent.'};
+  if(connected!==savedWallet)return {state:'wrong-wallet',message:'The connected wallet is '+short(connected)+', but this sale was made with '+short(savedWallet)+'. Reconnect that wallet. Nothing was signed or sent.'};
+  return {state:'ready',message:'Wallet '+short(savedWallet)+' is connected. Your sale is saved, and the receipt is the last step.'};
+}
+export function timeoutMessage(brand:string,receipt=false){
+  const open=brand?'Open the '+brand+' extension':'Open your wallet extension';
+  return (brand||'Your wallet')+' did not respond. '+open+', unlock it, and try again. '+
+    (receipt?'Nothing was sent, and the sale is safe and saved in this browser.':'Nothing was signed.');
+}
 export function cancelMessage(phase:'sale'|'receipt'){
   return phase==='receipt'?'You cancelled the receipt in your wallet. Your sale is already confirmed and will not be repeated. Choose Sign the receipt when you are ready.':
     'You cancelled in your wallet. Nothing was signed or sent, and nothing was sold. You can review the sale again or leave it alone.';

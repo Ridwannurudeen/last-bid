@@ -73,6 +73,26 @@ export function adaptRegistered(wallet:RegisteredWallet,cluster:Cluster):Wallet|
 }
 
 export function standardWallet(which:WalletBrand,cluster:Cluster){
-  const found=getWallets().get().filter(w=>w.name===which);
-  return found.length===1?adaptRegistered(found[0],cluster):undefined;
+  return pickAdapter(getWallets().get(),which,cluster).adapter;
+}
+
+// Wallets that register under another wallet's name often expose their own vendor feature namespace.
+const VENDORS=['phantom','solflare','backpack','okx'];
+const isProxy=(w:{features:object},which:WalletBrand)=>
+  Object.keys(w.features).some(key=>VENDORS.some(v=>v!==which.toLowerCase()&&key.toLowerCase().startsWith(v+':')));
+// Candidates in preference order: same name, can sign Solana transactions, then not a known proxy.
+export function rankRegistered<T extends {name:string;features:object}>(list:readonly T[],which:WalletBrand):T[]{
+  const named=list.filter(w=>w.name===which);
+  const signing=named.filter(w=>SolanaSignTransaction in w.features);
+  const pool=signing.length?signing:named;
+  const clean=pool.filter(w=>!isProxy(w,which));
+  return [...clean,...pool.filter(w=>!clean.includes(w))];
+}
+export function pickAdapter(list:readonly RegisteredWallet[],which:WalletBrand,cluster:Cluster){
+  const ranked=rankRegistered(list,which);
+  for(const entry of ranked){
+    const adapter=adaptRegistered(entry,cluster);
+    if(adapter)return {adapter,entry,named:ranked.length};
+  }
+  return {adapter:undefined,entry:undefined,named:ranked.length};
 }

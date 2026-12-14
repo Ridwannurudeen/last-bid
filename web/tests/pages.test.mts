@@ -101,3 +101,18 @@ test('the old single page is gone and the vault link points at the check page',(
   assert.doesNotMatch(read('app/page.tsx'),/use client|useState/);
   assert.match(read('app/vault/page.tsx'),/redirect\('\/check\?view=vault#vault'\)/);
 });
+
+test('a saved unfinished sale surfaces a top-level panel, keeps its storage key, and needs no new scan',()=>{
+  const page=read('ui/workbench.tsx'),journey=read('ui/journey.ts');
+  assert.equal(EXIT_KEY,'last-bid:unfinished-exit');
+  assert.match(page,/<h2 id="finish-title">Finish your sale: sign the receipt<\/h2>/);
+  assert.match(page,/\{finishPanel\}/);
+  assert.match(page,/unfinished!==null&&<section id="finish-sale"/);
+  assert.match(page,/Reconnect wallet/);
+  assert.match(page,/Connected wallet: /);
+  assert.match(page,/if\(savedExit\(\)\?\.wallet!==next\)await fetchScan/,'connecting the saved sale wallet does not wait for a scan');
+  assert.match(page,/const raw=localStorage\.getItem\(EXIT_KEY\)/);
+  assert.match(page,/typeof x\?\.wallet!=='string'\|\|!sig\.test\(x\.swapSignature\)\|\|typeof x\.row\?\.address!=='string'\|\|typeof x\.order\?\.evidenceHash!=='string'/);
+  assert.match(journey,/Connect wallet /);
+  assert.match(read('ui/chrome.tsx'),/Finish your sale/);
+});

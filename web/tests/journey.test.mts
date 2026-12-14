@@ -8,7 +8,8 @@ import {TOKEN} from '../../src/core.ts';
 import {PUMP} from '../../src/pump-acquisition.ts';
 import {recoveryRecord,exitAnswer,simulatedAdvantage} from '../ui/model.ts';
 import type {RecordedCheck} from '../ui/model.ts';
-import {ORDER_MAX_AGE_MS,cancelMessage,compareSnapshots,evidenceDeposit,exitStage,explainSides,finishFirstNote,isExitRecord,isWalletCancel,nextExitStep,orderMatches,orderStop,receiptBreakdown,receiptFile,receiptLines,reviewTarget,saleInFlight,snapshot,stageText,surpriseNote,verifySource} from '../ui/journey.ts';
+import {ORDER_MAX_AGE_MS,cancelMessage,compareSnapshots,evidenceDeposit,exitStage,explainSides,finishFirstNote,isExitRecord,isWalletCancel,nextExitStep,orderMatches,orderStop,receiptBreakdown,receiptFile,receiptLines,reviewTarget,saleInFlight,snapshot,stageText,surpriseNote,verifySource,finishState,isWalletTimeout,timeoutMessage,withWalletTimeout,WALLET_CONNECT_MS,WALLET_SIGN_MS} from '../ui/journey.ts';
+import {pickAdapter,rankRegistered} from '../ui/wallet-standard.ts';
 import {CARD,cardStrings,checkCardModel,drawCard,receiptCardModel} from '../ui/share-card.ts';
 
 // Synthetic addresses only. Nothing here signs, sends or reads the network.
@@ -443,4 +444,61 @@ test('the result share card counts everything checked, not only what a minimum l
   const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');
   assert.match(page,/all=summarizeChecks\(items,null\)/);
   assert.match(page,/checkCardModel\(\{unpriced:all\.unpriced,clear:all\.clear\.length,uncertain:all\.uncertain\.length/);
+});
+
+// ---- a wallet that never answers must release the page ----
+test('a wallet call that never settles times out, and the busy flag is released in finally',async()=>{
+  assert.equal(WALLET_CONNECT_MS,30_000);assert.equal(WALLET_SIGN_MS,60_000);
+  let busy=false,lock=false,shown='';
+  const run=async(call:()=>Promise<unknown>,receipt:boolean)=>{
+    lock=true;busy=true;
+    try{await withWalletTimeout(call,20);}
+    catch(e){shown=isWalletTimeout(e)?timeoutMessage('Phantom',receipt):String(e);}
+    finally{lock=false;busy=false;}
+  };
+  await run(()=>new Promise(()=>{}),false);
+  assert.equal(busy,false);assert.equal(lock,false);
+  assert.equal(shown,'Phantom did not respond. Open the Phantom extension, unlock it, and try again. Nothing was signed.');
+  await run(()=>new Promise(()=>{}),true);
+  assert.equal(busy,false);
+  assert.match(shown,/the sale is safe and saved/);
+});
+test('a prompt answer passes through, a rejection stays a rejection, and a late answer is ignored',async()=>{
+  assert.equal(await withWalletTimeout(async()=>'ok',1000),'ok');
+  await assert.rejects(withWalletTimeout(()=>Promise.reject(Object.assign(Error('User rejected'),{code:4001})),1000),e=>!isWalletTimeout(e)&&isWalletCancel(e));
+  await assert.rejects(withWalletTimeout(()=>{throw Error('sync');},1000),/sync/);
+  await assert.rejects(withWalletTimeout(()=>new Promise(r=>setTimeout(()=>r('late'),60)),10),isWalletTimeout);
+  await new Promise(r=>setTimeout(r,90));
+});
+test('every wallet call in the page is raced against a deadline',()=>{
+  const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');
+  assert.equal(page.match(/await provider\.sign\w+\(/g)?.length??0,0,'no direct wallet signing call is left');
+  assert.equal(page.match(/withWalletTimeout\(/g)!.length>=7,true);
+  assert.match(page,/withWalletTimeout\(\(\)=>Promise\.resolve\(p\.connect\(\)\),WALLET_CONNECT_MS\)/);
+  assert.match(page,/finally\{saleLock\.current=false;setBusy\(false\);\}/);
+});
+
+// ---- picking the right wallet-standard entry ----
+const entry=(name:string,features:string[],tag:string)=>({name,tag,features:Object.fromEntries(features.map(f=>[f,{}])),chains:[] as string[],accounts:[]});
+test('the wallet-standard entry that signs and is not a proxy wins when names collide',()=>{
+  const proxy=entry('Phantom',['standard:connect','solana:signTransaction','okx:extra'],'proxy');
+  const noSign=entry('Phantom',['standard:connect'],'nosign');
+  const real=entry('Phantom',['standard:connect','solana:signTransaction','phantom:x'],'real');
+  const other=entry('Backpack',['solana:signTransaction'],'other');
+  assert.deepEqual(rankRegistered([noSign,proxy,real,other],'Phantom').map(w=>w.tag),['real','proxy']);
+  assert.deepEqual(rankRegistered([proxy,noSign],'Phantom').map(w=>w.tag),['proxy']);
+  assert.deepEqual(rankRegistered([noSign],'Phantom').map(w=>w.tag),['nosign']);
+  assert.deepEqual(rankRegistered([other],'Phantom'),[]);
+  const none=pickAdapter([noSign,proxy] as never,'Phantom','mainnet-beta');
+  assert.equal(none.adapter,undefined);assert.equal(none.named,1);
+});
+
+// ---- the saved unfinished sale ----
+test('the finish-your-sale panel follows the saved wallet and the connected wallet',()=>{
+  assert.equal(finishState(null,wallet,true).state,'hidden');
+  assert.equal(finishState(wallet,'',false).state,'connect');
+  assert.equal(finishState(wallet,wallet,false).state,'connect');
+  const wrong=finishState(wallet,other,true);
+  assert.equal(wrong.state,'wrong-wallet');assert.match(wrong.message,/Nothing was signed or sent/);
+  assert.equal(finishState(wallet,wallet,true).state,'ready');
 });

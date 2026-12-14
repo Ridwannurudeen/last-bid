@@ -12,8 +12,9 @@ import recordedFile from './recorded-check.json';
 import {simulationExtras,examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,resaleAvailableTime,exitAnswer,exitComparison,minimumAdvantage,fineMoney,marginDollars,solRateExpires,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView,marketNumbers,marketRule,rankBatchCandidates,scanDecision,summarizeScanDecisions,usdText,checkItem,summarizeChecks,shareText,plural,checkLabel,checkReason,rateDollars,checkDate,recordedItems,recordedTeaser,cleanName,providerLabel,providerUrl,marketChips,chipText,boughtKind,comparisonCurrent,resultHeadline,minDifferenceChoices,minDifferenceOptions,minDifferenceLamports,coverageLine,readDiscovery,discoveryNote,recordedChips,marketScopeLabel,rowReasons,marketReasonText,boughtText} from './model';
 import type {BoughtInfo,CheckItem,Check,Cluster,Discovery,MarketScope,MinDifference,Config,Draft,ExitMarket as Market,RecordedCheck,ExitTerms,Offer,Receipt,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from './model';
 import type {Wallet} from './wallet';
+import type {VersionedTransaction} from '@solana/web3.js';
 import type {WalletBrand} from './wallet-standard';
-import {snapshot,reviewTarget,verifySource,saleInFlight,finishFirstNote,orderMatches,compareSnapshots,orderStop,explainSides,surpriseNote,nextExitStep,exitStage,stageText,isWalletCancel,cancelMessage,isExitRecord,EXIT_KEY,largeSale,largeSaleWarning,connectWalletMessage,saleSteps} from './journey';
+import {snapshot,reviewTarget,verifySource,saleInFlight,finishFirstNote,orderMatches,compareSnapshots,orderStop,explainSides,surpriseNote,nextExitStep,exitStage,stageText,isWalletCancel,cancelMessage,isExitRecord,EXIT_KEY,largeSale,largeSaleWarning,connectWalletMessage,saleSteps,withWalletTimeout,isWalletTimeout,timeoutMessage,finishState,WALLET_CONNECT_MS,WALLET_SIGN_MS} from './journey';
 import type {Change,ReviewTarget,ExitRecordData} from './journey';
 import {checkCardModel} from './share-card';
 type Mode='example'|'address'|'mainnet'|'devnet';
@@ -94,8 +95,16 @@ function KeepLine({source}:{source:string}){
     'Surplus unavailable for this account.'}</p>;
 }
 
-function ReclaimPanel({owner,summary,canAct,provider,registered,isCurrent,disabled,lock,setBusy,refresh}:{
-  owner:string;summary:ReclaimSummary|null;canAct:boolean;provider:Wallet|null;registered?:RegisteredProvider;isCurrent:()=>boolean;
+type TimedSigner={signTransaction?:(tx:VersionedTransaction)=>Promise<VersionedTransaction>;signAllTransactions?:(txs:VersionedTransaction[])=>Promise<VersionedTransaction[]>};
+// Reclaim approvals get the same deadline as every other wallet call.
+function timedSigner(raw:TimedSigner):TimedSigner{
+  return {
+    signTransaction:raw.signTransaction&&(tx=>withWalletTimeout(()=>raw.signTransaction!(tx),WALLET_SIGN_MS)),
+    signAllTransactions:raw.signAllTransactions&&(txs=>withWalletTimeout(()=>raw.signAllTransactions!(txs),WALLET_SIGN_MS)),
+  };
+}
+function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,disabled,lock,setBusy,refresh}:{
+  owner:string;brand:string;summary:ReclaimSummary|null;canAct:boolean;provider:Wallet|null;registered?:RegisteredProvider;isCurrent:()=>boolean;
   disabled:boolean;lock:{current:boolean};setBusy:(busy:boolean)=>void;refresh:()=>void;
 }){
   const [batch,setBatch]=useState<ReclaimBatch|null>(null),[cursor,setCursor]=useState<number|null>(0);
@@ -151,7 +160,7 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,isCurrent,disabl
       }
       if(step!=='approve'||!batch)return;
       const {connectChain}=await import('./wallet');
-      await runReclaim({batch,deposits:summary,owner,cursor,completed:used.current,signer:reclaimSigner(provider,registered,owner),
+      await runReclaim({batch,deposits:summary,owner,cursor,completed:used.current,signer:timedSigner(reclaimSigner(provider,registered,owner)),
         rpc:connectChain('mainnet-beta'),active:isCurrent,record:(entry,accounts)=>{
           remember(entry,accounts);
           if(entry.state==='pending')attempted=true;
@@ -162,7 +171,7 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,isCurrent,disabl
       }
     }catch(e){
       if(attempted)setCursor(null);
-      setMessage(isWalletCancel(e)?'Approval cancelled. Any earlier confirmations still stand.':fromErrors(e));
+      setMessage(isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Approval cancelled. Any earlier confirmations still stand.':fromErrors(e));
     }finally{
       if(step==='approve')setBatch(null);
       if(attempted&&isCurrent())refresh();
@@ -679,20 +688,22 @@ export default function Workbench(){
     const injected=which==='Phantom'?w.phantom?.solana:which==='Solflare'?w.solflare:bp&&('connect' in bp?bp:bp.solana);
     const t=++generation.current;setBusy(true);
     try{
-      const [{adaptRegistered},{getWallets}]=await Promise.all([import('./wallet-standard'),import('@wallet-standard/app')]);
-      const found=getWallets().get().filter(candidate=>candidate.name===which);
-      const adapter=found.length===1?adaptRegistered(found[0],cluster):undefined;
-      const p=adapter??injected;
+      const [{pickAdapter},{getWallets}]=await Promise.all([import('./wallet-standard'),import('@wallet-standard/app')]);
+      // Several entries can share one name. Prefer one that can sign, and never fall back to an injected object when the choice is ambiguous.
+      const picked=pickAdapter(getWallets().get(),which,cluster),adapter=picked.adapter;
+      const p=adapter??(picked.named>1?undefined:injected);
       if(generation.current!==t)return;
-      if(!p)throw Error(which+' was not detected. Use a wallet-enabled browser or preview an address without connecting.');
-      const result=await p.connect();
+      if(!p)throw Error(picked.named>1?which+' is registered more than once in this browser and no entry can sign here. Turn off the extra wallet extensions, then try again. Nothing was signed.':which+' was not detected. Use a wallet-enabled browser or preview an address without connecting.');
+      const result=await withWalletTimeout(()=>Promise.resolve(p.connect()),WALLET_CONNECT_MS);
       const next=result?.publicKey?.toString()||p.publicKey?.toString()||'';
       if(generation.current!==t)return;
       const {validAddress}=await import('./wallet');
       if(!validAddress(next))throw Error('The wallet did not return a valid address.');
       if(generation.current!==t)return;
-      walletProvider.current=p;registeredProvider.current=adapter?found[0]:undefined;setConnectPrompt('');setWallet(next);setBrand(which);await fetchScan(next,cluster==='devnet');
-    }catch(e){if(generation.current===t)setError(fromErrors(e));}
+      walletProvider.current=p;registeredProvider.current=adapter?picked.entry:undefined;setConnectPrompt('');setWallet(next);setBrand(which);
+      // A saved sale for this wallet can be finished at once, so the holdings scan waits until the user asks for it.
+      if(savedExit()?.wallet!==next)await fetchScan(next,cluster==='devnet');
+    }catch(e){if(generation.current===t)setError(isWalletTimeout(e)?timeoutMessage(which):fromErrors(e));}
     finally{if(generation.current===t)setBusy(false);}
   }
   async function endWallet(){
@@ -700,6 +711,12 @@ export default function Workbench(){
     const p=walletProvider.current;generation.current++;activeScan.current?.abort();walletProvider.current=null;
     setWallet('');setBrand('');setUnreviewed(null);setScan(null);setPicks([]);setReview(null);setBusy(false);setError('');
     await p?.disconnect?.().catch(()=>{});
+  }
+  // Resets the connection so a stuck or wrong wallet can be chosen again. It never touches a saved sale.
+  async function reconnect(){
+    if(saleLock.current){setError('Your wallet is still answering a signing request. It stops waiting after one minute. Then choose Reconnect wallet again.');return;}
+    await endWallet();
+    setConnectPrompt('Choose the wallet to connect again. Nothing was signed or sent.');
   }
   async function prepare(rows:Row[]){
     if(!cluster||!config?.enabled||!rows.length||rows.length>maxAssets||rows.some(r=>r.status!=='eligible'))return;
@@ -845,7 +862,7 @@ export default function Workbench(){
         const tx=inspectExitSwap(order.transaction,wallet);
         await simulate(rpc,tx);
         const message=tx.message.serialize();
-        asking='sale';const signed=await provider.signVersionedTransaction(tx);asking=null;
+        asking='sale';const signed=await withWalletTimeout(()=>provider.signVersionedTransaction!(tx),WALLET_SIGN_MS);asking=null;
         await checkSignedV0(message,signed,wallet);
         const signature=signatureId(signed.signatures[0]);
         saveExit({row,order,swapSignature:signature},wallet);
@@ -879,7 +896,7 @@ export default function Workbench(){
       const receiptTx=inspectExitReceipt(data.base64,wallet,row.address,order.evidenceHash,swapSignature);
       const closeStatus=receiptTx.instructions.length===1?'closed-by-swap' as const:undefined;
       const message=receiptTx.serializeMessage();
-      asking='receipt';const signed=await provider.signTransaction(receiptTx);asking=null;
+      asking='receipt';const signed=await withWalletTimeout(()=>provider.signTransaction(receiptTx),WALLET_SIGN_MS);asking=null;
       checkSigned(message,signed,wallet);
       const receiptSignature=signatureId(signed.signatures[0].signature!);
       const submitted={row,order,swapSignature,receiptSignature,receiptBlockhash:receiptTx.recentBlockhash,closeStatus};
@@ -888,7 +905,7 @@ export default function Workbench(){
       await landed(receiptSignature);
       saveExit(null);
       setExit({...submitted,receiptConfirmed:true});
-    }catch(e){setError(asking&&isWalletCancel(e)?cancelMessage(asking):(swapSignature?'The sale was sent and is saved in this browser. Check it on Solana Explorer, then retry the receipt. ':failedOnChain?'Nothing was sold. Check the last bid again for a fresh quote. ':'')+fromErrors(e));}
+    }catch(e){setError(asking&&isWalletTimeout(e)?timeoutMessage(brand,asking==='receipt'):asking&&isWalletCancel(e)?cancelMessage(asking):(swapSignature?'The sale was sent and is saved in this browser. Check it on Solana Explorer, then retry the receipt. ':failedOnChain?'Nothing was sold. Check the last bid again for a fresh quote. ':'')+fromErrors(e));}
     finally{saleLock.current=false;setBusy(false);}
   }
   async function prepareResale(row:VaultRow){
@@ -989,11 +1006,11 @@ export default function Workbench(){
         if(packet.kind==='v0'){
           if(!provider.supportsV0||!provider.signVersionedTransaction)throw Error('The wallet no longer advertises v0 signing.');
           const message=packet.tx.message.serialize();
-          const signed=await provider.signVersionedTransaction(packet.tx);
+          const signed=await withWalletTimeout(()=>provider.signVersionedTransaction!(packet.tx),WALLET_SIGN_MS);
           await checkSignedV0(message,signed,wallet);
           encoded=signed.serialize();signature=signatureId(signed.signatures[0]);
         }else{
-          const message=packet.tx.serializeMessage(),signed=await provider.signTransaction(packet.tx);
+          const message=packet.tx.serializeMessage(),signed=await withWalletTimeout(()=>provider.signTransaction(packet.tx),WALLET_SIGN_MS);
           checkSigned(message,signed,wallet);
           encoded=signed.serialize();signature=signatureId(signed.signatures[0].signature!);
         }
@@ -1016,7 +1033,7 @@ export default function Workbench(){
         await verifyNetwork(rpc,tx,review.draft,cluster);
         await preflightResale(rpc,tx,review.draft);
         stillConnected();
-        const message=tx.serializeMessage(),signed=await provider.signTransaction(tx);
+        const message=tx.serializeMessage(),signed=await withWalletTimeout(()=>provider.signTransaction(tx),WALLET_SIGN_MS);
         checkSigned(message,signed,wallet);
         await verifyNetwork(rpc,tx,review.draft,cluster);
         await preflightResale(rpc,tx,review.draft);
@@ -1031,7 +1048,7 @@ export default function Workbench(){
     }catch(e){
       setReview(null);
       const prefix=completed?completed+' sale'+(completed===1?'':'s')+' finalized. ':'';
-      setError(prefix+(unresolved?'A transaction may have reached '+clusterName(cluster)+'. Recheck its signature before continuing. The remaining holdings were not signed or sent.':fromErrors(e)+(completed?' Refresh the scan before reviewing the remaining holdings.':'')));
+      setError(prefix+(unresolved?'A transaction may have reached '+clusterName(cluster)+'. Recheck its signature before continuing. The remaining holdings were not signed or sent.':(isWalletTimeout(e)?timeoutMessage(brand):fromErrors(e))+(completed?' Refresh the scan before reviewing the remaining holdings.':'')));
     }finally{saleLock.current=false;setBusy(false);}
   }
   function exportReceipts(){
@@ -1068,7 +1085,23 @@ export default function Workbench(){
     return '/api/report?'+q;
   }
   const walletDisabled=busy||(cluster==='devnet'&&!config?.enabled);
-  const connectButtons=<><button type="button" className="primary" disabled={walletDisabled} onClick={()=>void connect('Phantom')}><Icon name="wallet" size={16}/> Phantom</button><button type="button" className="secondary" disabled={walletDisabled} onClick={()=>void connect('Solflare')}><Icon name="wallet" size={16}/> Solflare</button><button type="button" className="secondary" disabled={walletDisabled} onClick={()=>void connect('Backpack')}><Icon name="wallet" size={16}/> Backpack</button></>;
+  const connectButtons=<><button type="button" className="primary" disabled={walletDisabled} onClick={()=>void connect('Phantom')}><Icon name="wallet" size={16}/> Phantom</button><button type="button" className="secondary" disabled={walletDisabled} onClick={()=>void connect('Solflare')}><Icon name="wallet" size={16}/> Solflare</button><button type="button" className="secondary" disabled={walletDisabled} onClick={()=>void connect('Backpack')}><Icon name="wallet" size={16}/> Backpack</button>{busy&&!wallet&&<button type="button" className="text-button on-light" onClick={()=>void reconnect()}>Reconnect wallet</button>}</>;
+  const walletStatus=wallet?<p className="wallet-status" role="status"><Icon name="wallet" size={15}/> Connected wallet: <strong>{brand} · {cut(wallet)}</strong> <button type="button" className="inline-btn" onClick={()=>void reconnect()}>Reconnect wallet</button></p>:null;
+  const saved=finishState(unfinished,wallet,Boolean(walletProvider.current));
+  function finishSale(){
+    if(saved.state==='connect'){
+      if(mode!=='mainnet')change('mainnet',true);
+      setConnectPrompt(connectWalletMessage('sign the receipt'));return;
+    }
+    if(saved.state==='wrong-wallet'){setError(saved.message);return;}
+    void runExit();
+  }
+  const finishPanel=unfinished!==null&&<section id="finish-sale" className="shell finish-sale control-panel" aria-labelledby="finish-title">
+    <h2 id="finish-title">Finish your sale: sign the receipt</h2>
+    <p>A sale from this browser was sent and is saved here. Only its receipt is left to sign. {saved.message}</p>
+    {mode==='mainnet'&&walletStatus}
+    <div className="connect-controls"><button type="button" className="primary" disabled={busy||(saved.state==='ready'&&!exit)} onClick={finishSale}>{exit&&exitStage(exit)==='receipt-sent'?'Check receipt status':'Sign the receipt'} <Icon name="arrow" size={17}/></button>{saved.state==='connect'&&mode==='mainnet'&&connectButtons}</div>
+  </section>;
   const reviewCluster=review&&clusterName(review.draft.cluster);
   const exitPanel=exit&&<div className="review-packet" role="region" aria-label="Mainnet sale review">{(()=>{const e=exit.order.evidence,a=exitAnswer(e,exit.order.simulation,exit.order.market),stage=exitStage(exit),presale=stage==='review';
     const stop=presale?orderStop(exit.order,Date.now(),true,exit.orderAt):null,stale=stop?.code==='stale',blocked=presale&&a.verdict==='failed',override=presale&&['unknown','depends','burn'].includes(a.verdict);
@@ -1076,6 +1109,7 @@ export default function Workbench(){
     const large=presale&&largeSale(e.quote.outLamports);
     return <>
                     <SaleSteps stage={stage} signing={presale&&step==='review'&&busy}/>
+                    {walletStatus}
                     {connectPrompt&&!wallet&&<ConnectPrompt message={connectPrompt}>{connectButtons}</ConnectPrompt>}
                     {(presale||exit.order.simulation)&&<VerdictLines {...a} tone={a.verdict} certainty={presale?a.certainty:'This was the estimate before the sale was sent.'}/>}
                     {presale&&<ChangesNotice changes={exit.changes} seen={changesSeen} onSeen={()=>setChangesSeen(true)}/>}
@@ -1135,6 +1169,7 @@ export default function Workbench(){
         </div>
       </div></section>
 
+      {finishPanel}
       {showRecorded&&<section id="example" className="shell example" aria-label="Recorded example">
         <div className="desk-head"><div><p className="micro section-index">RECORDED EXAMPLE · NO WALLET NEEDED</p><h2>What the check found</h2></div><button type="button" className="secondary" onClick={()=>setShowRecorded(false)}>Close example</button></div>
         <DepositContext.Provider value={measuredPositions}><CheckResult card={{recorded:true,at:recordedCheck.scannedAt}} chips={<MarketChips chips={recordedChipList} scope={recordedScope} onSelect={setRecordedScope}/>} items={recordedItems(recordedCheck,recordedScope)} rate={recordedCheck.solUsd.micros} rateAt={recordedCheck.solUsd.at} asOf={Date.parse(recordedCheck.solUsd.at)} scope={recordedScope} tag={'Recorded check · '+teaser.date+' · '+recordedCheck.accountsLoaded+' of '+(recordedCheck.accountsTotal??recordedCheck.accountsLoaded).toLocaleString('en-US')+' accounts loaded · Nothing sold'}
@@ -1169,7 +1204,6 @@ export default function Workbench(){
         {pending&&<div className="notice" role="status"><Icon name="external" size={17}/><span><a href={explorer('tx',pending.signature,pending.cluster)} target="_blank" rel="noreferrer">Check {clusterName(pending.cluster)} transaction</a>. The remaining holdings were not signed or sent. <button className="inline-btn" type="button" disabled={busy} onClick={()=>void recheck()}>Recheck finalization</button></span></div>}
         {unreviewed&&unreviewed.wallet===wallet&&unreviewed.cluster===cluster&&<div className="notice" role="status"><Icon name="info" size={17}/><span>{unreviewed.rows.length} {unreviewed.rows.length===1?'holding was':'holdings were'} not signed or sent. <button className="inline-btn" type="button" disabled={busy||!!pending||!!review} onClick={()=>void prepare(unreviewed.rows)}>Review remaining holdings with fresh evidence</button></span></div>}
         {resaleDone&&<div className="notice" role="status"><Icon name="check" size={17}/><span>Vault purchase finalized on {clusterName(resaleDone.cluster)}. <a href={explorer('tx',resaleDone.signature,resaleDone.cluster)} target="_blank" rel="noreferrer">View transaction</a>.</span></div>}
-        {unfinished&&!exit&&<div className="notice" role="status"><Icon name="info" size={17}/><span>A sale from this browser is waiting for its receipt. Connect wallet {cut(unfinished)} to finish it. {mode==='mainnet'?'':<button className="inline-btn" type="button" disabled={busy||!!review} onClick={()=>change('mainnet',true)}>Connect to finish it</button>}</span></div>}
         {mode==='mainnet'&&exit&&!rows.some(r=>r.address===exit.row.address)&&<div className="table-card"><div className="table-head"><div><h3>Unfinished sale</h3><p>Account {cut(exit.row.address)} · {cut(exit.row.mint)}</p></div></div>{exitPanel}</div>}
         {busy&&!review&&!pending&&mode!=='address'&&<p role="status" className="loading">Checking evidence…</p>}
         {depositOwner&&<section aria-label="Token-account deposits" className="control-panel">
@@ -1178,7 +1212,7 @@ export default function Workbench(){
             <p role="status">{depositRead?'Wallet-wide deposits unavailable. This does not change the sale comparison.':'Checking token-account deposits.'}</p>}
           <ReclaimPanel key={depositOwner} owner={depositOwner} summary={deposits} canAct={canReclaim(depositOwner,wallet,cluster,scan?.mode)}
             provider={activeProvider} registered={registeredProvider.current} isCurrent={()=>!!activeProvider&&walletProvider.current===activeProvider&&activeProvider.publicKey?.toString()===depositOwner}
-            disabled={busy||!!pending||!!review||!!exit||!!reviewFocus||unfinished===wallet} lock={saleLock} setBusy={setBusy} refresh={()=>setRefreshDeposits(n=>n+1)}/>
+            disabled={busy||!!pending||!!review||!!exit||!!reviewFocus||unfinished===wallet} lock={saleLock} setBusy={setBusy} brand={brand} refresh={()=>setRefreshDeposits(n=>n+1)}/>
         </section>}
         {mode==='address'&&scan&&<ScanBatchPanel candidates={batchRows} loaded={pool.length} pool={pool} scope={activeScope} chips={chips} bought={boughtInfo} onScope={next=>{if(batchBusy)return;setScope(next);setBatchOn({});setScanBatch(null);}} discovery={discovery} discoveryBusy={discoveryBusy} discoveryError={discoveryError} onDiscover={()=>void findBought()} scanned={scan} selected={batchSelected.map(row=>row.address)} toggle={(address,on)=>setBatchOn(all=>({...all,[address]:on}))} batch={scanBatch} checks={holderChecks} running={batchBusy} disabled={busy||previewBusy} start={()=>void checkScan()} stop={()=>{stopBatch.current=true;setScanBatch(previous=>previous&&{...previous,stopped:true});}} onReview={reviewBalance}/>}
         {hasRows&&<>
