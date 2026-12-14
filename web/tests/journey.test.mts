@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {PublicKey} from '@solana/web3.js';
 import {exitRecord,MEMO_PROGRAM} from '../lib/server/exit.ts';
 import {TOKEN} from '../../src/core.ts';
+import {PUMP} from '../../src/pump-acquisition.ts';
 import {recoveryRecord,exitAnswer,simulatedAdvantage} from '../ui/model.ts';
 import type {RecordedCheck} from '../ui/model.ts';
 import {ORDER_MAX_AGE_MS,cancelMessage,compareSnapshots,evidenceDeposit,exitStage,explainSides,finishFirstNote,isExitRecord,isWalletCancel,nextExitStep,orderMatches,orderStop,receiptBreakdown,receiptFile,receiptLines,reviewTarget,saleInFlight,snapshot,stageText,surpriseNote,verifySource} from '../ui/journey.ts';
@@ -175,7 +176,7 @@ test('reopening a confirmed receipt from its signature alone reads the observed 
   const r=await exitRecord(receiptSignature,chain(false,wallet) as never);
   assert.equal(isExitRecord(r,receiptSignature),true);
   const b=receiptBreakdown(r as never);
-  assert.equal(b.received,40000n);assert.equal(b.depositReturned,2039280n);assert.equal(b.fees,10029n);assert.equal(b.total,2069251n);
+  assert.equal(b.otherRefund,0n);assert.equal(b.received,40000n);assert.equal(b.depositReturned,2039280n);assert.equal(b.fees,10029n);assert.equal(b.total,2069251n);
   assert.equal(b.received!+b.depositReturned!-b.fees,b.total,'received plus deposit minus fees is the total wallet change');
   assert.deepEqual(receiptLines(b).map(l=>l.label),['Received from the sale','Transaction fees','Account deposit returned','Total wallet change']);
   assert.equal(receiptLines(b).at(-1)!.value,'+0.002069251 SOL');
@@ -185,6 +186,110 @@ test('reopening a confirmed receipt from its signature alone reads the observed 
   assert.equal(isExitRecord({...r,swap:{...r.swap,feeLamports:'-1'}},receiptSignature),false);
   assert.equal(isExitRecord({...r,evidenceHash:'xyz'},receiptSignature),false);
   assert.equal(isExitRecord(null,receiptSignature),false);
+});
+
+// Read two finalized, synthetic transactions. jsonParsed includes any lookup keys in balance order.
+const volume=PublicKey.findProgramAddressSync([Buffer.from('user_volume_accumulator'),new PublicKey(wallet).toBuffer()],new PublicKey(PUMP))[0].toBase58();
+const pumpClose={programId:PUMP,accounts:[wallet,volume],data:'ihFZiQrP7CM'};
+const extraClose={programId:TOKEN,parsed:{type:'closeAccount',info:{account:other,destination:wallet,owner:wallet}}};
+function withRefund(closed=false,destination=wallet,account=volume,change=1197085,edit?:(tx:any)=>void){
+  const deps=chain(closed,destination);
+  return exitRecord(receiptSignature,{...deps,rpc:async(method,params)=>{
+    assert.equal((params[1] as {commitment:string}).commitment,'finalized');
+    const tx:any=await deps.rpc(method,params);
+    if(params[0]===swapSignature){
+      const {message}=tx.transaction;
+      message.accountKeys.push({...key(account),source:'lookupTable'});
+      tx.meta.preBalances.push(1346200);
+      tx.meta.postBalances.push(0);
+      tx.meta.fee=5000;
+      tx.meta.postBalances[0]=tx.meta.preBalances[0]+change+(closed&&destination===wallet?2039280:0);
+      if(account===volume)message.instructions.push(pumpClose);
+      else tx.meta.innerInstructions.push({index:0,instructions:[extraClose]});
+      edit?.(tx);
+    }
+    return tx;
+  }});
+}
+
+test('the BUAD-shaped receipt excludes a pump.fun refund even when this makes the sale negative',async()=>{
+  const r=await withRefund();
+  assert.equal(isExitRecord(r,receiptSignature),true);
+  assert.equal(r.swap.solChangeLamports,'1197085');
+  assert.equal(r.swap.otherRefundLamports,'1346200');assert.equal(r.swap.otherRefundPump,true);
+  const b=receiptBreakdown(r),lines=receiptLines(b);
+  assert.equal(b.received,-144115n);assert.equal(b.otherRefund,1346200n);
+  assert.equal(b.received+b.depositReturned!+b.otherRefund-b.fees,b.total);assert.equal(b.total,3231365n);
+  assert.deepEqual(lines[0],{label:'Received from the sale',value:'\u22120.000144115 SOL'});
+  assert.ok(lines.some(l=>l.label==='Also refunded from your pump.fun volume account'&&l.value==='0.0013462 SOL'));
+  assert.equal(lines.at(-1)!.value,'+0.003231365 SOL');
+  const saved=receiptFile(r,b);
+  assert.equal(saved.lamports.otherRefund,'1346200');assert.equal(saved.lamports.receivedFromSale,'-144115');
+  assert.match(cardStrings(receiptCardModel(b,{at:r.swap.at})).join(' '),/refund.*0\.0013462 SOL/i);
+  for(const invalid of [{otherRefundLamports:'-1'},{otherRefundLamports:1346200},{otherRefundPump:'true'},{otherRefundPump:undefined},{otherRefundLamports:'0'},{otherRefundLamports:null}])
+    assert.equal(isExitRecord({...r,swap:{...r.swap,...invalid}},receiptSignature),false);
+});
+
+test('a swap-closed source and a separate SPL close are split exactly once, including when evidence is missing',async()=>{
+  const r=await withRefund(true,wallet,other,1381200);
+  assert.equal(r.swap.otherRefundPump,false);
+  const b=receiptBreakdown(r,'2039280');
+  assert.equal(b.received,40000n);assert.equal(b.otherRefund,1346200n);assert.equal(b.depositReturned,2039280n);
+  assert.equal(b.received+b.depositReturned+b.otherRefund-b.fees,b.total);
+  assert.ok(receiptLines(b).some(l=>l.label==='Also refunded from another account in your name'));
+  const together=receiptBreakdown(r,null);
+  assert.equal(together.saleAndDeposit,2079280n);assert.equal(together.received,null);
+  const away=receiptBreakdown(await withRefund(true,other),'2039280');
+  assert.equal(away.received,-144115n);assert.equal(away.depositReturned,0n);
+  const negative=receiptBreakdown(await withRefund(true),'2039280');
+  assert.equal(negative.received,-144115n);assert.equal(negative.depositReturned,2039280n);
+});
+
+test('a close paid elsewhere is not a refund, and mixed refunds do not all get labelled pump.fun',async()=>{
+  const paidElsewhere=await withRefund(false,wallet,other,35000,tx=>{
+    tx.meta.innerInstructions[0].instructions[0]={programId:TOKEN,parsed:{type:'closeAccount',info:{account:other,destination:mint,owner:wallet}}};
+  });
+  assert.equal(paidElsewhere.swap.otherRefundLamports,'0');assert.equal(receiptBreakdown(paidElsewhere).received,40000n);
+  const mixed=await withRefund(false,wallet,other,2131200,tx=>{
+    tx.transaction.message.accountKeys.push(key(volume));
+    tx.meta.preBalances.push(750000);tx.meta.postBalances.push(0);
+    tx.meta.innerInstructions[0].instructions.push(pumpClose);
+  });
+  assert.equal(mixed.swap.otherRefundLamports,'2096200');assert.equal(mixed.swap.otherRefundPump,false);
+  assert.equal(receiptBreakdown(mixed).received,40000n);
+});
+
+test('unresolved account attribution is not a zero refund and never reappears as sale proceeds',async()=>{
+  for(const edit of [(tx:any)=>tx.meta.innerInstructions=null,(tx:any)=>tx.meta.preBalances.pop(),
+    (tx:any)=>tx.transaction.message.instructions=[],(tx:any)=>tx.transaction.message.instructions[0]={...pumpClose,data:'not valid'},
+    (tx:any)=>tx.transaction.message.instructions[0]={...pumpClose,programId:other},
+    (tx:any)=>tx.transaction.message.instructions[0]={programId:TOKEN,parsed:{type:'closeAccount',info:{account:volume}}},
+    (tx:any)=>tx.transaction.message.instructions.push({programId:'11111111111111111111111111111111',parsed:{type:'transfer',info:{lamports:'invalid'}}})]){
+    const r=await withRefund(false,wallet,volume,1197085,edit);
+    assert.equal(isExitRecord(r,receiptSignature),true);assert.equal(r.swap.otherRefundLamports,null);
+    const b=receiptBreakdown(r);
+    assert.equal(b.received,null);assert.equal(b.otherRefund,null);assert.equal(b.total,3231365n);
+    assert.equal(receiptFile(r,b).lamports.otherRefund,null);
+    assert.doesNotMatch(JSON.stringify(receiptLines(b)),/0\.001202085 SOL/);
+    assert.match(cardStrings(receiptCardModel(b,{at:r.swap.at})).join(' '),/unknown|could not/i);
+  }
+  const r=await withRefund();
+  const legacy={...r,swap:{feeLamports:'5000',solChangeLamports:'1197085',at:null}};
+  assert.equal(isExitRecord(legacy,receiptSignature),true);assert.equal(receiptBreakdown(legacy).received,null);
+});
+
+test('exit JSON, CSV and PDF report the separate refund without changing the observed wallet change',async()=>{
+  const {reportHandler}=await import('../lib/server/report-handler.ts');
+  const r=await withRefund();
+  const get=reportHandler({getEvidence:async()=>null,exits:{read:async()=>r,durable:()=>false}});
+  const exportAs=(format:string)=>get(new Request('http://localhost/api/report?cluster=mainnet-beta&signature='+receiptSignature+'&format='+format));
+  const sale=(await (await exportAs('json')).json()).records[0].sale;
+  assert.equal(sale.solChangeLamports,'1197085');assert.equal(sale.otherRefundLamports,'1346200');assert.equal(sale.otherRefundPump,true);
+  const csv=await (await exportAs('csv')).text(),pdf=await (await exportAs('pdf')).text();
+  for(const text of [csv,pdf]){
+    assert.match(text,/Other account refund/);assert.match(text,/1346200/);assert.match(text,/pump\.fun/);
+    assert.match(text,/1197085/);assert.match(text,/3231365/);
+  }
 });
 
 test('a swap that closes the account counts its deposit once, and a different deposit destination is reported accurately',async()=>{
@@ -323,7 +428,7 @@ test('the share card detail block ends above the date line even with a signature
   }
 });
 test('the closed-by-swap split says it uses the deposit recorded before the sale',()=>{
-  const base={kind:'jupiter-exit',signature:receiptSignature,swapSignature,wallet,source,mint,amount:'1000',evidenceHash,closeStatus:'closed-by-swap',swap:{feeLamports:'5000',solChangeLamports:'2074000',at:null},close:{feeLamports:'5000',solChangeLamports:'-5000',at:null},netSolChangeLamports:'2064000'} as never;
+  const base={kind:'jupiter-exit',signature:receiptSignature,swapSignature,wallet,source,mint,amount:'1000',evidenceHash,closeStatus:'closed-by-swap',swap:{feeLamports:'5000',solChangeLamports:'2074000',at:null,otherRefundLamports:'0',otherRefundPump:false},close:{feeLamports:'5000',solChangeLamports:'-5000',at:null},netSolChangeLamports:'2064000'} as never;
   assert.match(receiptBreakdown(base,'2039280').note,/recorded before the sale/);
   assert.equal(receiptBreakdown(base,'2039280').received,39720n);
 });

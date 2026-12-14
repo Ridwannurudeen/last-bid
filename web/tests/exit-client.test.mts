@@ -46,6 +46,20 @@ test('the browser recomputes the evidence hash it will anchor',async()=>{
   assert.equal(await exitEvidenceHash(evidence),hash(evidence));
 });
 
+test('the RPC program filter accepts the unsigned exit swap and close-and-memo fixtures',async()=>{
+  const {rpcProxy}=await import('../lib/server/rpc-proxy.ts');
+  for(const encoded of [v0(wallet),receipt()]){
+    const req=new Request('https://last-bid.test/api/rpc',{method:'POST',headers:{origin:'https://last-bid.test'},
+      body:JSON.stringify({method:'sendTransaction',params:[encoded,{encoding:'base64'}]})});
+    const result=await rpcProxy(req,'https://rpc.example',async (_url,init)=>{
+      assert.equal(JSON.parse(String(init?.body)).params[0],encoded);
+      return Response.json({result:'mock'});
+    },'https://last-bid.test');
+    assert.equal(result.status,200);
+    assert.deepEqual(await result.json(),{result:'mock'});
+  }
+});
+
 test('the sell-or-burn comparison counts the close and burn fees, calls a tie a tie and refuses to judge incomplete fees',async()=>{
   const {exitComparison,recorded}=await import('../ui/model.ts');
   const terms=(out:string,fees=true,min:string|null='30000')=>({quote:{outLamports:out,minOutLamports:min,networkFeeLamports:'6000',feesComplete:fees},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}});

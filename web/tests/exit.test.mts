@@ -12,9 +12,9 @@ const wallet=pk('wallet'),source=pk('source'),mint=pk('mint'),other=pk('other');
 const blockhash=pk('blockhash'),swapSignature='5'.repeat(88);
 const {SystemProgram,TransactionMessage,VersionedTransaction,TransactionInstruction}=await import('@solana/web3.js');
 // A real, unsigned v0 swap stand-in paid by the holder; the preview must simulate it and never return it.
-const swapBytes=(payer=wallet)=>Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:new PublicKey(payer),recentBlockhash:blockhash,
+const swapBytes=(payer=wallet,program='JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')=>Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:new PublicKey(payer),recentBlockhash:blockhash,
   instructions:[SystemProgram.transfer({fromPubkey:new PublicKey(payer),toPubkey:new PublicKey(other),lamports:1}),
-  new TransactionInstruction({programId:new PublicKey(other),keys:[{pubkey:new PublicKey(source),isSigner:false,isWritable:true}],data:Buffer.alloc(0)})]}).compileToV0Message()).serialize()).toString('base64');
+  new TransactionInstruction({programId:new PublicKey(program),keys:[{pubkey:new PublicKey(source),isSigner:false,isWritable:true}],data:Buffer.alloc(0)})]}).compileToV0Message()).serialize()).toString('base64');
 
 const account=(info:Record<string,unknown>={})=>({value:{owner:TOKEN,lamports:2039280,data:{parsed:{info:{mint,owner:wallet,state:'initialized',tokenAmount:{amount:'1000'},...info}}}}});
 const order=(extra:Record<string,unknown>={})=>({status:200,payload:{inputMint:mint,outputMint:SOL,inAmount:'1000',outAmount:'40000',taker:wallet,
@@ -181,7 +181,7 @@ test('a closing receipt signature reopens the whole exit without a wallet: memo,
   }});
   const r=await exitRecord(closeSignature,reader(closeTx()));
   assert.deepEqual(r,{kind:'jupiter-exit',cluster:'mainnet-beta',signature:closeSignature,swapSignature,wallet,source,mint,amount:'1000',evidenceHash,
-    swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2025-12-11T11:59:50.000Z'},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2025-12-11T12:00:00.000Z'},
+    swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2025-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2025-12-11T12:00:00.000Z'},
     netSolChangeLamports:'2069251'});
   await assert.rejects(exitRecord(closeSignature,reader(null)),/not finalized/);
   await assert.rejects(exitRecord(closeSignature,reader(closeTx('hello'))),/Last Bid exit receipt/);
@@ -241,7 +241,7 @@ test('receipt lookup outcomes are typed: pending, another receipt kind and provi
 });
 
 const tokenAccount=(amount:bigint)=>{const b=Buffer.alloc(165);b.writeBigUInt64LE(amount,64);return {lamports:2039280,owner:TOKEN,data:[b.toString('base64'),'base64']};};
-const simulated=(extra:Record<string,unknown>={})=>({context:{slot:1},value:{err:null,logs:['Program log: ok'],fee:5000,preBalances:[1000000,0,0,1],postBalances:[1035000,0,0,1],innerInstructions:[],accounts:[tokenAccount(0n)],unitsConsumed:91000,...extra}});
+const simulated=(extra:Record<string,unknown>={})=>({context:{slot:1},value:{err:null,logs:['Program log: ok'],fee:5000,preBalances:[1000000,0,0,1,1],postBalances:[1035000,0,0,1,1],innerInstructions:[],accounts:[tokenAccount(0n)],unitsConsumed:91000,...extra}});
 function previewDeps({quote=order({transaction:swapBytes()}),sim=simulated() as unknown}={}){
   const calls:{method:string;params:unknown[]}[]=[];
   return {calls,deps:{...deps().deps,
@@ -597,4 +597,16 @@ test('the RPC\'s own inner-instruction forms (parsed System and token, partially
   // A shape it cannot read leaves the sale without a figure.
   const {sim:odd}=await run({accounts:[closed],balances:{...baseBalances,[closed]:[682375,0]},innerRaw:[{index:0,instructions:[{unknown:true}]}]});
   assert.equal(odd.accountsUnresolved,true);
+});
+
+test('unavailable relay programs remain visible in read-only previews but never reach wallet review',async()=>{
+  const {exitPreview}=await import('../lib/server/exit.ts');
+  const transaction=swapBytes();
+  assert.equal((await exitOrder({wallet,source},previewDeps().deps)).transaction,transaction);
+  const quote=order({transaction:swapBytes(wallet,other)});
+  const {deps:d,calls}=previewDeps({quote});
+  const preview=await exitPreview({wallet,source},d);
+  assert.equal('transaction' in preview,false);
+  assert.equal(calls.some(c=>c.method==='simulateTransaction'),true);
+  await assert.rejects(exitOrder({wallet,source},d),/unsupported program/);
 });

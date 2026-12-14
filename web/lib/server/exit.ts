@@ -1,5 +1,7 @@
 import {
+  ComputeBudgetProgram,
   PublicKey,
+  SystemProgram,
   Transaction,
   TransactionInstruction,
   VersionedTransaction,
@@ -12,6 +14,22 @@ import { PUMP } from "../../../src/pump-acquisition.ts";
 export const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 const ROUTE_CODES = ["NO_ROUTES_FOUND", "COULD_NOT_FIND_ANY_ROUTE"];
+// The RPC relay and signable orders must agree before a wallet is asked to approve a route.
+const SEND_PROGRAMS = new Set([
+  SystemProgram.programId.toBase58(), ComputeBudgetProgram.programId.toBase58(), TOKEN, TOKEN22,
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+  "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo", MEMO_PROGRAM,
+  "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", // Jupiter aggregator, as in src/history.ts
+  PUMP,
+]);
+export function allowedSendPrograms(tx: VersionedTransaction): boolean {
+  // V0 can load accounts from lookup tables, but invoked program IDs must be static.
+  const { compiledInstructions, staticAccountKeys } = tx.message;
+  return compiledInstructions.length > 0 && compiledInstructions.every((ix) => {
+    const program = staticAccountKeys[ix.programIdIndex];
+    return program !== undefined && SEND_PROGRAMS.has(program.toBase58());
+  });
+}
 export class ExitNoRouteError extends Error {}
 export type ExitDeps = {
   rpc: (method: string, params: unknown[]) => Promise<any>;
@@ -291,7 +309,7 @@ export async function exitOrder(
   const q = await quoteExit({ wallet, source }, deps, true);
   const [market, simulation] = await Promise.all([
     marketMark(deps, q.h, q.evidence.quote.outLamports),
-    simulateSale(deps, wallet, source, q.transaction, q.unsignedReason),
+    simulateSale(deps, wallet, source, q.transaction, q.unsignedReason, true),
   ]);
   return {
     evidence: q.evidence,
@@ -383,6 +401,8 @@ function decodeParsed(program: string, p: any, out: Ev[]) {
   const info = p?.info ?? {};
   out.push({ k: "any", accounts: Object.values(info).filter((v) => typeof v === "string") as string[] });
   if (program === SYSTEM_PROGRAM) {
+    if (["createAccount", "createAccountWithSeed", "transfer"].includes(p?.type) && !known(info.lamports) && !raw(info.lamports))
+      throw new Unresolved("A system transfer amount could not be read.");
     if (p?.type === "createAccount" || p?.type === "createAccountWithSeed")
       out.push({ k: "fund", from: addr(info.source), to: addr(info.newAccount), lamports: BigInt(info.lamports ?? 0) });
     else if (p?.type === "transfer")
@@ -399,8 +419,8 @@ function decodeParsed(program: string, p: any, out: Ev[]) {
 // pump.fun's close_user_volume_accumulator discriminator, from its published IDL
 // (pump-fun/pump-public-docs, idl/pump.json). The account is the PDA ["user_volume_accumulator", user]
 // of the pump program, and only its user can close it.
-const PUMP_CLOSE_ACCUMULATOR = Buffer.from([249, 69, 164, 218, 150, 103, 84, 138]);
-const pumpAccumulator = (wallet: string) =>
+export const PUMP_CLOSE_ACCUMULATOR = Buffer.from([249, 69, 164, 218, 150, 103, 84, 138]);
+export const pumpAccumulator = (wallet: string) =>
   PublicKey.findProgramAddressSync(
     [Buffer.from("user_volume_accumulator"), new PublicKey(wallet).toBuffer()],
     new PublicKey(PUMP),
@@ -414,8 +434,11 @@ async function simulateSale(
   source: string,
   transaction: string | null,
   unsignedReason: string | null,
+  signable = false,
 ) {
   const tx = holderTransaction(transaction, wallet);
+  if (signable && tx && !allowedSendPrograms(tx))
+    throw Error("This route uses an unsupported program. Nothing was signed or sent.");
   if (!tx)
     return {
       status: "unavailable" as const,
@@ -606,7 +629,7 @@ async function resolvedKeys(
 // (a pool or vault), contributes nothing. Throws Unresolved when they cannot be attributed.
 async function otherAccounts(
   deps: ExitDeps,
-  tx: VersionedTransaction,
+  tx: VersionedTransaction | { keys: unknown[]; instructions: unknown },
   wallet: string,
   source: string,
   pre: unknown,
@@ -619,7 +642,12 @@ async function otherAccounts(
   for (let i = 0; i < pre.length; i++)
     if (!Number.isSafeInteger(pre[i]) || !Number.isSafeInteger(post[i]) || pre[i] < 0 || post[i] < 0)
       throw new Unresolved("The simulation reported an invalid account balance.");
-  const keys = await resolvedKeys(deps, tx, slot, pre.length);
+  // For finalized jsonParsed transactions, accountKeys already includes the lookup addresses
+  // in balance order. Do not resolve a historical swap against today's lookup tables.
+  const parsed = "keys" in tx;
+  const keys = parsed ? tx.keys : await resolvedKeys(deps, tx, slot, pre.length);
+  if (keys.length !== pre.length || !keys.every((k): k is string => typeof k === "string" && pubkey(k)))
+    throw new Unresolved("The transaction did not identify every account.");
   const skip = keys.indexOf(source);
   if (keys[0] !== wallet || skip < 1)
     throw new Unresolved("The token account was not found among the transaction's accounts.");
@@ -639,10 +667,13 @@ async function otherAccounts(
       if (!d) throw bad();
       return d;
     };
-    for (const c of tx.message.compiledInstructions)
-      decodeRaw(key(c.programIdIndex), c.accountKeyIndexes.map(key), Buffer.from(c.data), out);
-    for (const group of inner)
-      for (const i of Array.isArray(group?.instructions) ? group.instructions : []) {
+    if (!parsed)
+      for (const c of tx.message.compiledInstructions)
+        decodeRaw(key(c.programIdIndex), c.accountKeyIndexes.map(key), Buffer.from(c.data), out);
+    const groups = parsed ? [{ instructions: tx.instructions }, ...inner] : inner;
+    for (const group of groups) {
+      if (!Array.isArray(group?.instructions)) throw bad();
+      for (const i of group.instructions) {
         if (i?.parsed && typeof i.programId === "string") decodeParsed(i.programId, i.parsed, out);
         else if (typeof i?.programId === "string" && Array.isArray(i.accounts))
           decodeRaw(i.programId, i.accounts.map(addr), data(i.data), out);
@@ -650,6 +681,7 @@ async function otherAccounts(
           decodeRaw(key(i.programIdIndex), i.accounts.map(key), data(i.data), out);
         else throw bad();
       }
+    }
     return (listed = out);
   };
   // Lamports the holder paid into an account: System CreateAccount, CreateAccountWithSeed, Transfer.
@@ -666,7 +698,8 @@ async function otherAccounts(
     return list.some(
       (x) => x.k === "init" && x.account === address && x.owner === wallet && x.mint !== SOL,
     );
-  };  const accumulator = pumpAccumulator(wallet);
+  };
+  const accumulator = pumpAccumulator(wallet);
   let refund = 0n,
     deposit = 0n,
     pumpOnly = true;
@@ -677,18 +710,28 @@ async function otherAccounts(
       const list = events();
       const tokenCloses = list.filter((x) => x.k === "close" && x.account === address);
       let toHolder: boolean, pump = false;
-      if (tokenCloses.length)
-        toHolder = tokenCloses.some((x) => x.k === "close" && x.destination === wallet);
-      else if (
+      if (tokenCloses.length) {
+        const [close] = tokenCloses;
+        if (tokenCloses.length !== 1 || close.k !== "close" || !pubkey(close.destination))
+          throw new Unresolved("A closed token account's refund destination could not be verified.");
+        toHolder = close.destination === wallet;
+      } else if (
         address === accumulator &&
         list.some((x) => x.k === "pumpClose" && x.user === wallet && x.account === address)
       )
         toHolder = pump = true;
-      else
+      else if (parsed) {
+        // A program merely listing both accounts is not proof of a refund on a receipt.
+        const transfer = list.find((x) => x.k === "fund" && x.from === address && x.lamports === BigInt(pre[i]));
+        if (transfer?.k !== "fund" || !pubkey(transfer.to))
+          throw new Unresolved("A closed account's refund destination could not be verified.");
+        toHolder = transfer.to === wallet;
+      } else
         toHolder =
           list.some(
             (x) => x.k === "any" && x.accounts.includes(address) && x.accounts.includes(wallet),
-          ) && !pre.some((p, j) => j !== 0 && j !== i && post[j] - p === pre[i]);      if (toHolder) {
+          ) && !pre.some((p, j) => j !== 0 && j !== i && post[j] - p === pre[i]);
+      if (toHolder) {
         refund += BigInt(pre[i]);
         if (!pump) pumpOnly = false;
       }
@@ -976,6 +1019,16 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     throw new ExitLookupError("The sale did not sell the full balance of the closed account.", "invalid");
   const s = solChange(swap),
     c = solChange(close);
+  let others = null;
+  try {
+    others = await otherAccounts(
+      deps, { keys, instructions: swap.transaction.message.instructions }, wallet, source,
+      swap.meta.preBalances, swap.meta.postBalances, swap.meta.innerInstructions, swap.slot,
+    );
+  } catch (e) {
+    // A partial historical RPC response still proves the wallet change, not the sale amount.
+    if (!(e instanceof Unresolved)) throw e;
+  }
   return {
     kind: "jupiter-exit" as const,
     cluster: "mainnet-beta" as const,
@@ -987,7 +1040,12 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     mint: before.mint as string,
     amount: before.uiTokenAmount.amount as string,
     evidenceHash,
-    swap: s,
+    swap: {
+      ...s,
+      otherRefundLamports: others ? String(others.refund) : null,
+      otherRefundPump: others?.refundIsPumpAccumulator ?? false,
+      ...(closed ? { sourceDepositLamports: String(swap.meta.preBalances[index]) } : {}),
+    },
     close: c,
     netSolChangeLamports: String(
       BigInt(s.solChangeLamports) + BigInt(c.solChangeLamports),

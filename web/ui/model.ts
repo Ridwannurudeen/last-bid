@@ -507,3 +507,217 @@ export function discoveryNote(d:Discovery){
   return shown+'Based on CoinGecko wallet trades from the last '+d.windowDays+' days'+(d.historyComplete?'':', which may be incomplete')+'. This looked at the purchases for tokens held'+accounts+', not at every account in the wallet. '+
     (d.reconciledAccounts.length?plural(d.reconciledAccounts.length,'account has','accounts have')+' a confirmed purchase. ':'No account\'s purchase was confirmed; each match means the wallet bought that token, not that this account received it.');
 }
+
+// Keep the measured deposit separate from trade proceeds and from the optional pump.fun refund.
+import type {ReclaimBatch,ReclaimSummary} from '../lib/server/reclaim.ts';
+import type {Connection,VersionedTransaction} from '@solana/web3.js';
+import type {SolanaSignTransactionFeature} from '@solana/wallet-standard-features';
+import type {Wallet} from './wallet.ts';
+
+export type ReclaimPosition=Pick<ReclaimSummary['positions'][number],'depositLamports'|'surplusLamports'>;
+export type RegisteredProvider=Parameters<typeof import('./wallet-standard.ts').adaptRegistered>[0];
+export const reclaimLimit=6; // The same-origin relay accepts at most six sends per minute.
+const token22='TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+const classicToken='TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const pumpProgram='6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P';
+export function canReclaim(owner:string,connected:string,cluster:Cluster|null,scanMode?:Scan['mode']){
+  return !!connected&&owner===connected&&cluster==='mainnet-beta'&&scanMode==='mainnet-readonly';
+}
+export function depositLine(totals:ReclaimPosition,rate?:SolRate|null,now=Date.now()){
+  const amount=(lamports:string)=>{
+    const usd=solRateExpires(rate,now)!==null?rateDollars(BigInt(lamports),rate?.solUsdMicros,false):'';
+    return sols(lamports)+(usd?' (about '+usd+')':'');
+  };
+  return 'This wallet holds '+amount(totals.depositLamports)+' in token-account deposits. '+
+    (totals.surplusLamports==='0'?"None is above today's minimum.":amount(totals.surplusLamports)+" of it is above today's minimum and can come back to you without selling or burning anything.");
+}
+export function scanSolRate(rows:Row[],markets:(ExitMarket|null|undefined)[],now=Date.now()){
+  // The scan uses decimal USD, the detailed check uses integer micros. Never infer a rate from a token bid.
+  const rates:SolRate[]=rows.flatMap(row=>{
+    const price=row.marketComparison?.solUsd;
+    if(!price||price.source!=='coingecko'||!/^\d{1,10}(?:\.\d{1,18})?$/.test(price.usd))return [];
+    const [whole,frac='']=price.usd.split('.');
+    return [{solUsdAt:price.at,solUsdMicros:String(BigInt(whole+frac.padEnd(6,'0').slice(0,6)))}];
+  });
+  return [...rates,...markets].reduce<SolRate|null>((best,rate)=>
+    rate&&(solRateExpires(rate,now)??0)>(solRateExpires(best,now)??0)?rate:best,null);
+}
+export function recordedDeposits(check:RecordedCheck){
+  // Only these captured Token-2022 rows have the known 170-byte layout (ImmutableOwner only).
+  const out=new Map<string,ReclaimPosition>();
+  for(const {row} of check.rows){
+    if(row.program!==token22||!Array.isArray(row.tokenExtensions)||row.tokenExtensions.length!==1||
+      row.tokenExtensions[0]!=='immutableOwner'||row.lamports!==1513840)continue;
+    out.set(row.address,{depositLamports:String(row.lamports),surplusLamports:String(BigInt(row.lamports)-767350n)});
+  }
+  return out;
+}
+function requireReclaim(condition:unknown,message='The reclaim review did not match this wallet and its deposits. Check holdings again.'):asserts condition{
+  if(!condition)throw Error(message);
+}
+export function checkDeposits(data:ReclaimSummary){
+  requireReclaim(data&&Array.isArray(data.positions)&&Number.isSafeInteger(data.accounts)&&Number.isSafeInteger(data.nativeAccounts)&&data.nativeAccounts>=0&&
+    data.positions.length+data.nativeAccounts===data.accounts&&typeof data.pumpAccumulator?.exists==='boolean'&&isUInt(data.pumpAccumulator.lamports)&&Number.isFinite(Date.parse(data.at)));
+  const addresses=new Set<string>();
+  let gross=0n,surplus=0n,count=0;
+  for(const p of data.positions){
+    requireReclaim(p&&!addresses.has(p.address)&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(p.address)&&[token22,classicToken].includes(p.program)&&
+      isUInt(p.depositLamports)&&isUInt(p.surplusLamports)&&BigInt(p.depositLamports)>=BigInt(p.surplusLamports));
+    addresses.add(p.address);gross+=BigInt(p.depositLamports);surplus+=BigInt(p.surplusLamports);
+    if(p.surplusLamports!=='0')count++;
+  }
+  requireReclaim(String(gross)===data.depositLamports&&String(surplus)===data.surplusLamports&&count===data.accountsWithSurplus);
+  return data;
+}
+
+// Independently rebuild every byte: no lookup tables, extra signers, transfers, tips or arbitrary close destinations.
+export async function inspectReclaim(batch:ReclaimBatch,deposits:ReclaimSummary,owner:string,cursor:number,completed:ReadonlySet<string>){
+  const {PublicKey,TransactionMessage,VersionedTransaction,ComputeBudgetProgram,TransactionInstruction}=await import('@solana/web3.js');
+  const {Buffer}=await import('buffer');
+  requireReclaim(batch?.wallet===owner&&Array.isArray(batch.transactions)&&batch.transactions.length<=reclaimLimit&&
+    Number.isSafeInteger(batch.lastValidBlockHeight)&&batch.lastValidBlockHeight>0&&Number.isSafeInteger(batch.excludedAccounts)&&batch.excludedAccounts>=0&&
+    (batch.nextCursor===null||Number.isSafeInteger(batch.nextCursor)&&batch.nextCursor>cursor));
+  const wallet=new PublicKey(owner),byAddress=new Map(deposits.positions.map(p=>[p.address,p])),seen=new Set(completed);
+  const packets:VersionedTransaction[]=[];
+  let net=0n,fees=0n;
+  for(const [index,item] of batch.transactions.entries()){
+    const pump=item.kind==='pump';
+    requireReclaim((pump||item.kind==='withdraw')&&Array.isArray(item.accounts)&&item.accounts.length>=1&&item.accounts.length<=19&&
+      typeof item.transaction==='string'&&item.transaction.length<=1644&&isUInt(item.expectedChangeLamports)&&BigInt(item.expectedChangeLamports)>0n&&
+      isUInt(item.feeLamports)&&BigInt(item.feeLamports)>0n);
+    const ixs=[ComputeBudgetProgram.setComputeUnitLimit({units:pump?100000:10000+3000*item.accounts.length})];
+    let gross=0n;
+    for(const source of item.accounts){
+      requireReclaim(!seen.has(source)&&source!==owner);
+      seen.add(source);
+      if(pump){
+        const programId=new PublicKey(pumpProgram);
+        const accumulator=PublicKey.findProgramAddressSync([Buffer.from('user_volume_accumulator'),wallet.toBuffer()],programId)[0];
+        const event=PublicKey.findProgramAddressSync([Buffer.from('__event_authority')],programId)[0];
+        requireReclaim(cursor===0&&index===0&&item.accounts.length===1&&deposits.pumpAccumulator.exists&&accumulator.toBase58()===source);
+        ixs.push(new TransactionInstruction({programId,data:Buffer.from([249,69,164,218,150,103,84,138]),
+          keys:[wallet,accumulator,event,programId].map((pubkey,i)=>({pubkey,isWritable:i<2,isSigner:i===0}))}));
+        gross=BigInt(deposits.pumpAccumulator.lamports);
+      }else{
+        const p=byAddress.get(source);
+        requireReclaim(p&&[classicToken,token22].includes(p.program)&&BigInt(p.surplusLamports)>=1000n);
+        gross+=BigInt(p.surplusLamports);
+        ixs.push(new TransactionInstruction({programId:new PublicKey(p.program),data:Buffer.from([38]),
+          keys:[new PublicKey(source),wallet,wallet].map((pubkey,i)=>({pubkey,isWritable:i<2,isSigner:i===2}))}));
+      }
+    }
+    const packet=new VersionedTransaction(new TransactionMessage({payerKey:wallet,recentBlockhash:batch.blockhash,instructions:ixs}).compileToV0Message());
+    const wire=packet.serialize();
+    requireReclaim(wire.length<1232&&Buffer.from(wire).toString('base64')===item.transaction&&
+      gross===BigInt(item.expectedChangeLamports)+BigInt(item.feeLamports));
+    packets.push(packet);net+=BigInt(item.expectedChangeLamports);fees+=BigInt(item.feeLamports);
+  }
+  requireReclaim(String(net)===batch.expectedChangeLamports&&String(fees)===batch.feeLamports);
+  return packets;
+}
+
+// The active adapter and registered wallet are captured together at connect, never rediscovered before signing.
+export function reclaimSigner(provider:Wallet,registered:RegisteredProvider|undefined,owner:string){
+  const ensureAccount=()=>requireReclaim(provider.publicKey?.toString()===owner,'Wallet changed. Check holdings again.');
+  if(registered){
+    const account=registered.accounts.find(a=>a.address===owner&&a.chains.includes('solana:mainnet')&&a.features.includes('solana:signTransaction'));
+    const feature=(registered.features as Partial<SolanaSignTransactionFeature>)['solana:signTransaction'];
+    requireReclaim(account&&provider.supportsV0&&feature&&feature.supportedTransactionVersions.includes(0),'Choose a wallet with v0 transaction support.');
+    return {async signAllTransactions(txs:VersionedTransaction[]){
+      ensureAccount();
+      const {PublicKey,VersionedTransaction}=await import('@solana/web3.js');
+      requireReclaim(new PublicKey(account.publicKey).toBase58()===owner&&registered.accounts.includes(account));
+      const out=await feature.signTransaction(...txs.map(tx=>({account,chain:'solana:mainnet' as const,transaction:tx.serialize()})));
+      ensureAccount();
+      requireReclaim(out.length===txs.length&&registered.accounts.includes(account));
+      return out.map(x=>VersionedTransaction.deserialize(x.signedTransaction));
+    }};
+  }
+  // Injected wallets expose the same method names for legacy and versioned inputs.
+  const native=provider as unknown as {
+    signAllTransactions?(txs:VersionedTransaction[]):Promise<VersionedTransaction[]>;
+    signTransaction(tx:VersionedTransaction):Promise<VersionedTransaction>;
+  };
+  requireReclaim(provider.supportsV0!==false,'Choose a wallet with v0 transaction support.');
+  return native.signAllTransactions?{signAllTransactions:(txs:VersionedTransaction[])=>native.signAllTransactions!(txs)}:
+    {signTransaction:(tx:VersionedTransaction)=>provider.signVersionedTransaction?provider.signVersionedTransaction(tx):native.signTransaction(tx)};
+}
+
+export type ReclaimRecord={signature:string;state:'pending'|'confirmed'|'failed';net:string|null};
+type ReclaimRpc=Pick<Connection,'getGenesisHash'|'isBlockhashValid'|'getFeeForMessage'|'sendRawTransaction'|'getSignatureStatuses'>;
+export async function reclaimStatus(rpc:Pick<Connection,'getSignatureStatuses'>,signature:string):Promise<ReclaimRecord['state']>{
+  const status=(await rpc.getSignatureStatuses([signature],{searchTransactionHistory:true})).value[0];
+  if(!status||!['confirmed','finalized'].includes(status.confirmationStatus??''))return 'pending';
+  return status.err===null?'confirmed':'failed';
+}
+// Only count an observed fee-payer delta when the chain returned the exact reviewed, signed transaction.
+export async function observedReclaim(signature:string,wire:Uint8Array,transport:typeof fetch=fetch){
+  try{
+    const r=await transport('/api/rpc',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(9000),
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'getTransaction',params:[signature,{encoding:'base64',commitment:'confirmed',maxSupportedTransactionVersion:0}]})});
+    if(!r.ok)return null;
+    const result=(await r.json()).result,meta=result?.meta;
+    const {Buffer}=await import('buffer');
+    if(meta?.err!==null||result.transaction?.[1]!=='base64'||result.transaction[0]!==Buffer.from(wire).toString('base64'))return null;
+    const pre=meta.preBalances?.[0],post=meta.postBalances?.[0];
+    if(!Number.isSafeInteger(pre)||pre<0||!Number.isSafeInteger(post)||post<0)return null;
+    return String(BigInt(post)-BigInt(pre));
+  }catch{return null;}
+}
+export async function runReclaim(args:{
+  batch:ReclaimBatch;deposits:ReclaimSummary;owner:string;cursor:number;completed:ReadonlySet<string>;
+  rpc:ReclaimRpc;signer:{signTransaction?:(tx:VersionedTransaction)=>Promise<VersionedTransaction>;signAllTransactions?:(txs:VersionedTransaction[])=>Promise<VersionedTransaction[]>};
+  active:()=>boolean;record:(r:ReclaimRecord,accounts:string[])=>void;transport?:typeof fetch;
+}){
+  const {batch,deposits,owner,cursor,completed,rpc,signer,active,record}=args;
+  const {signatureId,checkSignedV0}=await import('./wallet.ts');
+  const packets=await inspectReclaim(batch,deposits,owner,cursor,completed);
+  const originals=packets.map(tx=>tx.message.serialize());
+  const check=()=>requireReclaim(active(),'Wallet changed. Stopped this batch.');
+  const fresh=async()=>{
+    check();
+    requireReclaim((await rpc.isBlockhashValid(batch.blockhash,{commitment:'confirmed'})).value,
+      'The transaction window expired. Review the remaining deposits again.');
+    check();
+  };
+  requireReclaim(packets.length&&await rpc.getGenesisHash()==='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d','Could not verify Solana Mainnet.');
+  for(const [i,tx] of packets.entries()){
+    const fee=await rpc.getFeeForMessage(tx.message,'confirmed');
+    requireReclaim(fee.value!==null&&String(fee.value)===batch.transactions[i].feeLamports,'The network fee changed. Review deposits again.');
+  }
+  // Reject any wallet mutation (including reordering) before sending even the first approved packet.
+  const validate=async(tx:VersionedTransaction,i:number)=>{
+    const {VersionedTransaction}=await import('@solana/web3.js');
+    const frozen=VersionedTransaction.deserialize(tx.serialize());
+    await checkSignedV0(originals[i],frozen,owner);
+    return {wire:frozen.serialize(),signature:signatureId(frozen.signatures[0])};
+  };
+  let approved:Awaited<ReturnType<typeof validate>>[]|undefined;
+  if(signer.signAllTransactions){
+    await fresh();
+    const signed=await signer.signAllTransactions(packets);
+    check();
+    requireReclaim(signed.length===packets.length);
+    approved=await Promise.all(signed.map(validate));
+  }
+  for(const [i,tx] of packets.entries()){
+    if(!approved)await fresh();
+    const {wire,signature}=approved?approved[i]:await validate(await signer.signTransaction!(tx),i);
+    await fresh();
+    const accounts=batch.transactions[i].accounts;
+    // Mark pending before handing bytes to the relay. A timeout is not proof that it failed.
+    record({signature,state:'pending',net:null},accounts);
+    const sent=await rpc.sendRawTransaction(wire,{skipPreflight:false,preflightCommitment:'confirmed',maxRetries:0});
+    requireReclaim(sent===signature,'Unexpected relay response. Check the pending signature before continuing.');
+    let status:ReclaimRecord['state']='pending';
+    for(let attempt=0;attempt<5&&status==='pending';attempt++){
+      if(attempt)await new Promise(resolve=>setTimeout(resolve,1500));
+      status=await reclaimStatus(rpc,signature);
+    }
+    requireReclaim(status!=='pending','Not yet confirmed. Check the pending signature before continuing.');
+    const net=await observedReclaim(signature,wire,args.transport);
+    record({signature,state:status,net},accounts);
+    requireReclaim(status==='confirmed','This transaction failed. The rest of the batch was stopped.');
+    requireReclaim(net!==null&&BigInt(net)>0n,'The latest confirmed return could not be verified as positive. The batch stopped.');
+  }
+}

@@ -24,9 +24,11 @@ export function checkCardModel(x:{unpriced:number;clear:number;uncertain:number;
 }
 // A confirmed sale. The signature is added only when the user ticks the box, and never the wallet address.
 export function receiptCardModel(b:Breakdown,x:{at:string|null;signature?:string|null}):CardModel{
-  const received=b.received!==null?sols(b.received):sols(b.saleAndDeposit!);
-  const detail=[(b.received!==null?'Received from the sale ':'Received from the sale and deposit ')+received,'Transaction fees '+sols(b.fees),
+  const received=b.received!==null?'Received from the sale '+sols(b.received):
+    b.saleAndDeposit!==null?'Received from the sale and deposit '+sols(b.saleAndDeposit):'Sale proceeds unknown: other refunds could not be verified';
+  const detail=[received,'Transaction fees '+sols(b.fees),
     b.depositReturned!==null?'Account deposit returned '+(b.depositTo==='other'?'elsewhere':sols(b.depositReturned)):'Account deposit returned inside the swap'];
+  if(b.otherRefund!==null&&b.otherRefund>0n)detail.push((b.otherRefundPump?'pump.fun volume account refund ':'Other account refund ')+sols(b.otherRefund));
   if(x.signature)detail.push('Transaction '+x.signature);
   return {kind:'receipt',eyebrow:'LAST BID \u00b7 SALE CONFIRMED',headline:['A real sale, confirmed on Solana.'],figureLabel:'Total wallet change',
     figure:(b.total>0n?'+':'')+sols(b.total),detail,dateLine:'Confirmed '+day(x.at),attribution:null,

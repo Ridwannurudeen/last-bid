@@ -169,7 +169,7 @@ export function reportCsv(report:Report){
 // A swap read back from its receipt. It carries the holder's observed
 // SOL changes in lamports only: no fiat values and no CoinGecko data.
 type ExitSide={feeLamports:string;solChangeLamports:string;at:string|null};
-export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;swap:ExitSide;close:ExitSide;netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
+export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;swap:ExitSide&{otherRefundLamports?:string|null;otherRefundPump?:boolean};close:ExitSide;netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
 export type EvidenceState='matched'|'not-found'|'not-archived';
 const signedInt=(v:unknown)=>typeof v==='string'&&/^-?\d{1,20}$/.test(v);
 export function exitReportRecord(r:ExitReceipt,evidence:unknown,evidenceState:EvidenceState){
@@ -177,16 +177,22 @@ export function exitReportRecord(r:ExitReceipt,evidence:unknown,evidenceState:Ev
   if(r.kind!=='jupiter-exit'||r.cluster!=='mainnet-beta'||![r.signature,r.swapSignature].every(s=>SIG.test(s))||!EVID.test(r.evidenceHash)||
     ![r.wallet,r.mint,r.source].every(pubkey)||!raw(r.amount)||!side(r.swap)||!side(r.close)||!signedInt(r.netSolChangeLamports)||
     BigInt(r.swap.solChangeLamports)+BigInt(r.close.solChangeLamports)!==BigInt(r.netSolChangeLamports))throw Error('Invalid exit receipt');
+  const refund=r.swap.otherRefundLamports,pump=r.swap.otherRefundPump;
+  if(refund===undefined?pump!==undefined:
+    typeof pump!=='boolean'||(refund!==null&&!raw(refund))||(pump&&(refund===null||refund==='0')))throw Error('Invalid exit refund');
   return {
     schema:'last-bid-exit-record/1',kind:r.kind,cluster:r.cluster,
     label:evidenceState==='matched'?'Jupiter sale (order evidence matched)':'Swap (venue not verified)',
     wallet:r.wallet,mint:r.mint,source:r.source,amount:r.amount,
-    sale:{signature:r.swapSignature,at:r.swap.at,solChangeLamports:r.swap.solChangeLamports,feeLamports:r.swap.feeLamports},
+    sale:{signature:r.swapSignature,at:r.swap.at,solChangeLamports:r.swap.solChangeLamports,feeLamports:r.swap.feeLamports,
+      ...(refund===undefined?{}:{otherRefundLamports:refund,otherRefundPump:pump})},
     receipt:{signature:r.signature,at:r.close.at,solChangeLamports:r.close.solChangeLamports,feeLamports:r.close.feeLamports},
     ...(r.closeStatus==='closed-by-swap'?{closeStatus:r.closeStatus,closeDestination:r.closeDestination}:{}),
     netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,evidence:evidenceState==='matched'?evidence:null,
     explorer:['https://explorer.solana.com/tx/'+r.swapSignature,'https://explorer.solana.com/tx/'+r.signature],
     notes:['Observed wallet SOL changes per transaction. Each already includes its fee.','Lamports only. No fiat values. Not tax advice.',
+      ...(refund==null?['Other account refunds could not be verified. The wallet change is not sale proceeds.']:
+        refund==='0'?[]:['The sale transaction includes a '+(pump?'pump.fun volume account':'separate account')+' refund. It is not sale proceeds.']),
       ...(r.closeStatus==='closed-by-swap'?['Token account closed by the swap.']:[]),
       ...(evidenceState==='matched'?[]:['Compare the evidence hash with the JSON saved before the sale.'])],
   };
@@ -195,10 +201,10 @@ export type ExitReportRecord=ReturnType<typeof exitReportRecord>;
 export type ExitReport={schema:'last-bid-exit-export/1';cluster:'mainnet-beta';records:ExitReportRecord[]};
 export function exitReportCsv(report:ExitReport){
   const parts=[['Kind','Wallet','Mint','Token account','Raw units','Sale signature','Sale time (UTC)','Sale SOL change incl. fee (lamports)','Sale fee (lamports)',
-    'Receipt signature','Receipt time (UTC)','Receipt SOL change incl. fee (lamports)','Receipt fee (lamports)','Net SOL change (lamports)','Evidence SHA-256','Stored evidence copy','Note'].map(v=>quote(v)).join(',')];
+    'Receipt signature','Receipt time (UTC)','Receipt SOL change incl. fee (lamports)','Receipt fee (lamports)','Net SOL change (lamports)','Evidence SHA-256','Stored evidence copy','Other account refund (lamports)','Note'].map(v=>quote(v)).join(',')];
   for(const r of report.records)parts.push([r.label,r.wallet,r.mint,r.source,r.amount,r.sale.signature,r.sale.at??'',r.sale.solChangeLamports,r.sale.feeLamports,
-    r.receipt.signature,r.receipt.at??'',r.receipt.solChangeLamports,r.receipt.feeLamports,r.netSolChangeLamports,r.evidenceHash,r.evidenceState,r.notes.join(' ')+' Blank means unknown.']
-    .map((v,i)=>quote(v,[4,7,8,11,12,13].includes(i))).join(','));
+    r.receipt.signature,r.receipt.at??'',r.receipt.solChangeLamports,r.receipt.feeLamports,r.netSolChangeLamports,r.evidenceHash,r.evidenceState,r.sale.otherRefundLamports??'',r.notes.join(' ')+' Blank means unknown.']
+    .map((v,i)=>quote(v,[4,7,8,11,12,13,16].includes(i))).join(','));
   return parts.join('\r\n')+'\r\n';
 }
 const pdfText=(s:string)=>s.normalize('NFKD').replace(/[^ -~]/g,'?').replace(/[()\\]/g,'\\$&');
@@ -212,6 +218,7 @@ export function exitReportPdf(report:ExitReport):Buffer{
     put('Wallet: '+r.wallet);put('Mint: '+r.mint);put('Token account: '+r.source);put('Raw units sold: '+r.amount);
     put('Sale signature: '+r.sale.signature,8);put('Sale time (UTC): '+(r.sale.at??'unknown'));
     put('Sale SOL change, fee included (lamports): '+r.sale.solChangeLamports);put('Sale fee (lamports): '+r.sale.feeLamports);
+    put('Other account refund (lamports): '+(r.sale.otherRefundLamports??'unknown'));
     put('Receipt signature: '+r.receipt.signature,8);put('Receipt time (UTC): '+(r.receipt.at??'unknown'));
     put('Receipt SOL change, fee included (lamports): '+r.receipt.solChangeLamports);put('Receipt fee (lamports): '+r.receipt.feeLamports);
     put('Net SOL change across both (lamports): '+r.netSolChangeLamports,11,true);
