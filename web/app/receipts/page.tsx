@@ -1,5 +1,6 @@
 import type {Metadata} from 'next';
 import ReceiptLookup from '../../ui/receipt-lookup';
+export const dynamic = 'force-static';
 export const metadata: Metadata = {title: 'Receipts', description: 'Look up a completed Last Bid sale or burn from its transaction signature. No wallet needed.'};
 export default function ReceiptsPage() {
   return <main id="main" className="shell page-main">

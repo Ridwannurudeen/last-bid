@@ -729,3 +729,20 @@ test('exitRecord reads finalized last-bid-burn transactions and discoverWalletYe
   assert.equal(yearRes.records[1].kind,'jupiter-exit');
   assert.equal(yearRes.truncated,false);
 });
+
+test('burn evidence (last-bid-burn/1) archives to the durable store and reads back',async()=>{
+  const {burnOrder}=await import('../lib/server/exit.ts');
+  const d=deps({quote:{status:400,payload:{errorCode:'NO_ROUTES_FOUND'}}});
+  const {evidence}=await burnOrder({wallet,source},d.deps);
+  assert.equal(evidence.schema,'last-bid-burn/1');
+  const store=new Map<string,string>();
+  const redis=(async (_:unknown,init:{body:string})=>{
+    const [cmd,key,value]=JSON.parse(init.body);
+    if(cmd==='SET'){store.set(key,value);return Response.json({result:'OK'});}
+    return Response.json({result:store.get(key)??null});
+  }) as unknown as typeof fetch;
+  const env={LAST_BID_KV_REST_URL:'https://exit-fixture.upstash.io',LAST_BID_KV_REST_TOKEN:'fixture-token'};
+  const id=await archiveEvidence(evidence,'mainnet-beta',env,redis);
+  assert.equal(id,hash(evidence));
+  assert.deepEqual(await getEvidence(id,env,redis),evidence);
+});

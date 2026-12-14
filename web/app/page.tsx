@@ -1,4 +1,5 @@
 import Link from 'next/link';
+export const dynamic = 'force-static';
 // The landing page is static text. Every figure comes from README.md and docs/proof/pilot-v2-results.md.
 const REPO='https://github.com/Ridwannurudeen/last-bid';
 const REAL_SALE='kZJXCZHw9ggUb7Zzt26eN34Jnuk1NtpRezvcdDK1AU6oiTHdfBLrmQF4Xjnx5ZTCrnqniWwC5rJ5ZifUHuFYSSf';
@@ -11,6 +12,16 @@ export default function Landing() {
       <div className="hero-actions landing-actions"><Link className="primary" href="/check">Check a wallet</Link><Link className="secondary" href="/check?example=1">Try a real example</Link></div>
       <p className="hero-attrib">Powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a></p>
     </div></div></section>
+
+    <section className="shell landing-section" aria-labelledby="stakes-title">
+      <p className="micro section-index">WHAT IS AT STAKE</p>
+      <h2 id="stakes-title">Three measured numbers from real Solana wallets</h2>
+      <div className="pilot-numbers">
+        <p><strong>4.685 SOL</strong><span>~$269 at the stored rate across 6,280 surplus accounts in the <Link href="/check?example=1">recorded example wallet</Link>, recoverable without burning.</span></p>
+        <p><strong>−144,115</strong><span>lamports true sale result on BUAD once the 1,346,200-lamport unrelated refund is separated (<a href="#buad-title">burn wins</a>).</span></p>
+        <p><strong>Up to 50</strong><span>verified mainnet sales and burns per <Link href="/receipts">2026 disposal packet</Link> with Form 8949-style worksheets.</span></p>
+      </div>
+    </section>
 
     <section className="shell landing-section" aria-labelledby="mistakes-title">
       <p className="micro section-index">WHY CHECK FIRST</p>

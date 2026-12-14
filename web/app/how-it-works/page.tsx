@@ -2,6 +2,7 @@ import type {Metadata} from 'next';
 import Link from 'next/link';
 import {MarketGraphic} from '../../ui/icons';
 import {RecordedCases} from '../../ui/recorded-cases';
+export const dynamic = 'force-static';
 export const metadata: Metadata = {title: 'How it works', description: 'How Last Bid compares selling with burning: the method, the recorded evidence and the limits.'};
 export default function HowItWorks() {
   return <main id="main">
