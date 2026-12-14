@@ -54,7 +54,7 @@ test('the receipt lookup is its own page and only reads finalized transactions',
   assert.match(page,/<ReceiptLookup\/>/);
   assert.match(lookup,/Find a completed sale/);
   assert.match(lookup,/id="year-end-packet"/);
-  assert.match(lookup,/Disposal records \(up to 5 receipts\)/);
+  assert.match(lookup,/All records for a wallet and year/);
   assert.doesNotMatch(lookup,/signTransaction|signVersioned|sendReviewed|sendRawTransaction|step:'order'|step:'receipt'/);
   assert.doesNotMatch(read('ui/workbench.tsx'),/async function lookupReport|id="report"/);
 });
@@ -140,8 +140,10 @@ test('the receipts currency selector is wired to both single lookup and year-end
   assert.match(lookup,/useState<Currency>\('usd'\)/);
   assert.match(lookup,/changeCurrency\(e\.target\.value as Currency\)/);
   assert.match(lookup,/cluster==='mainnet-beta'\?\{currency\}:\{\}/);
-  assert.match(lookup,/packetReportHref\(parsed\.signatures,targetCurrency,'json'\)/);
-  assert.match(lookup,/packetReportHref\(packet\.signatures,packet\.data\.currency,'csv'\)/);
-  assert.match(lookup,/packetReportHref\(packet\.signatures,packet\.data\.currency,'pdf'\)/);
+  assert.match(lookup,/fetch\('\/api\/report'/);
+  assert.match(lookup,/downloadPacket\('csv'\)/);
+  assert.match(lookup,/downloadPacket\('pdf'\)/);
+  assert.match(lookup,/downloadPacket\('8949-csv'\)/);
+  assert.match(lookup,/downloadPacket\('8949-pdf'\)/);
   assert.match(lookup,/Price unavailable/);
 });
