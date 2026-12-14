@@ -2,7 +2,7 @@
 
 **Title:** The wallet gained SOL. Why did Last Bid say burn?
 
-**Length:** 135 seconds (2:15). The listing caps the video at 3:00, hosted on YouTube, Loom or X and viewable by anyone with the link.
+**Length:** 150 seconds (2:30). The listing caps the video at 3:00, hosted on YouTube, Loom or X and viewable by anyone with the link.
 
 **The one sentence to remember:** A wallet gain is not always a good sale.
 
@@ -23,6 +23,18 @@ All come from the stored recording in `web/ui/recorded-check.json`, shown by **T
 | "Small markets (under $500 in pools)" | 2 balances. Headline: "Of 2 balances with under $500 in indexed pools, 1 was worth a second look." (Stockcat, +$0.05) |
 | Wallet-wide deposits (measured 14 Dec) | 9.54934083 SOL in token-account deposits, 4.685379555 SOL above today's minimum |
 | Shown minimum difference | $0.10 keeps 1 and hides 3. $1 keeps 0 |
+
+The real sale (Version A) uses these figures, finalized on Solana mainnet on 14 December 2026 and read from the receipt lookup:
+
+| Fact | Value |
+| --- | --- |
+| Token sold | deBridge, full balance 22.308083, 14:25 UTC, Jupiter Swap v2 routed via DFlow, owner's own wallet |
+| Estimate before the sale | selling 0.005331805 SOL ahead of burning (about $0.31) |
+| Received | 0.005338698 SOL |
+| Fees | -0.000086895 SOL |
+| Deposit returned | 0.00203928 SOL |
+| Total wallet change | +0.007291083 SOL |
+| Receipt lookup | https://lastbid.gudman.xyz/receipts?signature=ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba |
 
 ## Script
 
@@ -78,25 +90,23 @@ All come from the stored recording in `web/ui/recorded-check.json`, shown by **T
 
 **Direction:** do not show or imply a completed reclaim. Nothing was withdrawn.
 
-### 103-124 s: real execution (choose one version)
+### 103-124 s: real execution (Version A, the real sale)
 
-**Version A: only after a real, owner-controlled sale has succeeded.**
+**Screen:** caption "Real mainnet sale, owner's own wallet, 14 Dec 2026, one small sale". In a signed-out browser with no wallet, open **Receipts**, paste the receipt signature (`ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba`) into **Find a completed sale** and show what was received (0.005338698 SOL), the fees (-0.000086895 SOL), the deposit returned (0.00203928 SOL) and the total wallet change (+0.007291083 SOL). Then show the sale and receipt transactions in the Solana Explorer for two seconds each.
 
-**Screen:** a clearly identified live example in the owner's own wallet. Press **Review this balance**, connect, read the explanation screen (burn and sell side by side), press **Review sale in my wallet**, approve the swap and the receipt in the wallet. Cut the confirmation wait and caption "Waited N s, cut". Then in a signed-out browser with no wallet, paste the receipt signature into **Find a completed sale** and show what was received, the fees and the deposit.
+**Voice:** "This one is real. On the fourteenth of December I sold my own leftover deBridge balance through Jupiter on mainnet. Last Bid estimated about thirty cents ahead of burning. The receipt shows what actually happened, and anyone can reopen it without connecting a wallet. It's one small sale, not a market-wide result."
 
-**Voice:** "Here I'm checking a balance in my own wallet. I read the current offer and approve the transaction myself. The sale has confirmed. Last Bid records what actually happened, and I can reopen the receipt in another browser without connecting a wallet."
+**Direction:** do not imply this sale belongs to the recorded public wallet. Do not present it as more than one owner-run sale. The fresh-sale wait does not need to be recorded; the sale already finalized.
 
-Do not imply this sale belongs to the recorded public wallet. Use only a sale the owner meant to make.
+**Version B (fallback, not used now that a real sale exists):** a fresh live check of the demo address (<!-- DEMO-ADDRESS -->) with the simulation line and "Nothing was signed or sent". Do not show fixture screens as a sale.
 
-**Version B: no real sale has been completed.**
+### 124-139 s: holder pilot (15 seconds)
 
-**Screen:** a fresh live check. Paste the demo address (<!-- DEMO-ADDRESS -->), press **Check**, let results arrive (cut the wait and caption the real elapsed time), and open one result. Show the live timestamp, the simulation line and "Nothing was signed or sent". Do not show the sale or receipt screens. If a fixture screen appears, caption it 'Fixture, not a real sale'.
+**Screen:** the results in [docs/proof/pilot-v2-results.md](proof/pilot-v2-results.md): Last Bid's view 4/5 correct, plain bid 1/5.
 
-**Voice:** "Here's a fresh live check. Last Bid reads the actual account and simulates the proposed sale without asking for a signature. You can inspect the result and decide whether to go further. This check didn't move any funds."
+**Voice:** "We also tested it with five Solana holders on two cases where burning was right. With the plain bid, one of five chose burn. With Last Bid's view, four of five did. Five people is a small sample."
 
-If a real sale is still pending when you record, say nothing that implies one happened. <!-- REAL-SALE -->
-
-### 124-135 s: close
+### 139-150 s: close
 
 **Screen:** back to the recorded leader and the first screen, then the end card.
 
@@ -114,9 +124,9 @@ Built on Solana
 ## Recording rules
 
 - Use the real interface for every claim. Keep the recorded observation visibly dated (13 December 2026).
-- Include a fresh live check somewhere in the recording.
+- Include a fresh live check somewhere in the recording. In Version A the signed-out receipt lookup of the real sale counts.
 - Say the scope: one public wallet, 8 of 6,280 accounts. Do not call it representative.
-- Do not claim anyone lost or recovered $0.66. Nothing was sold.
+- Do not claim anyone lost or recovered $0.66. Nothing was sold in the recorded public wallet.
 - No simulated confirmation presented as a completed transaction.
 - Show CoinGecko attribution on every results screen shown.
 - Never show a seed phrase, key, `.env` file or a terminal holding keys. Never show any other wallet from the census or probe files. The recorded public wallet may appear only in its shortened form (Be24Gb…ZnRR6).
@@ -133,7 +143,7 @@ Built on Solana
 
 ## Before upload
 
-- Check duration (target 2:15, never above 2:50) and readability at 0:20 (recorded tag), 0:50 (market question), 1:30 (BUAD arithmetic) 1:40 (wallet-wide surplus) and 2:12 (end card URL).
+- Check duration (target 2:30, never above 2:50) and readability at 0:20 (recorded tag), 0:50 (market question), 1:30 (BUAD arithmetic) 1:40 (wallet-wide surplus), 1:50 (real receipt) and 2:27 (end card URL).
 - Check no key, private address or personal tab is in any frame.
 - Upload, set the link so anyone can view it, open it in a signed-out browser and confirm the duration.
-- Paste the link into `<!-- VIDEO-URL -->` in `README.md` and `docs/SUBMISSION.md`. For Version A, replace the `<!-- REAL-SALE -->` lines in `README.md`, `docs/SUBMISSION.md` and `docs/X_THREAD.md` with the sale and receipt links.
+- Paste the link into `<!-- VIDEO-URL -->` in `README.md` and `docs/SUBMISSION.md`. The sale and receipt links are already in `README.md`, `docs/SUBMISSION.md` and `docs/X_THREAD.md`.
