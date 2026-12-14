@@ -171,10 +171,14 @@ export function reportCsv(report:Report){
 // reference prices and are always labelled as estimates.
 type ExitSide={feeLamports:string;solChangeLamports:string;at:string|null};
 export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;swap:ExitSide&{otherRefundLamports?:string|null;otherRefundPump?:boolean};close:ExitSide;netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
+export type BurnReceipt={kind:'last-bid-burn';cluster:'mainnet-beta';signature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;depositReturnedLamports:string;burn:ExitSide;netSolChangeLamports:string};
+export type DisposalReceipt=ExitReceipt|BurnReceipt;
 export type EvidenceState='matched'|'not-found'|'not-archived';
 const signedInt=(v:unknown)=>typeof v==='string'&&/^-?\d{1,20}$/.test(v);
 const signedOrNull=(v:unknown)=>v===null||signedInt(v);
 export const DISPOSAL_STATEMENT='Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.';
+export const WORKSHEET_STATEMENT='Worksheet for your tax adviser. Not a filed form. Not tax advice.';
+export const WORKSHEET_JURISDICTION='US-style layout (Form 8949-style columns); rules and layouts in other countries may differ.';
 export const PRICE_ATTRIBUTION='Price data by CoinGecko API';
 
 // What the receipt shows, in lamports, split the way the holder sees it. A value is null when the
@@ -187,46 +191,85 @@ export type ExitAmounts={
   deposit:string|null;             // account deposit returned to the wallet
   depositAt:'sale'|'receipt';
 };
+export type UserBasisInput={micros:string;currency:Currency;acquiredAt?:string|null};
+export type EstimateBasisInput={usdMicros:string;acquiredAt?:string|null};
 export type ExitFiatInput={currency:Currency;amounts:ExitAmounts;saleRef:RefPrice|null;receiptRef:RefPrice|null;
   // A buy into this exact account that was confirmed and recorded in the hash-matched evidence, in USD micros.
-  basis:{usdMicros:string;signature:string}|null};
+  basis:{usdMicros:string;signature:string}|null;
+  userBasis?:UserBasisInput|null;
+  estimateBasis?:EstimateBasisInput|null};
+export type BasisStatus='confirmed'|'entered by you'|'estimate'|'unknown';
 export type FiatValue={lamports:string|null;valueMicros:string|null;priceAt:'sale'|'receipt';status:'priced'|'price unavailable'|'amount unknown'};
 const sumMicros=(a:FiatValue,b:FiatValue):FiatValue=>({
   lamports:a.lamports===null||b.lamports===null?null:String(BigInt(a.lamports)+BigInt(b.lamports)),
   valueMicros:a.valueMicros===null||b.valueMicros===null?null:String(BigInt(a.valueMicros)+BigInt(b.valueMicros)),
   priceAt:a.priceAt,status:a.lamports===null||b.lamports===null?'amount unknown':a.valueMicros===null||b.valueMicros===null?'price unavailable':'priced'});
 
-export function exitFiat(r:ExitReceipt,input:ExitFiatInput){
+export function exitFiat(r:DisposalReceipt,input:ExitFiatInput){
   const a=input.amounts,currency=input.currency;
   if(!['usd','eur','gbp'].includes(currency)||![a.saleFee,a.receiptFee].every(raw)||
     ![a.proceeds,a.proceedsWithDeposit,a.otherRefund,a.deposit].every(signedOrNull))throw Error('Invalid exit amounts');
   // A reference price is used only when it is the latest eligible point at or before that transaction.
   const pick=(ref:RefPrice|null,at:string|null)=>{const t=parseIso(at);return t!==null&&usableRef(ref,t)?ref:null;};
-  const refs={sale:pick(input.saleRef,r.swap.at),receipt:pick(input.receiptRef,r.close.at)};
+  const saleAt=r.kind==='jupiter-exit'?r.swap.at:r.burn.at;
+  const closeAt=r.kind==='jupiter-exit'?r.close.at:r.burn.at;
+  const refs={sale:pick(input.saleRef,saleAt),receipt:pick(input.receiptRef,closeAt)};
   const value=(lamports:string|null,priceAt:'sale'|'receipt'):FiatValue=>{
     if(lamports===null)return {lamports,valueMicros:null,priceAt,status:'amount unknown'};
+    if(lamports==='0')return {lamports:'0',valueMicros:'0',priceAt,status:'priced'};
     const ref=refs[priceAt];
     return ref?{lamports,valueMicros:String(BigInt(lamports)*BigInt(ref.priceMicros)/1_000_000_000n),priceAt,status:'priced'}:
       {lamports,valueMicros:null,priceAt,status:'price unavailable'};
   };
   const proceeds=value(a.proceeds,'sale'),proceedsWithDeposit=value(a.proceedsWithDeposit,'sale'),otherRefund=value(a.otherRefund,'sale');
   const saleFee=value(a.saleFee,'sale'),receiptFee=value(a.receiptFee,'receipt'),deposit=value(a.deposit,a.depositAt);
-  const basisKnown=input.basis!==null&&currency==='usd'&&raw(input.basis.usdMicros)&&SIG.test(input.basis.signature);
-  const gain=basisKnown&&proceeds.valueMicros!==null?String(BigInt(proceeds.valueMicros)-BigInt(input.basis!.usdMicros)):null;
+  const confirmedOk=input.basis!==null&&currency==='usd'&&raw(input.basis.usdMicros)&&SIG.test(input.basis.signature);
+  const userOk=!confirmedOk&&!!input.userBasis&&input.userBasis.currency===currency&&raw(input.userBasis.micros);
+  const estOk=!confirmedOk&&!userOk&&!!input.estimateBasis&&currency==='usd'&&raw(input.estimateBasis.usdMicros)&&input.estimateBasis.usdMicros!=='0';
+  const basis=confirmedOk?
+    {status:'confirmed' as BasisStatus,valueMicros:input.basis!.usdMicros,signature:input.basis!.signature,acquiredAt:null as string|null,reason:'Confirmed buy into this exact account, recorded in the hash-matched evidence.'}:
+    userOk?
+    {status:'entered by you' as BasisStatus,valueMicros:input.userBasis!.micros,signature:null,acquiredAt:input.userBasis!.acquiredAt??null,reason:'Cost basis entered by you in the browser.'}:
+    estOk?
+    {status:'estimate' as BasisStatus,valueMicros:input.estimateBasis!.usdMicros,signature:null,acquiredAt:input.estimateBasis!.acquiredAt??null,reason:'Estimated from CoinGecko wallet history (not exact-account verified).'}:
+    {status:'unknown' as BasisStatus,valueMicros:null,signature:null,acquiredAt:null as string|null,
+      reason:input.basis!==null&&currency!=='usd'?'A confirmed buy is recorded in USD only. It is not converted to '+currency.toUpperCase()+'.':
+        input.userBasis&&input.userBasis.currency!==currency?'Entered cost basis is in '+input.userBasis.currency.toUpperCase()+', not '+currency.toUpperCase()+'.':
+        'No confirmed buy into this exact account is recorded. Basis is unknown.'};
+  const gain=basis.valueMicros!==null&&proceeds.valueMicros!==null?String(BigInt(proceeds.valueMicros)-BigInt(basis.valueMicros)):null;
   return {
     currency,prices:{sale:refs.sale,receipt:refs.receipt},
     values:{proceeds,proceedsWithDeposit,otherRefund,saleFee,receiptFee,fees:sumMicros(saleFee,receiptFee),deposit},
-    basis:basisKnown?{status:'confirmed' as const,valueMicros:input.basis!.usdMicros,signature:input.basis!.signature,reason:'Confirmed buy into this exact account, recorded in the hash-matched evidence.'}:
-      {status:'unknown' as const,valueMicros:null,signature:null,
-        reason:input.basis!==null&&currency!=='usd'?'A confirmed buy is recorded in USD only. It is not converted to '+currency.toUpperCase()+'.':'No confirmed buy into this exact account is recorded. Basis is unknown.'},
+    basis,
     gainLossBeforeFeesMicros:gain,
     attribution:PRICE_ATTRIBUTION,reference:'https://www.coingecko.com/en/api',
   };
 }
 export type ExitFiat=ReturnType<typeof exitFiat>;
 
-export function exitReportRecord(r:ExitReceipt,evidence:unknown,evidenceState:EvidenceState,fiat:ExitFiatInput){
+export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceState:EvidenceState,fiat:ExitFiatInput){
   const side=(s:ExitSide)=>raw(s?.feeLamports)&&signedInt(s.solChangeLamports)&&(s.at===null||parseIso(s.at)!==null);
+  if(r.kind==='last-bid-burn'){
+    if(r.cluster!=='mainnet-beta'||!SIG.test(r.signature)||!EVID.test(r.evidenceHash)||
+      ![r.wallet,r.mint,r.source].every(pubkey)||!raw(r.amount)||!raw(r.depositReturnedLamports)||!side(r.burn)||
+      r.burn.solChangeLamports!==r.netSolChangeLamports)throw Error('Invalid burn receipt');
+    const priced=exitFiat(r,fiat);
+    const cur=fiat.currency.toUpperCase();
+    return {
+      schema:'last-bid-exit-record/2',kind:r.kind,cluster:r.cluster,
+      label:evidenceState==='matched'?'Burn and close (pre-burn evidence matched)':'Burn and close (evidence not matched)',
+      wallet:r.wallet,mint:r.mint,source:r.source,amount:r.amount,
+      sale:{signature:r.signature,at:r.burn.at,solChangeLamports:'0',feeLamports:'0',otherRefundLamports:'0' as string|null|undefined,otherRefundPump:false as boolean|undefined},
+      receipt:{signature:r.signature,at:r.burn.at,solChangeLamports:r.burn.solChangeLamports,feeLamports:r.burn.feeLamports},
+      netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,evidence:evidenceState==='matched'?evidence:null,
+      explorer:['https://explorer.solana.com/tx/'+r.signature,'https://explorer.solana.com/tx/'+r.signature],
+      fiat:priced,
+      notes:[DISPOSAL_STATEMENT,'Burn and close in one transaction. Zero sale proceeds; account deposit returned minus network fee.',
+        'Fiat values are estimates in '+cur+' from the latest CoinGecko SOL reference price at or before the transaction time, not execution prices.',
+        'Cost basis source is shown separately (confirmed, entered by you, estimate, or unknown) and never mixed.',
+        ...(evidenceState==='matched'?[]:['Compare the evidence hash with the pre-burn JSON saved before the burn.'])],
+    };
+  }
   if(r.kind!=='jupiter-exit'||r.cluster!=='mainnet-beta'||![r.signature,r.swapSignature].every(s=>SIG.test(s))||!EVID.test(r.evidenceHash)||
     ![r.wallet,r.mint,r.source].every(pubkey)||!raw(r.amount)||!side(r.swap)||!side(r.close)||!signedInt(r.netSolChangeLamports)||
     BigInt(r.swap.solChangeLamports)+BigInt(r.close.solChangeLamports)!==BigInt(r.netSolChangeLamports))throw Error('Invalid exit receipt');
@@ -248,7 +291,7 @@ export function exitReportRecord(r:ExitReceipt,evidence:unknown,evidenceState:Ev
     fiat:priced,
     notes:[DISPOSAL_STATEMENT,'Observed wallet SOL changes per transaction. Each already includes its fee.',
       'Fiat values are estimates in '+cur+' from the latest CoinGecko SOL reference price at or before each transaction time, not execution prices. A value is blank when no eligible price was found.',
-      'Cost basis is shown only when a confirmed buy is recorded. It is never estimated, so gain or loss is blank otherwise.',
+      'Cost basis source is shown separately (confirmed, entered by you, estimate, or unknown) and never mixed.',
       ...(refund==null?['Other account refunds could not be verified. The wallet change is not sale proceeds.']:
         refund==='0'?[]:['The sale transaction includes a '+(pump?'pump.fun volume account':'separate account')+' refund. It is not sale proceeds.']),
       ...(r.closeStatus==='closed-by-swap'?['Token account closed by the swap.']:[]),
@@ -307,7 +350,7 @@ export function exitReportCsv(report:ExitReport){
     {h:`SOL price at sale (${cur})`,num:true,row:r=>decimal(r.fiat.prices.sale?.priceMicros??null)},{h:'SOL price time at sale (UTC)',row:r=>r.fiat.prices.sale?.at??''},{h:'SOL price source at sale',row:r=>r.fiat.prices.sale?.url??''},
     {h:`SOL price at receipt (${cur})`,num:true,row:r=>decimal(r.fiat.prices.receipt?.priceMicros??null)},{h:'SOL price time at receipt (UTC)',row:r=>r.fiat.prices.receipt?.at??''},{h:'SOL price source at receipt',row:r=>r.fiat.prices.receipt?.url??''},
     {h:'Price data',row:()=>report.attribution,total:()=>report.attribution},
-    {h:`Cost basis (${cur})`,num:true,row:r=>decimal(r.fiat.basis.valueMicros)},{h:'Cost basis status',row:r=>r.fiat.basis.status==='confirmed'?'confirmed':'unknown'},{h:'Cost basis acquisition signature',row:r=>r.fiat.basis.signature??''},
+    {h:`Cost basis (${cur})`,num:true,row:r=>decimal(r.fiat.basis.valueMicros)},{h:'Cost basis status',row:r=>r.fiat.basis.status},{h:'Cost basis acquisition date (UTC)',row:r=>r.fiat.basis.acquiredAt??''},{h:'Cost basis acquisition signature',row:r=>r.fiat.basis.signature??''},
     {h:`Gain or loss before fees (${cur})`,num:true,row:r=>decimal(r.fiat.gainLossBeforeFeesMicros)},
     {h:'Note',row:r=>r.notes.join(' ')+' Price unavailable or unknown means blank. Blank means unknown.',
       total:t=>report.statement+' A total is left blank when any record lacks an amount or a price'+(t.proceeds.complete&&t.fees.complete&&t.deposit.complete?'; none was missing here.':'; at least one was missing here.')},
@@ -351,8 +394,8 @@ export function exitReportPdf(report:ExitReport):Buffer{
     put('Account deposit returned: '+(f.values.deposit.lamports===null?'unknown':f.values.deposit.lamports+' lamports = '+val(f.values.deposit)));
     put('SOL price at sale: '+priceText(f.prices.sale,cur),9);put('SOL price at receipt: '+priceText(f.prices.receipt,cur),9);
     put('Price source: '+(f.prices.sale?.url??f.prices.receipt?.url??'unavailable'),8);
-    put('Cost basis: '+(f.basis.status==='confirmed'?decimal(f.basis.valueMicros)+' '+cur+' (confirmed buy '+f.basis.signature+')':'unknown'));
-    put('Gain or loss before fees: '+(f.gainLossBeforeFeesMicros===null?'unknown (not estimated)':decimal(f.gainLossBeforeFeesMicros)+' '+cur));
+    put('Cost basis: '+(f.basis.status==='unknown'?'unknown':decimal(f.basis.valueMicros)+' '+cur+' ('+f.basis.status+(f.basis.signature?' '+f.basis.signature:'')+(f.basis.acquiredAt?', acquired '+f.basis.acquiredAt:'')+')'));
+    put('Gain or loss before fees: '+(f.gainLossBeforeFeesMicros===null?'unknown':decimal(f.gainLossBeforeFeesMicros)+' '+cur));
     put('Evidence SHA-256: '+r.evidenceHash,9);put('Stored evidence copy: '+r.evidenceState);
     for(const n of r.notes)put(n,9);
     put('',12);
@@ -381,6 +424,100 @@ export function exitReportPdf(report:ExitReport):Buffer{
     if(y<65)page();
     if(s)body+=`BT /${bold?'FB':'FR'} ${size} Tf 0.10 0.20 0.17 rg 42 ${y} Td (${pdfText(s)}) Tj ET\n`;
     y-=size+6;
+  }
+  pages.push(body);
+  const objects=['<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'];
+  const kids:string[]=[];
+  for(const p of pages){
+    kids.push((objects.length+1)+' 0 R');
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /FR 3 0 R /FB 4 0 R >> >> /Contents ${objects.length+2} 0 R >>`);
+    objects.push(`<< /Length ${Buffer.byteLength(p,'ascii')} >>\nstream\n${p}endstream`);
+  }
+  objects[1]=`<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${pages.length} >>`;
+  let pdf='%PDF-1.4\n';const offsets:number[]=[];
+  for(const [i,o] of objects.entries()){offsets.push(Buffer.byteLength(pdf,'ascii'));pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n';}
+  const start=Buffer.byteLength(pdf,'ascii');
+  pdf+=`xref\n0 ${objects.length+1}\n0000000000 65535 f \n`+offsets.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+
+    `trailer\n<< /Root 1 0 R /Size ${objects.length+1} >>\nstartxref\n${start}\n%%EOF\n`;
+  return Buffer.from(pdf,'ascii');
+}
+
+export function exitWorksheetCsv(report:ExitReport){
+  const cur=report.currency.toUpperCase();
+  const dateOf=(iso:string|null)=>iso?iso.slice(0,10):'unknown';
+  const desc=(r:ExitReportRecord)=>r.amount+' raw units of '+r.mint+(r.kind==='last-bid-burn'?' (burn/close)':' (sale)');
+  let totalGain=0n,gainComplete=true,totalBasis=0n,basisComplete=true;
+  for(const r of report.records){
+    if(r.fiat.basis.valueMicros===null)basisComplete=false;else totalBasis+=BigInt(r.fiat.basis.valueMicros);
+    if(r.fiat.gainLossBeforeFeesMicros===null)gainComplete=false;else totalGain+=BigInt(r.fiat.gainLossBeforeFeesMicros);
+  }
+  type Col={h:string;num?:boolean;row:(r:ExitReportRecord)=>string;total?:()=>string};
+  const cols:Col[]=[
+    {h:'Description of property',row:desc,total:()=>'TOTAL ('+report.records.length+(report.records.length===1?' disposal)':' disposals)')},
+    {h:'Date acquired',row:r=>r.fiat.basis.acquiredAt??'Various / unknown'},
+    {h:'Date sold or disposed',row:r=>dateOf(r.sale.at??r.receipt.at)},
+    {h:`Proceeds (${cur})`,num:true,row:r=>decimal(r.fiat.values.proceeds.valueMicros),total:()=>decimal(report.totals.proceeds.valueMicros)},
+    {h:`Cost or other basis (${cur})`,num:true,row:r=>decimal(r.fiat.basis.valueMicros),total:()=>basisComplete?decimal(String(totalBasis)):''},
+    {h:'Basis source',row:r=>r.fiat.basis.status},
+    {h:`Gain or (loss) (${cur})`,num:true,row:r=>decimal(r.fiat.gainLossBeforeFeesMicros),total:()=>gainComplete?decimal(String(totalGain)):''},
+    {h:'Disposal transaction',row:r=>r.receipt.signature},
+    {h:'Note',row:()=>WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION,total:()=>WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION},
+  ];
+  const line=(f:(c:Col)=>string)=>cols.map(c=>quote(f(c),c.num)).join(',');
+  const parts=[line(c=>c.h)];
+  for(const r of report.records)parts.push(line(c=>c.row(r)));
+  parts.push(line(c=>c.total?.()??''));
+  return parts.join('\r\n')+'\r\n';
+}
+
+export function exitWorksheetPdf(report:ExitReport):Buffer{
+  const cur=report.currency.toUpperCase();
+  const dateOf=(iso:string|null)=>iso?iso.slice(0,10):'unknown';
+  const lines:[string,number,boolean][]=[];
+  const put=(s:string,size=9,bold=false)=>{
+    const width=Math.floor(520/(size*0.52));
+    if(s.length<=width||size===0){lines.push([s,size,bold]);return;}
+    let rest=s;
+    while(rest.length>width){const at=rest.lastIndexOf(' ',width),cut=at>width/2?at:width;lines.push([rest.slice(0,cut),size,bold]);rest=rest.slice(cut).trimStart();}
+    if(rest)lines.push([rest,size,bold]);
+  };
+  put(WORKSHEET_STATEMENT,10,true);
+  put(WORKSHEET_JURISDICTION+' Amounts in '+cur+'. '+report.attribution+'.',8);
+  put('',6);
+  let totalBasis=0n,basisComplete=true,totalGain=0n,gainComplete=true;
+  for(const [i,r] of report.records.entries()){
+    if(r.fiat.basis.valueMicros===null)basisComplete=false;else totalBasis+=BigInt(r.fiat.basis.valueMicros);
+    if(r.fiat.gainLossBeforeFeesMicros===null)gainComplete=false;else totalGain+=BigInt(r.fiat.gainLossBeforeFeesMicros);
+    const kind=r.kind==='last-bid-burn'?'burn/close':'sale';
+    const proc=r.fiat.values.proceeds.valueMicros!==null?decimal(r.fiat.values.proceeds.valueMicros)+' '+cur:'unknown';
+    const bas=r.fiat.basis.valueMicros!==null?decimal(r.fiat.basis.valueMicros)+' '+cur:'unknown';
+    const gl=r.fiat.gainLossBeforeFeesMicros!==null?decimal(r.fiat.gainLossBeforeFeesMicros)+' '+cur:'unknown';
+    put(`${i+1}. ${r.amount} raw units of ${r.mint} (${kind})`,10,true);
+    put(`   Acquired: ${r.fiat.basis.acquiredAt??'Various / unknown'}  |  Disposed: ${dateOf(r.sale.at??r.receipt.at)}`,9);
+    put(`   Proceeds: ${proc}  |  Cost basis: ${bas}  |  Basis source: ${r.fiat.basis.status}`,9);
+    put(`   Gain or (loss) before fees: ${gl}  |  Tx: ${r.receipt.signature}`,9);
+    put('',4);
+  }
+  put('WORKSHEET TOTALS ('+report.records.length+(report.records.length===1?' disposal)':' disposals)'),11,true);
+  put('Proceeds: '+(report.totals.proceeds.valueMicros!==null?decimal(report.totals.proceeds.valueMicros)+' '+cur:'incomplete (missing amount or price)'),10);
+  put('Cost or other basis: '+(basisComplete?decimal(String(totalBasis))+' '+cur:'incomplete (at least one basis unknown)'),10);
+  put('Gain or (loss) before fees: '+(gainComplete?decimal(String(totalGain))+' '+cur:'incomplete (at least one proceeds or basis unknown)'),10);
+  put(WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION,8);
+  const pages:string[]=[];let body='',y=0;
+  const page=()=>{
+    if(body)pages.push(body);
+    body='0.97 0.968 0.94 rg 0 0 612 792 re f\n0.08 0.21 0.17 rg 0 677 612 115 re f\n'+
+      'BT /FB 12 Tf 0.79 0.90 0.84 rg 42 750 Td (LAST BID   /   FORM 8949-STYLE WORKSHEET) Tj ET\n'+
+      'BT /FB 26 Tf 1 1 1 rg 42 710 Td (Disposal worksheet ('+pdfText(cur)+')) Tj ET\n'+
+      'BT /FB 9 Tf 0.10 0.20 0.17 rg 42 33 Td (PAGE '+(pages.length+1)+') Tj ET\n'+
+      'BT /FB 9 Tf 0.10 0.20 0.17 rg 250 33 Td (Worksheet for your tax adviser. Not a filed form. Not tax advice.) Tj ET\n';
+    y=640;
+  };
+  page();
+  for(const [s,size,bold] of lines){
+    if(y<65)page();
+    if(s)body+=`BT /${bold?'FB':'FR'} ${size} Tf 0.10 0.20 0.17 rg 42 ${y} Td (${pdfText(s)}) Tj ET\n`;
+    y-=size+5;
   }
   pages.push(body);
   const objects=['<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'];

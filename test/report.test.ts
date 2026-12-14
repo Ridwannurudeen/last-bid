@@ -358,3 +358,56 @@ test('mainnet disposal exports compute CoinGecko fiat lines, packet totals, unav
   assert.match(gbpPdf,/TOTALS \\\(2 records\\\)/);
   assert.match(gbpPdf,/incomplete: an amount or price is unavailable/);
 });
+
+test('burn disposal records, user-entered/estimate cost basis, and Form 8949-style worksheet CSV/PDF work without mixing labels',async()=>{
+  const {reportHandler}=await import('../web/lib/server/report-handler.ts');
+  const burnSig='5'.repeat(88);
+  const burnEvidence={schema:'last-bid-burn/1',mode:'mainnet-readonly',wallet:exitEvidence.wallet,source:SOL,mint:exitEvidence.mint,amount:'1000',
+    accountDepositLamports:'2039280',burnFeeLamports:'5000',quote:{venue:'jupiter',status:'no-buyer'}};
+  const burnRec={kind:'last-bid-burn' as const,cluster:'mainnet-beta' as const,signature:burnSig,wallet:exitEvidence.wallet,source:SOL,mint:exitEvidence.mint,amount:'1000',
+    evidenceHash:hash(burnEvidence),depositReturnedLamports:'2039280',
+    burn:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2034280'};
+  const evWithEstimate={...exitEvidence,accountDepositLamports:'2039280',
+    costBasis:{walletEstimate:{amount:'1000',costMicros:'40000',acquisitionDate:'2026-01-15',lots:[{amount:'1000'}]}}};
+  const sig2='6'.repeat(88);
+  const saleRec=exitRead({signature:sig2,evidenceHash:hash(evWithEstimate),
+    swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false},
+    close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'});
+  const reads=new Map<string,any>([[burnSig,burnRec],[sig2,saleRec]]);
+  const evStore=new Map<string,any>([[hash(burnEvidence),burnEvidence],[hash(evWithEstimate),evWithEstimate]]);
+  const cgTime=Date.parse('2026-12-11T11:55:00.000Z');
+  const h=reportHandler({
+    getEvidence:async id=>evStore.get(id)??null,
+    exits:{read:async s=>reads.get(s)!,durable:()=>true},
+    newMarket:()=>new MarketSources('fixture-key',async()=>Response.json({prices:[[cgTime,200]]})),
+  });
+
+  // POST with userBasis ("entered by you") on burnSig + useEstimate ("estimate") on sig2.
+  const post=(format:string)=>h(new Request('http://localhost/api/report',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({
+      cluster:'mainnet-beta',currency:'usd',format,signatures:[burnSig,sig2],useEstimate:true,
+      userBasis:{[burnSig]:{micros:'100000',currency:'usd',acquiredAt:'2026-02-01'}},
+    }),
+  }));
+  const json=await (await post('json')).json();
+  assert.equal(json.records[0].kind,'last-bid-burn');
+  assert.equal(json.records[0].fiat.values.proceeds.lamports,'0');
+  assert.equal(json.records[0].fiat.values.proceeds.valueMicros,'0');
+  assert.equal(json.records[0].fiat.basis.status,'entered by you');
+  assert.equal(json.records[0].fiat.gainLossBeforeFeesMicros,'-100000');
+  assert.equal(json.records[1].fiat.basis.status,'estimate');
+  assert.equal(json.records[1].fiat.basis.valueMicros,'40000');
+
+  const wCsv=csvRows(await (await post('8949-csv')).text());
+  assert.equal(wCsv[1][wCsv[0].indexOf('Basis source')],'entered by you');
+  assert.equal(wCsv[1][wCsv[0].indexOf('Proceeds (USD)')],'0.000000');
+  assert.equal(wCsv[1][wCsv[0].indexOf('Gain or (loss) (USD)')],'-0.100000');
+  assert.equal(wCsv[2][wCsv[0].indexOf('Basis source')],'estimate');
+  assert.match(wCsv[1][wCsv[0].indexOf('Note')],/Worksheet for your tax adviser\. Not a filed form\. Not tax advice\./);
+  assert.match(wCsv[1][wCsv[0].indexOf('Note')],/US-style layout/);
+
+  const wPdf=Buffer.from(await (await post('8949-pdf')).arrayBuffer()).toString('ascii');
+  assert.match(wPdf,/FORM 8949-STYLE WORKSHEET/);
+  assert.match(wPdf,/Worksheet for your tax adviser\. Not a filed form\. Not tax advice\./);
+});

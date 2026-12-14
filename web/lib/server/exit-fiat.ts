@@ -1,14 +1,21 @@
 import {raw} from '../../../src/core.ts';
 import {parseIso} from '../../../src/report.ts';
-import type {Currency,ExitAmounts,ExitFiatInput,ExitReceipt} from '../../../src/report.ts';
+import type {Currency,DisposalReceipt,EstimateBasisInput,ExitAmounts,ExitFiatInput,UserBasisInput} from '../../../src/report.ts';
 import {evidenceDeposit,receiptBreakdown} from '../../ui/journey.ts';
 import type {ExitRecordData} from '../../ui/journey.ts';
 import type {MarketSources} from './report-sources.ts';
 
-// Splits a finalized exit receipt into the lines a disposal record shows. The same function the
-// on-screen receipt uses decides what is sale proceeds, what is the account deposit and what is
-// unknown, so the export can never show a split the receipt does not.
-export function exitAmounts(r:ExitReceipt,order:Record<string,unknown>|null):ExitAmounts{
+// Splits a finalized exit or burn receipt into the lines a disposal record shows. The same function
+// the on-screen receipt uses decides what is sale proceeds, what is the account deposit and what
+// is unknown, so the export can never show a split the receipt does not.
+export function exitAmounts(r:DisposalReceipt,order:Record<string,unknown>|null):ExitAmounts{
+  if(r.kind==='last-bid-burn'){
+    return {
+      proceeds:'0',proceedsWithDeposit:null,otherRefund:'0',
+      saleFee:'0',receiptFee:r.burn.feeLamports,
+      deposit:r.depositReturnedLamports,depositAt:'receipt',
+    };
+  }
   const data=r as unknown as ExitRecordData;
   // The deposit recorded before the sale counts only when the stored order matched this receipt.
   const b=receiptBreakdown(data,evidenceDeposit({evidence:order},order?true:null));
@@ -23,16 +30,43 @@ export function exitAmounts(r:ExitReceipt,order:Record<string,unknown>|null):Exi
 
 // Only a confirmed buy into this exact account, from evidence whose hash matches the receipt, can
 // be a cost basis. It must cover the whole balance sold. Anything else stays unknown.
-export function confirmedBasis(r:ExitReceipt,order:Record<string,unknown>|null){
+export function confirmedBasis(r:DisposalReceipt,order:Record<string,unknown>|null){
   const p=(order?.costBasis as {confirmedPurchase?:Record<string,unknown>}|undefined)?.confirmedPurchase;
   if(!order||!p||typeof p!=='object'||p.sourceAccount!==r.source||p.amount!==r.amount||!raw(p.usdMicros)||p.usdMicros==='0'||typeof p.signature!=='string')return null;
   return {usdMicros:p.usdMicros as string,signature:p.signature};
 }
 
-export async function exitFiatInput(r:ExitReceipt,order:Record<string,unknown>|null,market:MarketSources,currency:Currency):Promise<ExitFiatInput>{
+export function estimatedBasis(r:DisposalReceipt,order:Record<string,unknown>|null):EstimateBasisInput|null{
+  const w=(order?.costBasis as {walletEstimate?:Record<string,unknown>}|undefined)?.walletEstimate;
+  if(!order||!w||typeof w!=='object'||w.amount!==r.amount||!raw(w.costMicros)||w.costMicros==='0')return null;
+  const acquiredAt=typeof w.acquisitionDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(w.acquisitionDate)?w.acquisitionDate:null;
+  return {usdMicros:w.costMicros as string,acquiredAt};
+}
+
+export async function exitFiatInput(
+  r:DisposalReceipt,
+  order:Record<string,unknown>|null,
+  market:MarketSources,
+  currency:Currency,
+  opts?:{userBasis?:UserBasisInput|null;useEstimate?:boolean},
+):Promise<ExitFiatInput>{
   const settle=async(at:string|null)=>{const t=parseIso(at);return t===null?null:market.settle(t,currency);};
   // Prices are fetched one after another so the bounded data budget is spent in a fixed order.
+  if(r.kind==='last-bid-burn'){
+    const burnRef=await settle(r.burn.at);
+    return {
+      currency,amounts:exitAmounts(r,order),saleRef:burnRef,receiptRef:burnRef,
+      basis:confirmedBasis(r,order),
+      userBasis:opts?.userBasis??null,
+      estimateBasis:opts?.useEstimate?estimatedBasis(r,order):null,
+    };
+  }
   const saleRef=await settle(r.swap.at);
   const receiptRef=r.close.at===r.swap.at?saleRef:await settle(r.close.at);
-  return {currency,amounts:exitAmounts(r,order),saleRef,receiptRef,basis:confirmedBasis(r,order)};
+  return {
+    currency,amounts:exitAmounts(r,order),saleRef,receiptRef,
+    basis:confirmedBasis(r,order),
+    userBasis:opts?.userBasis??null,
+    estimateBasis:opts?.useEstimate?estimatedBasis(r,order):null,
+  };
 }
