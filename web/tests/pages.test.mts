@@ -18,12 +18,24 @@ test('every page exists and the layout carries the shared header and footer',()=
   assert.doesNotMatch(chrome,/setItem|removeItem|signTransaction|fetch\(/,'the header only reads whether a saved sale exists');
 });
 
-test('the landing page carries the pitch, the proof, the pilot, the attribution and two actions',()=>{
+test('the landing page carries plain language, three traps/answers, expandable numbers, pilot, real sale proof, and attribution',()=>{
   const landing=read('app/page.tsx');
-  assert.match(landing,/Before you burn a Solana token, see what someone will still pay for it, and whether selling beats burning after fees/);
+  assert.match(landing,/Before you clean up a Solana wallet, check whether selling beats burning after fees/);
+  assert.match(landing,/Three ways to lose money cleaning a wallet/);
+  assert.match(landing,/Burning tokens that still have buyers/);
+  assert.match(landing,/Taking sales that lose after fees/);
+  assert.match(landing,/Burning just to get the deposit back/);
+  assert.match(landing,/The three answers/);
+  assert.match(landing,/Keep and reclaim the extra deposit/);
+  assert.match(landing,/<details className="verdict-details"><summary>See the numbers<\/summary>/);
   assert.match(landing,/−144,115/);assert.match(landing,/1,346,200/);assert.match(landing,/2,758/);assert.match(landing,/5,248/);
   assert.match(landing,/<strong>4 of 5<\/strong>/);assert.match(landing,/<strong>1 of 5<\/strong>/);
   assert.match(landing,/Small sample, not proof/);
+  assert.match(landing,/kZJXCZHw9ggUb7Zzt26eN34Jnuk1NtpRezvcdDK1AU6oiTHdfBLrmQF4Xjnx5ZTCrnqniWwC5rJ5ZifUHuFYSSf/);
+  assert.match(landing,/ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba/);
+  assert.match(landing,/\+0\.007291083 SOL/);
+  assert.match(landing,/\/receipts\?signature=/);
+  assert.match(landing,/dated, verifiable on-chain disposal records for your tax adviser\. Not tax advice/i);
   assert.match(landing,/Powered by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
   assert.match(landing,/href="\/check">Check a wallet</);
   assert.match(landing,/href="\/check\?example=1">Try a real example</);
@@ -31,7 +43,9 @@ test('the landing page carries the pitch, the proof, the pilot, the attribution 
 
 test('the long explanation and the evidence live on how-it-works, not on the check page',()=>{
   const how=read('app/how-it-works/page.tsx'),check=read('ui/workbench.tsx');
-  assert.match(how,/RecordedCases/);assert.match(how,/id="limits"/);assert.match(how,/A simulation is not a fill/);assert.match(how,/Powered by|Token data by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
+  assert.match(how,/RecordedCases/);assert.match(how,/id="year-end-records"/);assert.match(how,/Year-end records/);
+  assert.match(how,/Dated, verifiable on-chain disposal records for your tax adviser\. Not tax advice\./);
+  assert.match(how,/id="limits"/);assert.match(how,/A simulation is not a fill/);assert.match(how,/Powered by|Token data by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
   assert.doesNotMatch(check,/className="about"|id="method"|<RecordedCases\/>/);
 });
 
@@ -39,6 +53,8 @@ test('the receipt lookup is its own page and only reads finalized transactions',
   const page=read('app/receipts/page.tsx'),lookup=read('ui/receipt-lookup.tsx');
   assert.match(page,/<ReceiptLookup\/>/);
   assert.match(lookup,/Find a completed sale/);
+  assert.match(lookup,/id="year-end-packet"/);
+  assert.match(lookup,/Disposal records \(up to 5 receipts\)/);
   assert.doesNotMatch(lookup,/signTransaction|signVersioned|sendReviewed|sendRawTransaction|step:'order'|step:'receipt'/);
   assert.doesNotMatch(read('ui/workbench.tsx'),/async function lookupReport|id="report"/);
 });
@@ -117,4 +133,15 @@ test('a saved unfinished sale surfaces a top-level panel, keeps its storage key,
   assert.match(page,/typeof x\?\.wallet!=='string'\|\|!sig\.test\(x\.swapSignature\)\|\|typeof x\.row\?\.address!=='string'\|\|typeof x\.order\?\.evidenceHash!=='string'/);
   assert.match(journey,/Connect wallet /);
   assert.match(read('ui/chrome.tsx'),/Finish your sale/);
+});
+
+test('the receipts currency selector is wired to both single lookup and year-end packet exports',()=>{
+  const lookup=read('ui/receipt-lookup.tsx');
+  assert.match(lookup,/useState<Currency>\('usd'\)/);
+  assert.match(lookup,/changeCurrency\(e\.target\.value as Currency\)/);
+  assert.match(lookup,/cluster==='mainnet-beta'\?\{currency\}:\{\}/);
+  assert.match(lookup,/packetReportHref\(parsed\.signatures,targetCurrency,'json'\)/);
+  assert.match(lookup,/packetReportHref\(packet\.signatures,packet\.data\.currency,'csv'\)/);
+  assert.match(lookup,/packetReportHref\(packet\.signatures,packet\.data\.currency,'pdf'\)/);
+  assert.match(lookup,/Price unavailable/);
 });

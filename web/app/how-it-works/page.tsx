@@ -37,6 +37,13 @@ export default function HowItWorks() {
         <p className="fine">Part 1 of the pilot read the holders&apos; own wallets, read-only: 19 token accounts, 13 with no Jupiter quote, 4 unsupported, 2 with a bid, and none with a numeric comparison. Full results: docs/proof/pilot-v2-results.md in the <a href="https://github.com/Ridwannurudeen/last-bid" target="_blank" rel="noreferrer">repository</a>.</p></div>
     </section>
 
+    <section id="year-end-records" className="shell page-section" aria-labelledby="records-title">
+      <p className="micro section-index">YEAR-END RECORDS</p>
+      <h2 id="records-title">Year-end records</h2>
+      <p>Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</p>
+      <p>Each completed sale creates an on-chain receipt. On <Link href="/receipts">Receipts</Link>, you can look up a single receipt or combine up to five receipts from the same wallet into one CSV, PDF, or JSON packet in USD, EUR, or GBP using settlement-time SOL prices from CoinGecko API. Sale proceeds, transaction fees, and returned account deposits are listed separately. Cost basis is included only when a confirmed buy into that exact account is recorded; otherwise it is left blank and marked unknown.</p>
+    </section>
+
     <section id="limits" className="shell page-section" aria-labelledby="limits-title">
       <p className="micro section-index">LIMITS</p>
       <h2 id="limits-title">What this does not show</h2>

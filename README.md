@@ -9,7 +9,7 @@
 2. Pick **Small markets** to narrow seven balances to two.
 3. Switch back to **All with a buyer**. Expand **3 results where selling wasn't ahead**. Read why **BUAD** says burn, including its pump.fun refund line.
 4. On **Check a wallet** (`/check`), paste any public Solana address and press **Check** for live results. <!-- DEMO-ADDRESS -->
-5. On **Receipts** (`/receipts`), in **Find a completed sale**, enter a receipt signature. A real example is the [14 Dec 2026 mainnet receipt](https://lastbid.gudman.xyz/receipts?signature=ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba).
+5. On **Receipts** (`/receipts`), in **Find a completed sale**, enter a receipt signature, or paste up to five mainnet receipt signatures from the same wallet in **Year-end packet** to export combined disposal records in USD, EUR or GBP with totals (dated, verifiable on-chain disposal records for your tax adviser; not tax advice). A real example is the [14 Dec 2026 mainnet receipt](https://lastbid.gudman.xyz/receipts?signature=ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba).
 6. **How it works** (`/how-it-works`) holds the method, the recorded evidence and the limits.
 
 **The CoinGecko moment.** CoinGecko data prioritized seven balances with no reported price on 13 Dec. A burn-if-unpriced rule would skip the check. Jupiter quoted all seven.
@@ -76,11 +76,11 @@ The reference snapshot held 9,549,340,830 lamports. A **02:20 UTC** recheck foun
 | `/onchain/networks/solana/wallets/{address}/trades` | Wallet trades for the **wallet estimate**, and for a **confirmed buy** into the exact account. |
 | `/coins/{id}/history` | The SOL or USDC price on the purchase date, which prices the **remaining lots** reconciled from the account's Solana history. |
 | `/onchain/wallets/{address}/pnl?networks=solana` | A coverage check only. It is never used as the cost basis. |
-| `/coins/solana/market_chart/range`, `/onchain/networks/solana/pools/{pool}/ohlcv/day` | Dated SOL conversion and pool context in Devnet program-sale reports only (appendix). Mainnet exit records are in lamports. |
+| `/coins/solana/market_chart/range`, `/onchain/networks/solana/pools/{pool}/ohlcv/day` | Settlement-time SOL/USD/EUR/GBP prices for mainnet disposal records (proceeds, fees, returned deposit separated; confirmed-buy cost basis only when recorded, otherwise unknown) and dated pool context in Devnet program-sale reports. |
 
 The wallet estimate, exact-account buy and reconciled remaining lots stay separate. Unknown history is not zero.
 
-**Storage.** CoinGecko values stay out of the mainnet exit hash, memo, exports and recovery record. The scan's mint feed retains evidence in memory for up to ten minutes. Recorded examples include dated data. Devnet program evidence includes provider inputs. Without a key, token data falls back to [GeckoTerminal](https://www.geckoterminal.com/).
+**Storage.** CoinGecko values stay out of the mainnet exit hash, memo and recovery record; settlement-time CoinGecko SOL prices are added at export time to disposal records. The scan's mint feed retains evidence in memory for up to ten minutes. Recorded examples include dated data. Devnet program evidence includes provider inputs. Without a key, token data falls back to [GeckoTerminal](https://www.geckoterminal.com/).
 
 ### How Solana is used
 
@@ -88,7 +88,7 @@ The app checks exact SPL Token and Token-2022 accounts on mainnet. It simulates 
 
 **Sale and receipt (fixture-tested).** **Review this balance** saves the choice. On connection, Last Bid verifies owner, account, mint and amount, refreshes the order and simulation, and flags changes. A sale against a non-favorable or uncertain result requires **Sell anyway** when offered. The holder signs the swap in a Wallet Standard wallet, then a Memo receipt. The receipt anchors the evidence hash and swap signature, closing the emptied account unless already closed. A saved record supports finishing the receipt after reloading without a second sale.
 
-**Find a completed sale** reads both finalized transactions, verifies the balance and closure and reports the wallet change. CSV, PDF and JSON identify Jupiter only when archived order evidence matches the hash and scope. Otherwise the venue is unverified. Optional share cards are created locally in the browser.
+**Find a completed sale & year-end packet** reads finalized transactions, verifies the balance and closure and reports the wallet change. Single receipts or up to five mainnet receipts from the same wallet export as CSV, PDF or JSON disposal records in USD, EUR or GBP using settlement-time CoinGecko SOL prices, separating sale proceeds, fees and returned account deposits with a totals row (dated, verifiable on-chain disposal records for your tax adviser; not tax advice). Cost basis is included only when a confirmed buy into that exact account is recorded in hash-matched evidence, otherwise left blank and marked unknown. CSV, PDF and JSON identify Jupiter only when archived order evidence matches the hash and scope. Otherwise the venue is unverified. Optional share cards are created locally in the browser.
 
 ### Others in this space
 
