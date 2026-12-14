@@ -70,7 +70,9 @@ A wallet can gain SOL on a bad sale. For BUAD, a separate account refund hid a l
 
 **Evidence.** On 11 Dec we rechecked 234 balances from four selected wallets (**recorded**). 225 amounts still matched, and 222 of those produced clean unsigned simulations. The recheck produced 40 clean simulations from 42 quoted under $0.10 on 10 Dec. Of those, 26 beat Jupiter's reported swap fees and 14 fell short. No trades were sent. Source: `census/EXECUTION.md` and `census/execution-check-2026-12-11.json`. These selected wallets do not show how common a gain is.
 
-**Limits.** The [pre-committed holdout comparison](proof/comparison.md) has not run. There are no results to report.
+**Holder pilot (pre-registered, 14 Dec).** Five Solana holders took part, three of them strangers. Shown two refund-trap tokens where burning was right, they chose burn 1/5 times from the plain bid, fees and simulation, and 4/5 with Last Bid's view (3 improved, none got worse). Before seeing anything, 4/5 said they usually sell leftover tokens. [Results](proof/pilot-v2-results.md)
+
+**Limits.** Five people is a small sample (paired p = 0.25). Both cases had the answer burn, and only Last Bid's view states a verdict. The automated part of the [protocol](proof/comparison.md) gave no numeric comparison: 13 of 19 holder accounts got no Jupiter quote and both bid rows abstained.
 
 **Not yet shown.** <!-- REAL-SALE --> The sale and receipt flow is fixture-tested. A real wallet sale has not been completed.
 
