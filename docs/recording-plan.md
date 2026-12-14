@@ -1,10 +1,10 @@
 # Last Bid - demo video recording plan
 
-**Title:** Seven tokens had no price. Four still had a buyer worth checking.
+**Title:** The wallet gained SOL. Why did Last Bid say burn?
 
-**Length:** about 110 seconds. The listing caps the video at 3:00, hosted on YouTube, Loom or X and viewable by anyone with the link.
+**Length:** 125 seconds (2:05). The listing caps the video at 3:00, hosted on YouTube, Loom or X and viewable by anyone with the link.
 
-**The one sentence to remember:** No reported price does not mean nobody will pay for it.
+**The one sentence to remember:** A wallet gain is not always a good sale.
 
 **Style:** the real app, the owner's own voice, deliberate cursor movement, readable text, subtitles. No long introduction, stock animation, architecture slide or general talk about crypto. Hard cuts. No zoom while text is being read.
 
@@ -55,7 +55,21 @@ All come from the stored recording in `web/ui/recorded-check.json`, shown by **T
 
 **Voice:** "Last Bid gets an offer for the exact amount, simulates the transaction on Solana and compares the cost of both choices. You get the account deposit back either way, so it is kept separate. Three of these results were not ahead of burning, and they're left out of the total."
 
-### 78-99 s: real execution (two versions, keep both)
+### 78-93 s: the BUAD reversal (15 seconds)
+
+**Screen:** stay on **All with a buyer**. Show **The Bull Toad (BUAD)** under **3 results where selling wasn't ahead**. Hold the burn verdict. Cut to a large, three-line overlay using the [recorded simulation](../web/ui/recorded-check.json), not a mock confirmation:
+
+| Time | Overlay (lamports) |
+| --- | --- |
+| 78-82 s | Simulated wallet change: +1,202,085 |
+| 82-87 s | Less independent pump.fun refund: 1,346,200 |
+| 87-93 s | Sale alone: −144,115 · Burning came out ahead |
+
+**Voice:** "Look at BUAD. The wallet gained SOL, but a separate refund hid a loss. We simulated that refund without a trade. Take it out and burning beats selling."
+
+**Direction:** mark the overlay "Simulation · 13 Dec". For the separate close, use a small inset from the [proof script](../scripts/verify-proof.mjs) labeled "14 Dec · no trade · 1,346,200 gross, 1,341,200 after fees". Crop to the actual output and keep it legible. Do not show a reclaim button or claim a live withdrawal. The pump.fun refund and token deposit are different.
+
+### 93-114 s: real execution (choose one version)
 
 **Version A: only after a real, owner-controlled sale has succeeded.**
 
@@ -73,11 +87,11 @@ Do not imply this sale belongs to the recorded public wallet. Use only a sale th
 
 If a real sale is still pending when you record, say nothing that implies one happened. <!-- REAL-SALE -->
 
-### 99-110 s: close
+### 114-125 s: close
 
 **Screen:** back to the recorded leader and the first screen, then the end card.
 
-**Voice:** "Sixty-six cents won't change someone's life. Knowing what you're throwing away can change what you do next. Last Bid. Before you burn it, see what it could sell for."
+**Voice:** "Know what the buyer pays. Before you burn, check the last bid."
 
 **End card (hold 5 s):**
 
@@ -87,8 +101,6 @@ lastbid.gudman.xyz
 Powered by CoinGecko API
 Built on Solana
 ```
-
-<!-- STUDY-RESULTS --> If the holdout comparison has results before recording, add one sentence with its headline figure and denominator from `docs/proof/comparison.md`. Otherwise do not mention it.
 
 ## Recording rules
 
@@ -112,7 +124,7 @@ Built on Solana
 
 ## Before upload
 
-- Check duration (about 1:50, never above 2:50) and that three stills are readable: 0:20 (recorded tag), 0:50 (market question headline), 1:45 (end card URLs).
+- Check duration (target 2:05, never above 2:50) and readability at 0:20 (recorded tag), 0:50 (market question), 1:30 (BUAD arithmetic) and 2:02 (end card URL).
 - Check no key, private address or personal tab is in any frame.
 - Upload, set the link so anyone can view it, open it in a signed-out browser and confirm the duration.
 - Paste the link into `<!-- VIDEO-URL -->` in `README.md` and `docs/SUBMISSION.md`. For Version A, replace the `<!-- REAL-SALE -->` lines in `README.md`, `docs/SUBMISSION.md` and `docs/X_THREAD.md` with the sale and receipt links.

@@ -1,45 +1,39 @@
-# Last Bid - X thread draft
+# Last Bid | X thread draft
 
-Owner posts from <!-- X-HANDLES -->. Draft only: nothing here has been posted. Each post is under 280 characters, with every link counted as 23. Replace a `<!-- ... -->` placeholder with its URL before posting.
+For <!-- X-HANDLES -->. Draft only. Numbers below are part of the posts. Keep every post under 280 characters after inserting links (23 characters per link).
 
 **1/6**
 
-Before you burn a Solana token, Last Bid checks what someone will still pay for it and whether selling would leave you better off. No wallet needed to check.
-
-Built for Long Tail with @coingecko_api and @superteam
+1/6 Selling BUAD looked like a win: the simulated wallet gained 1,202,085 lamports. But 1,346,200 came from a pump.fun account refund. The sale itself was -144,115. Burning came out ahead. No sale took place.
 
 **2/6**
 
-A recorded check on 13 Dec: in one public wallet, 7 balances had no reported CoinGecko price. All 7 had a buyer. 4 were estimated to return more by selling than burning, about $0.66 in total. 8 of 6,280 accounts loaded. Nothing was sold.
+2/6 Why now? Solana cut the deposit on a new 165-byte account from 2,039,280 to 754,475 lamports. Old accounts can hold extra SOL. On 14 Dec, one wallet had 4.685 SOL above minimum in 9.549 SOL of deposits. That's gross surplus, not a payout.
 
 **3/6**
 
-One balance made up 87.6% of that. Its pools held about $1,462, over $500, so a filter for small markets would have missed it. CoinGecko data lets you ask different questions: no reported price, pools under $500, price far from the bid, or a token the wallet bought.
+3/6 CoinGecko data told us which balances to check first. On 13 Dec we loaded 8 of 6,280 accounts in that wallet. Seven had no reported price. Jupiter quoted all seven. Four looked better to sell than burn, by about $0.66 in total. One token made up 87.6%.
 
 **4/6**
 
-Each result simulates the sale unsigned on Solana for the exact balance, with the holder as taker. Results where selling isn't ahead stay out of the total. Dollar figures need a fresh SOL/USD rate, otherwise they show unknown.
+4/6 BUAD's 2,758 bid minus 5,248 fees beats a 5,000 burn cost if you ignore the sale receipt. Last Bid counts it. We also simulated the pump.fun refund alone: 1,341,200 lamports after fees, without trading. Different from the token account deposit.
 
 **5/6**
 
-On 11 Dec we rechecked 234 balances from four selected wallets. 222 simulated cleanly. 40 clean simulations from 42 quoted under $0.10 on 10 Dec: 26 beat Jupiter's reported fees, 14 fell short. No trades sent. Selected wallets, not a prevalence sample.
+5/6 Across those seven balances, Last Bid disagreed with that swap-only comparison once and the raw wallet change three times. A strict "bid exceeds fees" rule agreed all seven times. Inspect the evidence and rerun the unsigned refund checks:
+
+https://github.com/Ridwannurudeen/last-bid
 
 **6/6**
 
-If you choose to sell, you sign the swap and a receipt that anyone can reopen. <!-- REAL-SALE --> That flow is tested on fixtures. A real wallet sale is still pending.
+6/6 Before you burn, paste a public Solana address. Last Bid simulates a sale of the exact balance and compares it with burning after fees. No wallet connection.
 
-Try it: https://lastbid.gudman.xyz
-Code: https://github.com/Ridwannurudeen/last-bid
+Built for Long Tail with @coingecko_api and @superteam
 
-## Where each number comes from
+https://lastbid.gudman.xyz
 
-| Post | Figure | Source |
-| --- | --- | --- |
-| 2 | 7 balances, no reported price, all with a buyer. 4 clear benefit, 3 not ahead. 0.011497297 SOL, about $0.66 at $57.35 per SOL. 8 of 6,280 accounts | `web/ui/recorded-check.json`, scanned 13 Dec 2026, shown by **Try a real example** |
-| 3 | Leader is 87.6% of the total (0.010070373 of 0.011497297 SOL). Its pools were above $500 (about $1,462 in reserves), outside the "Small markets" question, which has 2 balances | Same file, and `web/ui/model.ts` market questions |
-| 3 | Market questions: no reported price, pools under $500, price differs from offer, previously bought | Shipped in the app. "Previously bought" appears only when a purchase read returns evidence, and the recording has none |
-| 4 | Unsigned simulation, exact balance, holder as taker. Not-ahead results excluded from the total | `web/ui/model.ts`, README "How it works" |
-| 5 | 234 checked, 222 clean simulations overall, 40 clean simulations from 42 quoted under $0.10, 26 above and 14 below the fees | `census/execution-check-2026-12-11.json` (`summary` and rows joined with `census/historical-gate-2026-12-10.json` bids), `census/EXECUTION.md` |
-| 6 | Sale and receipt flow is fixture-tested only | `web/tests/journey.test.mts`, `web/tests/browser-smoke.cjs` (mock wallet) |
+## Evidence and owner checks
 
-No grant ask. If a real sale lands, swap the line after `<!-- REAL-SALE -->` for the sale and its receipt link.
+- **1, 3, 4, 5:** [13 Dec recording](../web/ui/recorded-check.json), [arithmetic and limits](../README.md#how-it-works). The 13 Dec data is one wallet, not a prevalence sample. The stored conversion rate was $57.35/SOL.
+- **2, 4:** [SIMD-0437](https://solana.com/upgrades/reduced-rent), [14 Dec reference snapshot and recheck](../README.md#verify-the-refund-and-deposits), [unsigned proof script](../scripts/verify-proof.mjs). The 5,000-lamport fee reduced the separate 1,346,200 refund to 1,341,200.
+- **6:** [Live app](https://lastbid.gudman.xyz). <!-- REAL-SALE --> The sale and receipt path is fixture-tested. Do not present it as a completed sale without a verified receipt. Verify handles and links before posting.

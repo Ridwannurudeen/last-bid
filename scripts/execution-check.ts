@@ -264,6 +264,14 @@ export async function writeStudy<T extends object>(out: string, observe: () => P
   }
 }
 
+// Public census rows use a raw UTF-8 digest prefix. Existing protocol commitments
+// use the full canonical-JSON hash and must still be checked independently.
+export function censusWalletId(value: unknown): string {
+  if (typeof value === "string" && /^h:[0-9a-f]{16}$/.test(value)) return value;
+  if (!pubkey(value)) throw Error("Invalid historical census wallet.");
+  return "h:" + createHash("sha256").update(value).digest("hex").slice(0, 16);
+}
+
 const root = new URL("../", import.meta.url);
 async function enrollment(source: string) {
   const bytes = await readFile(source);
@@ -301,9 +309,7 @@ async function enrollment(source: string) {
     prior.add(h);
   }
   for (const w of [...census.publicWallets, ...selection.publicWallets]) {
-    const address = record(w).wallet;
-    if (!pubkey(address)) throw Error("Invalid historical census wallet.");
-    prior.add(hash(address));
+    prior.add(censusWalletId(record(w).wallet));
   }
   for (const h of [census.ownerWalletHash, ...census.formalWalletHashes as string[]]) prior.add(h);
   const wallets = m.wallets.map((w: unknown) => {
@@ -312,7 +318,7 @@ async function enrollment(source: string) {
       Date.parse(consentedAt) > Math.min(frozen, ENROLLMENT_END))
       throw Error("A holder's enrollment does not match the pre-registered schedule.");
     const walletHash = hash(wallet);
-    if (prior.has(walletHash)) throw Error("Enrollment contains a prior-cohort wallet.");
+    if (prior.has(walletHash) || prior.has(censusWalletId(wallet))) throw Error("Enrollment contains a prior-cohort wallet.");
     prior.add(walletHash);
     return { wallet, walletHash, consentedAt };
   }).sort((a, b) => Date.parse(a.consentedAt) - Date.parse(b.consentedAt) || ascii(a.walletHash, b.walletHash));

@@ -8,6 +8,16 @@ import { SOL, TOKEN } from "../src/core.ts";
 
 const wallet = "1".repeat(32);
 const target = { wallet, mint: TOKEN, address: TOKEN, amount: "5", tokenProgram: TOKEN };
+
+test("historical census exclusions match raw wallets and redacted UTF-8 SHA-256 prefixes", () => {
+  const redacted = "h:8a83665f3798727f";
+  assert.equal(check.censusWalletId(wallet), redacted);
+  assert.equal(check.censusWalletId(redacted), redacted);
+  assert.notEqual(check.censusWalletId(TOKEN), redacted);
+  for (const invalid of ["h:8a83665f3798727", "h:8a83665f3798727g", "", null, 123])
+    assert.throws(() => check.censusWalletId(invalid), /Invalid historical census wallet/);
+});
+
 const order = (extra: Record<string, unknown> = {}) => ({
   status: 200,
   payload: {
