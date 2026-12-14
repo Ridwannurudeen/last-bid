@@ -26,7 +26,7 @@ https://github.com/Ridwannurudeen/last-bid
 
 **6/6**
 
-6/6 Before you burn, paste a public Solana address. Last Bid simulates a sale of the exact balance and compares it with burning after fees. No wallet connection.
+6/6 Before you burn, paste a Solana address, no wallet needed. Last Bid compares selling the exact balance with burning after fees, and shows the surplus deposit you can reclaim and keep the token.
 
 Built for Long Tail with @coingecko_api and @superteam
 
@@ -35,5 +35,5 @@ https://lastbid.gudman.xyz
 ## Evidence and owner checks
 
 - **1, 3, 4, 5:** [13 Dec recording](../web/ui/recorded-check.json), [arithmetic and limits](../README.md#how-it-works). The 13 Dec data is one wallet, not a prevalence sample. The stored conversion rate was $57.35/SOL.
-- **2, 4:** [SIMD-0437](https://solana.com/upgrades/reduced-rent), [14 Dec reference snapshot and recheck](../README.md#verify-the-refund-and-deposits), [unsigned proof script](../scripts/verify-proof.mjs). The 5,000-lamport fee reduced the separate 1,346,200 refund to 1,341,200.
+- **2, 4:** [SIMD-0437](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0437-incremental-rent-reduction.md), [14 Dec reference snapshot and recheck](../README.md#verify-the-refund-and-deposits), [unsigned proof script](../scripts/verify-proof.mjs). The 5,000-lamport fee reduced the separate 1,346,200 refund to 1,341,200.
 - **6:** [Live app](https://lastbid.gudman.xyz). <!-- REAL-SALE --> The sale and receipt path is fixture-tested. Do not present it as a completed sale without a verified receipt. Verify handles and links before posting.

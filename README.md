@@ -1,13 +1,13 @@
 ﻿# Last Bid
 
-**Before you burn a Solana token, paste any public address and get a fee-aware verdict on the exact balance: sell or burn. Simulated, no wallet connected.**
+**Before you burn a Solana token, paste any public address and get a fee-aware verdict on the exact balance: sell, burn, or keep it and reclaim the surplus deposit. Simulated, no wallet connected.**
 
 [Live app](https://lastbid.gudman.xyz) · Demo video: pending <!-- VIDEO-URL --> · [Repository](https://github.com/Ridwannurudeen/last-bid)
 
 **Judge route**
 1. Press **Try a real example**.
 2. Pick **Small markets** to narrow seven balances to two.
-3. Switch back to **All with a buyer**. Expand **3 results where selling wasn't ahead**. Read why **BUAD** says burn.
+3. Switch back to **All with a buyer**. Expand **3 results where selling wasn't ahead**. Read why **BUAD** says burn, including its pump.fun refund line.
 4. Paste any public Solana address and press **Check** for live results. <!-- DEMO-ADDRESS -->
 5. In **Find a completed sale**, enter a receipt signature. A real example is pending. <!-- REAL-SALE -->
 
@@ -17,7 +17,7 @@
 **Last Bid says burn.** Sale alone: **−144,115**. The 1,346,200 pump.fun volume-account refund was [available without a trade](scripts/verify-proof.mjs) (14 Dec simulation).<br>
 Disagreements: **1/7** vs swap-only, **3/7** vs whole-wallet, **0/7** vs strict bid > fees.
 
-**Why now.** [SIMD-0437](https://solana.com/upgrades/reduced-rent) cut the 165-byte deposit from 2,039,280 to 754,475 lamports. New accounts return less on closure. On 14 Dec this wallet held **9.549 SOL** in deposits, **4.685 SOL** above minimum before fees.
+**Why now.** [SIMD-0437](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0437-incremental-rent-reduction.md) cut the 165-byte deposit from 2,039,280 to 754,475 lamports. New accounts return less on closure. On 14 Dec this wallet held **9.549 SOL** in deposits across all 6,342 of its token accounts (not just the 8 checked), **4.685 SOL** above minimum before fees. Each balance now shows the surplus you can withdraw while keeping the token. A connected wallet can reclaim it in batches it signs itself, each simulated first.
 
 **Others.** [Pristine](docs/BURN_RULES.md) and [Last Call](https://github.com/LeonardoRyuta/last-call) also check Jupiter before cleanup. SOLTidy, TailSweep, Raven, Sol Incinerator and SolDuster cover sales, burns or surplus withdrawal. Our focus: a wallet-free verdict on the exact balance after fees.
 
@@ -94,6 +94,7 @@ The app checks exact SPL Token and Token-2022 accounts on mainnet. It simulates 
 ### Evidence and limits
 
 - **No completed real sale is documented.** <!-- REAL-SALE --> Receipt lookup, recovery and cards use fixtures and a mock wallet. No real wallet approval or proceeds are claimed.
+- **No real surplus reclaim has been signed.** The reclaim batches are built and simulated unsigned against mainnet; nothing has been withdrawn.
 - [11 Dec execution study](census/EXECUTION.md) · [Rows](census/execution-check-2026-12-11.json). Of 234 balances from four selected wallets, 225 still matched and 222 simulated cleanly. Of 42 quoted under $0.10 the previous day, 40 simulated cleanly: 26 above reported swap fees (+10,306,615 lamports), 14 below (−645,679). These are quote margins, not full sell-versus-burn comparisons. The earlier study did not check signer count or source end state.
 - **Earlier recorded checks:** Solana Inu +41,544 lamports and Super Inu Protocol −6,663 use the 11 Dec quote margins. WarHound had the largest bid of the three and failed simulation. The [CoinGecko observations](web/ui/model.ts) are from 12 Dec.
 - The [pre-committed holdout comparison](docs/proof/comparison.md) has no results. The earlier [five-wallet gate](census/REPORT.md) was inconclusive. Neither these selected wallets nor the recording establish prevalence.

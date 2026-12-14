@@ -23,7 +23,7 @@ https://github.com/Ridwannurudeen/last-bid
 
 ## 3. Project name and one-line pitch
 
-**Last Bid.** Before you burn a Solana token, paste any public address and get a fee-aware verdict on the exact balance: sell or burn. Simulated, no wallet connected.
+**Last Bid.** Before you burn a Solana token, paste any public address and get a fee-aware verdict on the exact balance: sell, burn, or keep it and reclaim the surplus deposit. Simulated, no wallet connected. Older token accounts hold more SOL than today's minimum, and a connected wallet can withdraw that surplus while keeping every token, in batches it signs itself after an unsigned simulation (**fixture-tested and simulated**, no real reclaim yet).
 
 ## 4. What role does CoinGecko API play in your project?
 
@@ -45,7 +45,7 @@ Missing data shows as unknown, never as zero. In the bid check and the sell path
 
 Across the seven [recorded balances](../web/ui/recorded-check.json), the verdict differed from that swap-only shortcut on **1/7** and from the raw wallet change on **3/7**. A strict bid-exceeds-fees rule agreed on **7/7**. These are examples, not a general accuracy claim.
 
-**Why now.** [SIMD-0437](https://solana.com/upgrades/reduced-rent) reduced the minimum deposit on a new 165-byte token account from 2,039,280 to 754,475 lamports. New accounts return less on closure. Older ones may have surplus. The [14 Dec snapshot](../README.md#verify-the-refund-and-deposits) measured 4.685 SOL above minimum across 6,280 of 6,342 accounts holding 9.549 SOL. This is before fees, not proceeds. Two unsigned withdrawals left the tokens in place. These are proof-script observations, not a live app feature.
+**Why now.** [SIMD-0437](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0437-incremental-rent-reduction.md) reduced the minimum deposit on a new 165-byte token account from 2,039,280 to 754,475 lamports. New accounts return less on closure. Older ones may have surplus. The [14 Dec snapshot](../README.md#verify-the-refund-and-deposits) measured 4.685 SOL above minimum across 6,280 of 6,342 accounts holding 9.549 SOL. This is before fees, not proceeds. Two unsigned withdrawals left the tokens in place. These are proof-script observations, not a live app feature.
 
 - **Reading (live).** It reads every token account and raw balance under SPL Token and Token-2022, with exact mint and account identity.
 - **Bid check (live).** It asks Jupiter for an order on the exact full balance with the holder as taker, then simulates that unsigned transaction on mainnet (`sigVerify:false`, replaced blockhash). It needs no wallet and returns nothing that can be signed. A failed simulation blocks the sale. Charges paid by someone else are left out. A positive charge with no stated payer counts against the holder and marks the answer provisional.

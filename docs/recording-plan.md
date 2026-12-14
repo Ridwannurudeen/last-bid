@@ -2,7 +2,7 @@
 
 **Title:** The wallet gained SOL. Why did Last Bid say burn?
 
-**Length:** 125 seconds (2:05). The listing caps the video at 3:00, hosted on YouTube, Loom or X and viewable by anyone with the link.
+**Length:** 135 seconds (2:15). The listing caps the video at 3:00, hosted on YouTube, Loom or X and viewable by anyone with the link.
 
 **The one sentence to remember:** A wallet gain is not always a good sale.
 
@@ -21,6 +21,7 @@ All come from the stored recording in `web/ui/recorded-check.json`, shown by **T
 | Estimated total | 0.011497297 SOL, about $0.66 at the stored rate of $57.35 per SOL |
 | Largest | UpsidedownAnsem, +0.010070373 SOL, about +$0.58, 87.6% of the total |
 | "Small markets (under $500 in pools)" | 2 balances. Headline: "Of 2 balances with under $500 in indexed pools, 1 was worth a second look." (Stockcat, +$0.05) |
+| Wallet-wide deposits (measured 14 Dec) | 9.54934083 SOL in token-account deposits, 4.685379555 SOL above today's minimum |
 | Shown minimum difference | $0.10 keeps 1 and hides 3. $1 keeps 0 |
 
 ## Script
@@ -69,7 +70,15 @@ All come from the stored recording in `web/ui/recorded-check.json`, shown by **T
 
 **Direction:** mark the overlay "Simulation · 13 Dec". For the separate close, use a small inset from the [proof script](../scripts/verify-proof.mjs) labeled "14 Dec · no trade · 1,346,200 gross, 1,341,200 after fees". Crop to the actual output and keep it legible. Do not show a reclaim button or claim a live withdrawal. The pump.fun refund and token deposit are different.
 
-### 93-114 s: real execution (choose one version)
+### 93-103 s: keep the token, reclaim the surplus (10 seconds)
+
+**Screen:** scroll back to the line "Wallet-wide deposits, measured 14 Dec 2026" in the recorded example, then the "Keep it and reclaim the surplus" line under the leader.
+
+**Voice:** "There's a third answer. Older accounts hold more SOL than today's minimum. You can take that surplus back and keep the token. For this wallet that's 4.68 SOL, measured, not withdrawn."
+
+**Direction:** do not show or imply a completed reclaim. Nothing was withdrawn.
+
+### 103-124 s: real execution (choose one version)
 
 **Version A: only after a real, owner-controlled sale has succeeded.**
 
@@ -87,7 +96,7 @@ Do not imply this sale belongs to the recorded public wallet. Use only a sale th
 
 If a real sale is still pending when you record, say nothing that implies one happened. <!-- REAL-SALE -->
 
-### 114-125 s: close
+### 124-135 s: close
 
 **Screen:** back to the recorded leader and the first screen, then the end card.
 
@@ -124,7 +133,7 @@ Built on Solana
 
 ## Before upload
 
-- Check duration (target 2:05, never above 2:50) and readability at 0:20 (recorded tag), 0:50 (market question), 1:30 (BUAD arithmetic) and 2:02 (end card URL).
+- Check duration (target 2:15, never above 2:50) and readability at 0:20 (recorded tag), 0:50 (market question), 1:30 (BUAD arithmetic) 1:40 (wallet-wide surplus) and 2:12 (end card URL).
 - Check no key, private address or personal tab is in any frame.
 - Upload, set the link so anyone can view it, open it in a signed-out browser and confirm the duration.
 - Paste the link into `<!-- VIDEO-URL -->` in `README.md` and `docs/SUBMISSION.md`. For Version A, replace the `<!-- REAL-SALE -->` lines in `README.md`, `docs/SUBMISSION.md` and `docs/X_THREAD.md` with the sale and receipt links.
