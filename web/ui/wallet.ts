@@ -1,4 +1,4 @@
-import {AddressLookupTableAccount, AddressLookupTableProgram, Connection, PublicKey, Transaction, TransactionMessage, VersionedTransaction, Ed25519Program, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, clusterApiUrl} from '@solana/web3.js';
+import {AddressLookupTableAccount, AddressLookupTableProgram, Connection, PublicKey, Transaction, TransactionMessage, VersionedMessage, VersionedTransaction, Ed25519Program, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, clusterApiUrl} from '@solana/web3.js';
 import {Buffer} from 'buffer';
 import type {TransactionInstruction} from '@solana/web3.js';
 import {allocatePacketFee,verifiedStaticTable} from '../lib/static-lookup.ts';
@@ -208,20 +208,94 @@ export function signatureId(bytes:Uint8Array) {
   while(n){encoded=alphabet[Number(n%58n)]+encoded;n/=58n;}
   return '1'.repeat(zero)+encoded;
 }
+const MEMO='MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
+const COMPUTE_BUDGET='ComputeBudget111111111111111111111111111111';
+const LIGHTHOUSE='L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95';
+const PROGRAM_NAMES:Record<string,string>={[COMPUTE_BUDGET]:'ComputeBudget',[LIGHTHOUSE]:'Lighthouse',[MEMO]:'Memo',[TOKEN]:'Token',[TOKEN22]:'Token-2022','11111111111111111111111111111111':'System'};
+const programName=(id:string)=>PROGRAM_NAMES[id]?PROGRAM_NAMES[id]+' ('+id+')':id;
+const programsOf=(m:VersionedMessage)=>m.compiledInstructions.map(ix=>m.staticAccountKeys[ix.programIdIndex]?.toBase58()??'an address-table account');
+// Says what a wallet changed so a refusal can be diagnosed without the raw bytes.
+export function describeDifference(original:Uint8Array,signedMessage:Uint8Array|VersionedMessage){
+  try{
+    const a=VersionedMessage.deserialize(original),b=signedMessage instanceof Uint8Array?VersionedMessage.deserialize(signedMessage):signedMessage;
+    const notes:string[]=[];
+    if(a.version!==b.version)notes.push('message version '+a.version+' became '+b.version);
+    if(a.staticAccountKeys[0]?.toBase58()!==b.staticAccountKeys[0]?.toBase58())notes.push('fee payer '+a.staticAccountKeys[0]?.toBase58()+' became '+b.staticAccountKeys[0]?.toBase58());
+    if(a.recentBlockhash!==b.recentBlockhash)notes.push('blockhash '+a.recentBlockhash+' became '+b.recentBlockhash);
+    if(a.header.numRequiredSignatures!==b.header.numRequiredSignatures)notes.push('signers '+a.header.numRequiredSignatures+' became '+b.header.numRequiredSignatures);
+    const left=programsOf(a),right=programsOf(b),pool=[...left];
+    const added:string[]=[];
+    for(const id of right){const at=pool.indexOf(id);if(at<0)added.push(id);else pool.splice(at,1);}
+    if(added.length)notes.push('programs added: '+added.map(programName).join(', '));
+    if(pool.length)notes.push('programs removed: '+pool.map(programName).join(', '));
+    if(!added.length&&!pool.length&&left.length===right.length){
+      const changed=left.map((_,i)=>i).filter(i=>left[i]!==right[i]||!eq(a.compiledInstructions[i].data,b.compiledInstructions[i].data));
+      if(changed.length)notes.push('instruction '+changed.map(i=>i+1).join(', ')+' has different program order or data');
+      else if(a.staticAccountKeys.map(k=>k.toBase58()).join()!==b.staticAccountKeys.map(k=>k.toBase58()).join())notes.push('account list or order differs');
+    }
+    if(a.addressTableLookups.length!==b.addressTableLookups.length)notes.push('address table lookups '+a.addressTableLookups.length+' became '+b.addressTableLookups.length);
+    return notes.length?notes.join('; '):'message bytes differ in a way not listed here';
+  }catch{return 'the returned message could not be read';}
+}
+const different=(detail:string)=>'The wallet returned a different transaction ('+detail+'). Nothing sent.';
 export function checkSigned(original:Uint8Array,signed:Transaction,wallet:string) {
-  ensure(eq(original,signed.serializeMessage())&&signed.signatures.length===1&&signed.signatures[0].publicKey.toBase58()===wallet&&signed.signatures[0].signature!==null,'The wallet returned a different transaction. Nothing sent.');
+  const message=signed.serializeMessage();
+  ensure(eq(original,message)&&signed.signatures.length===1&&signed.signatures[0].publicKey.toBase58()===wallet&&signed.signatures[0].signature!==null,
+    different(eq(original,message)?'signer or signature differs':describeDifference(original,message)));
 }
 
+async function verifyWalletSignature(signed:VersionedTransaction,payer:PublicKey){
+  const sig=signed.signatures[0];
+  ensure(sig?.length===64&&sig.some(n=>n!==0),different('signature missing'));
+  const key=await crypto.subtle.importKey('raw',Uint8Array.from(payer.toBytes()),{name:'Ed25519'},false,['verify']);
+  ensure(await crypto.subtle.verify('Ed25519',key,Uint8Array.from(sig),Uint8Array.from(signed.message.serialize())),'Wallet signature verification failed. Nothing sent.');
+}
 export async function checkSignedV0(original:Uint8Array,signed:VersionedTransaction,wallet:string){
   const payer=new PublicKey(wallet);
-  const message=signed.message.serialize(),sig=signed.signatures[0];
+  const message=signed.message.serialize();
   ensure(signed.version===0&&signed.message.header.numRequiredSignatures===1&&signed.message.staticAccountKeys[0]?.equals(payer)&&
-    signed.signatures.length===1&&sig?.length===64&&sig.some(n=>n!==0)&&eq(message,original),'The wallet returned a different transaction. Nothing sent.');
-  const key=await crypto.subtle.importKey('raw',Uint8Array.from(payer.toBytes()),{name:'Ed25519'},false,['verify']);
-  ensure(await crypto.subtle.verify('Ed25519',key,Uint8Array.from(sig),Uint8Array.from(message)),'Wallet signature verification failed. Nothing sent.');
+    signed.signatures.length===1&&eq(message,original),different(signed.version===0?describeDifference(original,signed.message):'the wallet returned a legacy transaction'));
+  await verifyWalletSignature(signed,payer);
 }
-const MEMO='MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
-export function inspectExitSwap(base64:string,wallet:string){
+// The receipt is the one transaction a wallet may adjust: priority-fee (ComputeBudget) and Lighthouse
+// instructions may be added around the reviewed close and memo. Anything else is refused.
+const MAX_WALLET_PRIORITY_LAMPORTS=1_000_000n;
+type Plain={program:string;data:string;keys:string[]};
+const plain=(ix:TransactionInstruction):Plain=>({program:ix.programId.toBase58(),data:Buffer.from(ix.data).toString('hex'),keys:ix.keys.map(k=>k.pubkey.toBase58()+(k.isSigner?':s':'')+(k.isWritable?':w':''))});
+function checkComputeBudget(ixs:TransactionInstruction[]){
+  const seen=new Set<number>();
+  let limit=0n,price=0n;
+  for(const ix of ixs){
+    const kind=ix.data[0];
+    ensure(ix.keys.length===0&&!seen.has(kind)&&((kind===2&&ix.data.length===5)||(kind===3&&ix.data.length===9)||(kind===4&&ix.data.length===5)),
+      different('unsupported ComputeBudget instruction added'));
+    seen.add(kind);
+    if(kind===2)limit=BigInt(ix.data.readUInt32LE(1));
+    if(kind===3)price=ix.data.readBigUInt64LE(1);
+  }
+  if(price>0n){
+    const units=seen.has(2)?limit:200_000n;
+    ensure((price*units+999_999n)/1_000_000n<=MAX_WALLET_PRIORITY_LAMPORTS,different('the wallet added a priority fee above 0.001 SOL'));
+  }
+}
+export async function checkSignedReceipt(original:Uint8Array,signed:VersionedTransaction,wallet:string){
+  const payer=new PublicKey(wallet);
+  if(signed.version===0&&eq(signed.message.serialize(),original))return checkSignedV0(original,signed,wallet);
+  ensure(signed.version===0,different('the wallet returned a legacy transaction'));
+  const message=signed.message;
+  ensure(message.addressTableLookups.length===0&&message.header.numRequiredSignatures===1&&message.staticAccountKeys[0]?.equals(payer)&&signed.signatures.length===1,
+    different(describeDifference(original,message)));
+  const reviewed=VersionedMessage.deserialize(original);
+  ensure(reviewed.version===0&&reviewed.addressTableLookups.length===0&&reviewed.recentBlockhash===message.recentBlockhash,different(describeDifference(original,message)));
+  const mine=TransactionMessage.decompile(reviewed).instructions,theirs=TransactionMessage.decompile(message).instructions;
+  const budget=theirs.filter(ix=>ix.programId.toBase58()===COMPUTE_BUDGET),lighthouse=theirs.filter(ix=>ix.programId.toBase58()===LIGHTHOUSE);
+  const kept=theirs.filter(ix=>![COMPUTE_BUDGET,LIGHTHOUSE].includes(ix.programId.toBase58()));
+  ensure(budget.length+lighthouse.length>0&&lighthouse.length<=8&&kept.length===mine.length&&
+    JSON.stringify(kept.map(plain))===JSON.stringify(mine.map(plain)),different(describeDifference(original,message)));
+  checkComputeBudget(budget);
+  await verifyWalletSignature(signed,payer);
+  return {added:[...budget,...lighthouse].map(ix=>programName(ix.programId.toBase58()))};
+}export function inspectExitSwap(base64:string,wallet:string){
   ensure(typeof base64==='string'&&base64.length>0&&base64.length<=1644);
   const tx=VersionedTransaction.deserialize(Buffer.from(base64,'base64'));
   ensure(tx.message.header.numRequiredSignatures===1&&tx.message.staticAccountKeys[0]?.equals(new PublicKey(wallet))&&tx.signatures.length===1&&tx.signatures[0].every(n=>n===0),
@@ -229,23 +303,26 @@ export function inspectExitSwap(base64:string,wallet:string){
   return tx;
 }
 export function inspectExitReceipt(base64:string,wallet:string,source:string,evidenceHash:string,swapSignature:string){
-  const tx=Transaction.from(Buffer.from(base64,'base64'));
+  ensure(typeof base64==='string'&&base64.length>0&&base64.length<=1644);
+  const tx=VersionedTransaction.deserialize(Buffer.from(base64,'base64'));
   const owner=new PublicKey(wallet),account=new PublicKey(source);
-  ensure(tx.feePayer?.equals(owner)&&tx.signatures.length===1&&tx.signatures[0].publicKey.equals(owner)&&tx.signatures[0].signature===null&&(tx.instructions.length===1||tx.instructions.length===2));
-  const memo=tx.instructions.at(-1)!;
-  if(tx.instructions.length===2){
-    const close=tx.instructions[0];
+  ensure(tx.version===0&&tx.message.addressTableLookups.length===0&&tx.message.header.numRequiredSignatures===1&&tx.message.staticAccountKeys[0]?.equals(owner)&&
+    tx.signatures.length===1&&tx.signatures[0].every(n=>n===0),'The receipt must be a v0 transaction paid and signed only by the connected wallet. No signature requested.');
+  const instructions=TransactionMessage.decompile(tx.message).instructions;
+  ensure(instructions.length===1||instructions.length===2);
+  const memo=instructions.at(-1)!;
+  if(instructions.length===2){
+    const close=instructions[0];
     ensure([TOKEN,TOKEN22].includes(close.programId.toBase58())&&eq(close.data,Uint8Array.of(9))&&close.keys.length===3&&
       close.keys[0].pubkey.equals(account)&&close.keys[0].isWritable&&!close.keys[0].isSigner&&
       close.keys[1].pubkey.equals(owner)&&close.keys[1].isWritable&&close.keys[2].pubkey.equals(owner)&&close.keys[2].isSigner,
       'The receipt may only close the sold account back to this wallet. No signature requested.');
   }
-  const body=tx.instructions.length===1?'last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+source:'last-bid:exit:v1:'+evidenceHash+':'+swapSignature;
+  const body=instructions.length===1?'last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+source:'last-bid:exit:v1:'+evidenceHash+':'+swapSignature;
   ensure(memo.programId.toBase58()===MEMO&&memo.keys.length===1&&memo.keys[0].pubkey.equals(owner)&&memo.keys[0].isSigner&&
     eq(memo.data,bytes(body)),'The receipt memo does not match the reviewed evidence. No signature requested.');
   return tx;
-}
-export async function exitEvidenceHash(evidence:unknown){
+}export async function exitEvidenceHash(evidence:unknown){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(stable(evidence)));
   return Buffer.from(digest).toString('hex');
 }

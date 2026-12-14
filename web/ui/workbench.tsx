@@ -853,7 +853,7 @@ export default function Workbench(){
     const deadline=<T,>(call:()=>Promise<T>,what:string)=>withDeadline(call,30000,what+' did not answer in 30 seconds. Nothing was signed. Try again in a moment.');
     let swapSignature=exit.swapSignature,failedOnChain=false,asking:'sale'|'receipt'|null=null;
     try{
-      const {inspectExitSwap,inspectExitReceipt,checkSigned,checkSignedV0,signatureId,simulate,connectChain,sendReviewed}=await import('./wallet');
+      const {inspectExitSwap,inspectExitReceipt,checkSignedReceipt,checkSignedV0,signatureId,simulate,connectChain,sendReviewed}=await import('./wallet');
       const rpc=connectChain('mainnet-beta');
       const landed=async(signature:string)=>{
         // Full history is needed: a sale older than a few minutes is no longer in the recent status cache.
@@ -909,14 +909,16 @@ export default function Workbench(){
       const {r,data}=await deadline(async()=>{const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'receipt',wallet,source:row.address,evidence:order.evidence,swapSignature})});return {r,data:await r.json().catch(()=>null)};},'The receipt service');
       if(!r.ok)throw Error(apiMessage(data,'The receipt could not be prepared.'));
       if(data.evidenceHash!==order.evidenceHash)throw Error('The receipt evidence changed. No signature requested.');
+      if(!provider.signVersionedTransaction)throw Error('This wallet cannot sign versioned transactions.');
       const receiptTx=inspectExitReceipt(data.base64,wallet,row.address,order.evidenceHash,swapSignature);
-      const closeStatus=receiptTx.instructions.length===1?'closed-by-swap' as const:undefined;
-      const message=receiptTx.serializeMessage();
+      const closeStatus=receiptTx.message.compiledInstructions.length===1?'closed-by-swap' as const:undefined;
+      const message=receiptTx.message.serialize();
       say('Your wallet should be opening now. Open the '+(brand||'wallet')+' extension if no window appears. Nothing is sent until you approve.');
-      asking='receipt';const signed=await withWalletTimeout(()=>provider.signTransaction(receiptTx),WALLET_SIGN_MS);asking=null;
-      checkSigned(message,signed,wallet);
-      const receiptSignature=signatureId(signed.signatures[0].signature!);
-      const submitted={row,order,swapSignature,receiptSignature,receiptBlockhash:receiptTx.recentBlockhash,closeStatus};
+      asking='receipt';const signed=await withWalletTimeout(()=>provider.signVersionedTransaction!(receiptTx),WALLET_SIGN_MS);asking=null;
+      // Phantom may add priority-fee or Lighthouse instructions. checkSignedReceipt allows only that.
+      await checkSignedReceipt(message,signed,wallet);
+      const receiptSignature=signatureId(signed.signatures[0]);
+      const submitted={row,order,swapSignature,receiptSignature,receiptBlockhash:receiptTx.message.recentBlockhash,closeStatus};
       saveExit(submitted,wallet);setExit({...submitted,saleConfirmed:true});
       say('Sending the receipt.');
       await sendReviewed(rpc,signed.serialize(),receiptSignature);

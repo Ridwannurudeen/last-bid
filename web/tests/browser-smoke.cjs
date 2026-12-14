@@ -612,10 +612,11 @@ const assert=require('node:assert/strict');
             'standard:disconnect':{disconnect:async()=>{active=[];}},
             'standard:events':{on:()=>()=>{}},
             'solana:signTransaction':{supportedTransactionVersions:['legacy',0],signTransaction:async(...inputs)=>{
-              const t=inputs[0].transaction;window.signs[t[65]===0x80?'sale':'receipt']++;return reject();}}
+              const t=inputs[0].transaction;const m=window.memoProgram;const hasMemo=t.some((_,i)=>m.every((b,j)=>t[i+j]===b));window.signs[hasMemo?'receipt':'sale']++;return reject();}}
           }};
         window.addEventListener('wallet-standard:app-ready',event=>event.detail.register(provider));
       },{address:holder,bytes:Array.from(new PublicKey(holder).toBytes())});
+      await ctx.addInitScript(memo=>{window.memoProgram=memo;},Array.from(new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr').toBytes()));
       const payer=new PublicKey(holder);
       const swapTx=Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash:holdings[0],instructions:[SystemProgram.transfer({fromPubkey:payer,toPubkey:new PublicKey(holdings[1]),lamports:1})]}).compileToV0Message()).serialize()).toString('base64');
       const terms={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:holder,source:account,mint:jmint,amount:'1250',
@@ -641,8 +642,8 @@ const assert=require('node:assert/strict');
         }
         if(body.step==='receipt'){
           const memo=new TransactionInstruction({programId:new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'),data:Buffer.from('last-bid:exit:v2:'+hash(terms)+':'+swapSig+':'+account),keys:[{pubkey:payer,isSigner:true,isWritable:false}]});
-          const tx=new Transaction({feePayer:payer,blockhash:holdings[0],lastValidBlockHeight:10}).add(memo);
-          return route.fulfill({json:{base64:tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'),evidenceHash:hash(terms)}});
+          const tx=new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash:holdings[0],instructions:[memo]}).compileToV0Message());
+          return route.fulfill({json:{base64:Buffer.from(tx.serialize()).toString('base64'),evidenceHash:hash(terms)}});
         }
         unexpected.push(body.step);return route.fulfill({status:400,json:{error:'unexpected step'}});
       });

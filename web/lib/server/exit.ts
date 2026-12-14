@@ -2,8 +2,8 @@ import {
   ComputeBudgetProgram,
   PublicKey,
   SystemProgram,
-  Transaction,
   TransactionInstruction,
+  TransactionMessage,
   VersionedTransaction,
 } from "@solana/web3.js";
 import { hash, pubkey, raw, SOL, TOKEN, TOKEN22 } from "../../../src/core.ts";
@@ -33,6 +33,29 @@ export function allowedSendPrograms(tx: VersionedTransaction): boolean {
     return program !== undefined && SEND_PROGRAMS.has(program.toBase58());
   });
 }
+// Wallets such as Phantom may add these to a receipt before signing it. Neither moves funds.
+export const COMPUTE_BUDGET_PROGRAM = ComputeBudgetProgram.programId.toBase58();
+export const LIGHTHOUSE_PROGRAM = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
+// The relay may carry a wallet-adjusted receipt: one signer, only a token-account close, the
+// Last Bid memo, and wallet overhead. This never widens what allowedSendPrograms accepts.
+export function allowedReceiptSendPrograms(tx: VersionedTransaction): boolean {
+  const { compiledInstructions, staticAccountKeys, header } = tx.message;
+  if (tx.version !== 0 || header.numRequiredSignatures !== 1 || tx.message.addressTableLookups.length) return false;
+  let memos = 0, closes = 0;
+  for (const ix of compiledInstructions) {
+    const program = staticAccountKeys[ix.programIdIndex]?.toBase58();
+    if (program === COMPUTE_BUDGET_PROGRAM || program === LIGHTHOUSE_PROGRAM) continue;
+    if (program === MEMO_PROGRAM) {
+      // Defined below; evaluated only when the relay calls this.
+      if (!RECEIPT_MEMO.test(Buffer.from(ix.data).toString("utf8"))) return false;
+      memos++;
+    } else if ((program === TOKEN || program === TOKEN22) && ix.data.length === 1 && ix.data[0] === 9) closes++;
+    else return false;
+  }
+  return memos === 1 && closes <= 1;
+}
+// A compiled instruction count that ignores wallet-added compute budget and Lighthouse overhead.
+const walletOverhead = (program: unknown) => program === COMPUTE_BUDGET_PROGRAM || program === LIGHTHOUSE_PROGRAM;
 export class ExitNoRouteError extends Error {}
 export type ExitDeps = {
   rpc: (method: string, params: unknown[]) => Promise<any>;
@@ -896,17 +919,16 @@ export async function exitReceipt(
     ),
     keys: [{ pubkey: owner, isSigner: true, isWritable: false }],
   });
-  const receipt = new Transaction({
-    feePayer: owner,
-    blockhash: latest.blockhash,
-    lastValidBlockHeight: latest.lastValidBlockHeight,
-  });
-  if (close) receipt.add(close);
-  receipt.add(memo);
+  // A v0 message, like the sale, so wallets sign it through the versioned path.
+  const receipt = new VersionedTransaction(
+    new TransactionMessage({
+      payerKey: owner,
+      recentBlockhash: latest.blockhash,
+      instructions: close ? [close, memo] : [memo],
+    }).compileToV0Message(),
+  );
   return {
-    base64: receipt
-      .serialize({ requireAllSignatures: false, verifySignatures: false })
-      .toString("base64"),
+    base64: Buffer.from(receipt.serialize()).toString("base64"),
     evidenceHash,
     blockhash: latest.blockhash as string,
     lastValidBlockHeight: latest.lastValidBlockHeight as number,
@@ -979,7 +1001,7 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     );
   const [, version, evidenceHash, swapSignature, memoSource] = m;
   const closedBySwap = version === "v2";
-  if ((closedBySwap && (!pubkey(memoSource) || instructions.length !== 1)) || (!closedBySwap && memoSource))
+  if ((closedBySwap && (!pubkey(memoSource) || instructions.filter((i) => !walletOverhead(i?.programId)).length !== 1)) || (!closedBySwap && memoSource))
     throw new ExitLookupError("The receipt close format is invalid.", "invalid");
   const signer = close.transaction.message.accountKeys?.[0];
   const wallet = keyOf(signer);

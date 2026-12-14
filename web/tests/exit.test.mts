@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {PublicKey,Transaction} from '@solana/web3.js';
+import {PublicKey} from '@solana/web3.js';
 import {exitOrder,exitReceipt,exitRecord,MEMO_PROGRAM} from '../lib/server/exit.ts';
 import {archiveEvidence,getEvidence} from '../lib/server/evidence-store.ts';
 import {hash,SOL,TOKEN} from '../../src/core.ts';
@@ -64,9 +64,12 @@ test('the receipt closes the emptied account and anchors the evidence only after
   const empty=account({tokenAmount:{amount:'0'}});
   const run=(tx:unknown,src=empty,ev:unknown=evidence)=>exitReceipt({wallet,source,evidence:ev,swapSignature},deps({tx,source:src}).deps);
   const r=await run(landed());
-  const tx=Transaction.from(Buffer.from(r.base64,'base64'));
+  const vtx=VersionedTransaction.deserialize(Buffer.from(r.base64,'base64'));
+  assert.equal(vtx.version,0);assert.equal(vtx.message.addressTableLookups.length,0);
+  assert.deepEqual(vtx.signatures.map(s=>[...s].every(b=>b===0)),[true]);
+  const tx=TransactionMessage.decompile(vtx.message);
   assert.equal(r.evidenceHash,evidenceHash);
-  assert.equal(tx.feePayer?.toBase58(),wallet);
+  assert.equal(tx.payerKey.toBase58(),wallet);
   assert.equal(tx.recentBlockhash,blockhash);
   assert.equal(tx.instructions.length,2);
   const [close,memo]=tx.instructions;
@@ -355,7 +358,7 @@ test('swap-closed and emptied sources complete order, receipt and record',async(
       throw Error('unexpected '+method);
     }});
     const r=await exitReceipt({wallet,source,evidence,swapSignature},build());
-    const tx=Transaction.from(Buffer.from(r.base64,'base64'));
+    const tx=TransactionMessage.decompile(VersionedTransaction.deserialize(Buffer.from(r.base64,'base64')).message);
     assert.equal(tx.instructions.length,closed?1:2);
     const memo=tx.instructions.at(-1)!.data.toString();
     assert.equal(memo,'last-bid:exit:'+ (closed?'v2:':'v1:')+hash(evidence)+':'+swapSignature+(closed?':'+source:''));
@@ -363,6 +366,12 @@ test('swap-closed and emptied sources complete order, receipt and record',async(
     const receipt={slot:9,meta:{err:null,fee:5000,preBalances:[destination===wallet?3074251:1034971,2039280],postBalances:[closed?(destination===wallet?3069251:1029971):5108531,closed?2039280:0]},transaction:{message:{accountKeys:[key(wallet,true),key(source)],instructions:[...(closed?[]:[{...shut,parsed:{...shut.parsed,info:{...shut.parsed.info,destination:wallet}}}]),{programId:MEMO_PROGRAM,parsed:memo}]}}};
     const reader=(sale:unknown=swap,record:unknown=receipt)=>({...deps().deps,rpc:async(method:string,params:unknown[])=>{assert.equal(method,'getTransaction');return params[0]===signature?record:sale;}});
     const record=await exitRecord(signature,reader());
+    // A wallet may add ComputeBudget and Lighthouse instructions; the receipt is still the same receipt.
+    const overhead=[{programId:'ComputeBudget111111111111111111111111111111',accounts:[],data:'3GJGL3Vr'},{programId:'L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95',accounts:[wallet],data:'3'}];
+    const adjusted={...receipt,transaction:{message:{...receipt.transaction.message,instructions:[overhead[0],...receipt.transaction.message.instructions,overhead[1]]}}};
+    assert.deepEqual(await exitRecord(signature,reader(swap,adjusted)),record);
+    const smuggled={...receipt,transaction:{message:{...receipt.transaction.message,instructions:[...receipt.transaction.message.instructions,{programId:SystemProgram.programId.toBase58(),parsed:{type:'transfer'}}]}}};
+    if(closed)await assert.rejects(exitRecord(signature,reader(swap,smuggled)),/close format/);
     assert.equal(record.source,source);assert.equal(record.amount,'1000');assert.equal(record.netSolChangeLamports,destination===wallet?'2069251':'29971');
     if(closed){
       assert.equal(r.closeStatus,'closed-by-swap');assert.equal(r.closeDestination,destination);

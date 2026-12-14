@@ -6,7 +6,7 @@ const {createRequire}=require('node:module');
 const {join}=require('node:path');
 const assert=require('node:assert/strict');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const {Keypair,PublicKey,Transaction,TransactionInstruction,SystemProgram}=createRequire(join(__dirname,'..','package.json'))('@solana/web3.js');
+const {ComputeBudgetProgram,Keypair,PublicKey,TransactionInstruction,TransactionMessage,VersionedTransaction}=createRequire(join(__dirname,'..','package.json'))('@solana/web3.js');
 
 const base=process.env.LAST_BID_TEST_URL||'http://127.0.0.1:3000';
 const MEMO=new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
@@ -25,10 +25,9 @@ const order={evidence,evidenceHash,market:null,archived:false,transaction:'AA=='
 const saved={row,order,swapSignature,wallet:owner.publicKey.toBase58()};
 
 function receiptBase64(){
-  const tx=new Transaction({feePayer:owner.publicKey,recentBlockhash:blockhash});
-  tx.add(new TransactionInstruction({programId:MEMO,keys:[{pubkey:owner.publicKey,isSigner:true,isWritable:false}],
-    data:Buffer.from('last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+source.toBase58())}));
-  return tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64');
+  const memo=new TransactionInstruction({programId:MEMO,keys:[{pubkey:owner.publicKey,isSigner:true,isWritable:false}],
+    data:Buffer.from('last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+source.toBase58())});
+  return Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:owner.publicKey,recentBlockhash:blockhash,instructions:[memo]}).compileToV0Message()).serialize()).toString('base64');
 }
 function encode58(bytes){let n=0n;for(const b of bytes)n=n*256n+BigInt(b);let s='';while(n>0n){s=b58[Number(n%58n)]+s;n/=58n;}return s;}
 const rpcResult=(id,result)=>({jsonrpc:'2.0',id,result});
@@ -62,11 +61,14 @@ async function scenario(browser,name,{history,devnet=false}){
   const signRequests=[],calls={receipt:0,rpc:[]},pageErrors=[];let lastSignature='';
   page.on('pageerror',e=>pageErrors.push(String(e)));
   await page.exposeFunction('__walletSign',b64=>{
-    const tx=Transaction.from(Buffer.from(b64,'base64'));
-    signRequests.push(tx.instructions.length);
-    tx.partialSign(owner);
-    lastSignature=encode58(tx.signature);
-    return tx.serialize().toString('base64');
+    // Like Phantom, add priority-fee instructions before signing; the page must accept only that.
+    const asked=TransactionMessage.decompile(VersionedTransaction.deserialize(Buffer.from(b64,'base64')).message);
+    signRequests.push(asked.instructions.length);
+    const tx=new VersionedTransaction(new TransactionMessage({payerKey:asked.payerKey,recentBlockhash:asked.recentBlockhash,
+      instructions:[ComputeBudgetProgram.setComputeUnitLimit({units:30000}),ComputeBudgetProgram.setComputeUnitPrice({microLamports:1000}),...asked.instructions]}).compileToV0Message());
+    tx.sign([owner]);
+    lastSignature=encode58(tx.signatures[0]);
+    return Buffer.from(tx.serialize()).toString('base64');
   });
   await page.addInitScript(walletScript(owner.publicKey.toBase58(),[...owner.publicKey.toBytes()]));
   await page.addInitScript(([key,value])=>{if(!localStorage.getItem(key))localStorage.setItem(key,value);},['last-bid:unfinished-exit',JSON.stringify(saved)]);

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {PublicKey,SystemProgram,Transaction,TransactionInstruction,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
-import {inspectExitSwap,inspectExitReceipt,exitEvidenceHash} from '../ui/wallet.ts';
+import {ComputeBudgetProgram,Keypair,PublicKey,SystemProgram,TransactionInstruction,TransactionMessage,VersionedMessage,VersionedTransaction} from '@solana/web3.js';
+import {inspectExitSwap,inspectExitReceipt,exitEvidenceHash,checkSignedReceipt,checkSignedV0,describeDifference} from '../ui/wallet.ts';
 import {hash} from '../../src/core.ts';
 
 // Structural fixtures only; no keys, signatures or network.
@@ -16,14 +16,14 @@ const v0=(payer:PublicKey,extraSigner?:PublicKey)=>{
   if(extraSigner)ix.keys[1].isSigner=true;
   return Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash:blockhash,instructions:[ix]}).compileToV0Message()).serialize()).toString('base64');
 };
-const receipt=(mutate:(close:TransactionInstruction,memo:TransactionInstruction,tx:Transaction)=>void=()=>{})=>{
+const v0Receipt=(payer:PublicKey,instructions:TransactionInstruction[])=>Buffer.from(new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash:blockhash,instructions}).compileToV0Message()).serialize()).toString('base64');
+const receipt=(mutate:(close:TransactionInstruction,memo:TransactionInstruction,opts:{payer:PublicKey})=>void=()=>{})=>{
   const close=new TransactionInstruction({programId:TOKEN,data:Buffer.from([9]),keys:[{pubkey:source,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:false,isWritable:true},{pubkey:wallet,isSigner:true,isWritable:false}]});
   const memo=new TransactionInstruction({programId:MEMO,data:Buffer.from('last-bid:exit:v1:'+evidenceHash+':'+swapSignature),keys:[{pubkey:wallet,isSigner:true,isWritable:false}]});
-  const tx=new Transaction({feePayer:wallet,blockhash,lastValidBlockHeight:10});
-  mutate(close,memo,tx);
-  return tx.add(close,memo).serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64');
+  const opts={payer:wallet};
+  mutate(close,memo,opts);
+  return v0Receipt(opts.payer,[close,memo]);
 };
-
 test('the swap must be paid and signed only by the connected wallet',()=>{
   assert.equal(inspectExitSwap(v0(wallet),wallet.toBase58()).message.staticAccountKeys[0].toBase58(),wallet.toBase58());
   assert.throws(()=>inspectExitSwap(v0(other),wallet.toBase58()));
@@ -32,12 +32,12 @@ test('the swap must be paid and signed only by the connected wallet',()=>{
 
 test('the receipt may only close the sold account back to the wallet and write the reviewed memo',()=>{
   const ok=inspectExitReceipt(receipt(),wallet.toBase58(),source.toBase58(),evidenceHash,swapSignature);
-  assert.equal(ok.instructions.length,2);
+  assert.equal(ok.version,0);assert.equal(ok.message.compiledInstructions.length,2);
   const args=[wallet.toBase58(),source.toBase58(),evidenceHash,swapSignature] as const;
   assert.throws(()=>inspectExitReceipt(receipt(c=>{c.keys[1].pubkey=other;}),...args));
   assert.throws(()=>inspectExitReceipt(receipt(c=>{c.data=Buffer.from([3]);}),...args));
   assert.throws(()=>inspectExitReceipt(receipt((c,m)=>{m.data=Buffer.from('last-bid:exit:v1:'+'00'.repeat(32)+':'+swapSignature);}),...args));
-  assert.throws(()=>inspectExitReceipt(receipt((c,m,t)=>{t.feePayer=other;}),...args));
+  assert.throws(()=>inspectExitReceipt(receipt((c,m,o)=>{o.payer=other;}),...args));
   assert.throws(()=>inspectExitReceipt(receipt(),wallet.toBase58(),other.toBase58(),evidenceHash,swapSignature));
 });
 
@@ -171,12 +171,109 @@ test('a swap-closed receipt contains only the exact source-bound memo',()=>{
   const args=[wallet.toBase58(),source.toBase58(),evidenceHash,swapSignature] as const;
   const make=(body='last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+source.toBase58(),extra=false)=>{
     const memo=new TransactionInstruction({programId:MEMO,data:Buffer.from(body),keys:[{pubkey:wallet,isSigner:true,isWritable:false}]});
-    const tx=new Transaction({feePayer:wallet,blockhash,lastValidBlockHeight:10}).add(memo);
-    if(extra)tx.add(SystemProgram.transfer({fromPubkey:wallet,toPubkey:other,lamports:1}));
-    return tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64');
+    return v0Receipt(wallet,extra?[memo,SystemProgram.transfer({fromPubkey:wallet,toPubkey:other,lamports:1})]:[memo]);
   };
-  assert.equal(inspectExitReceipt(make(),...args).instructions.length,1);
+  assert.equal(inspectExitReceipt(make(),...args).message.compiledInstructions.length,1);
   assert.throws(()=>inspectExitReceipt(make('last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+other.toBase58()),...args));
   assert.throws(()=>inspectExitReceipt(make(undefined,true),...args));
   assert.throws(()=>inspectExitReceipt(make('last-bid:exit:v1:'+evidenceHash+':'+swapSignature),...args));
+});
+
+// A mock wallet: it signs with a throwaway test key whatever message it decides to return.
+const holder=Keypair.generate(),holderKey=holder.publicKey;
+const LIGHTHOUSE=new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
+const reviewedIx=(closed=false)=>{
+  const memo=new TransactionInstruction({programId:MEMO,data:Buffer.from(closed?'last-bid:exit:v2:'+evidenceHash+':'+swapSignature+':'+source.toBase58():'last-bid:exit:v1:'+evidenceHash+':'+swapSignature),keys:[{pubkey:holderKey,isSigner:true,isWritable:false}]});
+  if(closed)return [memo];
+  return [new TransactionInstruction({programId:TOKEN,data:Buffer.from([9]),keys:[{pubkey:source,isSigner:false,isWritable:true},{pubkey:holderKey,isSigner:false,isWritable:true},{pubkey:holderKey,isSigner:true,isWritable:false}]}),memo];
+};
+const unsignedReceipt=(ixs=reviewedIx(),hash=blockhash,payer=holderKey)=>new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash:hash,instructions:ixs}).compileToV0Message());
+const walletSigns=(tx:VersionedTransaction)=>{const out=VersionedTransaction.deserialize(tx.serialize());out.sign([holder]);return out;};
+const lighthouse=()=>new TransactionInstruction({programId:LIGHTHOUSE,data:Buffer.from([5,1,2,3]),keys:[{pubkey:source,isSigner:false,isWritable:false}]});
+const priority=(units=60000,price=5000)=>[ComputeBudgetProgram.setComputeUnitLimit({units}),ComputeBudgetProgram.setComputeUnitPrice({microLamports:price})];
+const receiptArgs=()=>[holderKey.toBase58(),source.toBase58(),evidenceHash,swapSignature] as const;
+
+test('a wallet that adds priority-fee instructions is named by the strict check and accepted by the receipt check',async()=>{
+  const review=inspectExitReceipt(unsignedReceipt().serialize().length?Buffer.from(unsignedReceipt().serialize()).toString('base64'):'',...receiptArgs());
+  const reviewed=review.message.serialize();
+  assert.equal(inspectExitReceipt(Buffer.from(review.serialize()).toString('base64'),...receiptArgs()).version,0);
+  // Unchanged: both checks pass.
+  await checkSignedReceipt(reviewed,walletSigns(review),holderKey.toBase58());
+  const adjusted=walletSigns(unsignedReceipt([...priority(),...reviewedIx(),lighthouse()]));
+  // The strict sale check refuses, and its message says what differs.
+  await assert.rejects(checkSignedV0(reviewed,adjusted,holderKey.toBase58()),(e:Error)=>
+    /^The wallet returned a different transaction \(/.test(e.message)&&/programs added: ComputeBudget \(ComputeBudget1111/.test(e.message)&&/Lighthouse \(L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95\)/.test(e.message)&&/Nothing sent\.$/.test(e.message));
+  const r=await checkSignedReceipt(reviewed,adjusted,holderKey.toBase58());
+  assert.deepEqual(r,{added:[r!.added[0],r!.added[1],r!.added[2]]});
+  assert.equal(r!.added.length,3);
+  // The signed bytes are still a single-signer v0 message with the reviewed close and memo.
+  const sent=VersionedTransaction.deserialize(adjusted.serialize());
+  assert.equal(sent.message.header.numRequiredSignatures,1);
+  const swapClosed=unsignedReceipt(reviewedIx(true));
+  await checkSignedReceipt(swapClosed.message.serialize(),walletSigns(unsignedReceipt([...priority(),...reviewedIx(true)])),holderKey.toBase58());
+});
+
+test('describeDifference names the fee payer, blockhash and program changes',()=>{
+  const base=unsignedReceipt().message.serialize();
+  const text=(tx:VersionedTransaction)=>describeDifference(base,tx.message);
+  assert.match(text(unsignedReceipt(reviewedIx(),pk('bh2').toBase58())),/blockhash .* became /);
+  assert.match(text(unsignedReceipt(reviewedIx(),blockhash,other)),/fee payer /);
+  assert.match(text(unsignedReceipt([...priority(),...reviewedIx()])),/programs added: ComputeBudget/);
+  assert.match(text(unsignedReceipt([reviewedIx()[1]])),/programs removed: Token \(TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA\)/);
+  assert.match(describeDifference(base,new Uint8Array([1,2,3])),/could not be read/);
+});
+
+test('the receipt check refuses every change except added priority-fee and Lighthouse instructions',async()=>{
+  const reviewed=unsignedReceipt().message.serialize(),w=holderKey.toBase58();
+  const refuse=async(tx:VersionedTransaction,pattern=/different transaction|signature/)=>
+    assert.rejects(checkSignedReceipt(reviewed,tx,w),pattern);
+  const [close,memo]=reviewedIx();
+  const wrongMemo=new TransactionInstruction({programId:MEMO,data:Buffer.from('last-bid:exit:v1:'+'00'.repeat(32)+':'+swapSignature),keys:memo.keys});
+  const steal=new TransactionInstruction({programId:TOKEN,data:Buffer.from([9]),keys:[close.keys[0],{pubkey:other,isSigner:false,isWritable:true},close.keys[2]]});
+  const transfer=SystemProgram.transfer({fromPubkey:holderKey,toPubkey:other,lamports:1});
+  await refuse(walletSigns(unsignedReceipt([...priority(),close,wrongMemo])),/memo|different transaction/);
+  await refuse(walletSigns(unsignedReceipt([...priority(),steal,memo])));
+  await refuse(walletSigns(unsignedReceipt([...priority(),close,memo,transfer])),/programs added: .*System \(1111/);
+  await refuse(walletSigns(unsignedReceipt([...priority(),memo])),/programs removed/);
+  await refuse(walletSigns(unsignedReceipt([...priority(),memo,close])));
+  await refuse(walletSigns(unsignedReceipt([...priority(),...reviewedIx()],pk('bh2').toBase58())),/blockhash/);
+  await refuse(walletSigns(unsignedReceipt([...priority(),...reviewedIx()],blockhash,other)),/fee payer|different transaction/);
+  // Unsigned, or with a signature that does not verify.
+  await refuse(unsignedReceipt([...priority(),...reviewedIx()]),/signature missing/);
+  const forged=walletSigns(unsignedReceipt([...priority(),...reviewedIx()]));forged.signatures[0][5]^=1;
+  await refuse(forged,/signature verification failed/);
+  // Priority fee above 0.001 SOL, a duplicate limit, and a ComputeBudget heap request.
+  await refuse(walletSigns(unsignedReceipt([...priority(1_400_000,2_000_000),...reviewedIx()])),/priority fee above/);
+  await refuse(walletSigns(unsignedReceipt([priority()[0],priority()[0],...reviewedIx()])),/unsupported ComputeBudget/);
+  await refuse(walletSigns(unsignedReceipt([ComputeBudgetProgram.requestHeapFrame({bytes:65536}),...reviewedIx()])),/unsupported ComputeBudget/);
+  // A wallet that returns a legacy transaction is not accepted.
+  const legacy=new (await import('@solana/web3.js')).Transaction({feePayer:holderKey,blockhash,lastValidBlockHeight:1}).add(...reviewedIx());
+  legacy.sign(holder);
+  await assert.rejects(checkSignedReceipt(reviewed,legacy as never,w));
+  // A Lighthouse instruction whose signer is not the wallet cannot be signed by it.
+  const evil=new TransactionInstruction({programId:LIGHTHOUSE,data:Buffer.from([1]),keys:[{pubkey:other,isSigner:true,isWritable:false}]});
+  await refuse(walletSigns(unsignedReceipt([evil,...reviewedIx()])),/signers 1 became 2|different transaction/);
+  // Too many Lighthouse instructions.
+  await refuse(walletSigns(unsignedReceipt([...Array.from({length:9},lighthouse),...reviewedIx()])));
+});
+
+test('the RPC relay carries a wallet-adjusted receipt and nothing wider',async()=>{
+  const {rpcProxy}=await import('../lib/server/rpc-proxy.ts');
+  const send=async(tx:VersionedTransaction)=>{
+    const encoded=Buffer.from(tx.serialize()).toString('base64');
+    let forwarded=false;
+    const res=await rpcProxy(new Request('https://last-bid.test/api/rpc',{method:'POST',headers:{origin:'https://last-bid.test'},
+      body:JSON.stringify({method:'sendTransaction',params:[encoded,{encoding:'base64'}]})}),'https://rpc.example',async()=>{forwarded=true;return Response.json({result:'mock'});},'https://last-bid.test');
+    assert.equal(res.status===200,forwarded);
+    return res.status===200;
+  };
+  const transfer=SystemProgram.transfer({fromPubkey:holderKey,toPubkey:other,lamports:1});
+  assert.equal(await send(walletSigns(unsignedReceipt([...priority(),...reviewedIx(),lighthouse()]))),true);
+  assert.equal(await send(walletSigns(unsignedReceipt([...priority(),...reviewedIx(true),lighthouse()]))),true);
+  // Lighthouse alone, or beside a transfer, or with a memo that is not a Last Bid receipt, stays refused.
+  assert.equal(await send(walletSigns(unsignedReceipt([lighthouse(),transfer]))),false);
+  assert.equal(await send(walletSigns(unsignedReceipt([lighthouse(),...reviewedIx(),transfer]))),false);
+  const plainMemo=new TransactionInstruction({programId:MEMO,data:Buffer.from('hello'),keys:[]});
+  assert.equal(await send(walletSigns(unsignedReceipt([lighthouse(),plainMemo]))),false);
+  assert.equal(await send(walletSigns(unsignedReceipt([lighthouse(),...reviewedIx(),...reviewedIx(true)]))),false);
 });
