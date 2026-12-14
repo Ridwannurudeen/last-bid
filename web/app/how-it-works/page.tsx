@@ -7,7 +7,7 @@ export default function HowItWorks() {
   return <main id="main">
     <section className="about"><div className="shell about-inner">
       <div className="about-copy"><p className="micro section-index">ABOUT</p><h1 className="page-title">Why check before you burn</h1>
-        <p>Wallet cleaners burn tokens they call dead. Last Bid asks Jupiter for a live bid on the exact balance first, simulates the sale, and shows what selling returns compared with burning. If you sell, you can get an on-chain receipt for the sale and the account closure.</p>
+        <p>Wallet cleaners burn tokens they call dead. Last Bid asks Jupiter for a live bid on the exact balance first, simulates the sale, and shows what selling returns compared with burning. Selling is still preferred when it beats burning, and if you sell, you can get an on-chain receipt for the sale and the account closure; if you choose to burn instead, an optional burn-and-close transaction burns the balance, closes the account, returns the deposit to the holder, and writes a Last Bid memo receipt.</p>
         <div className="hero-actions"><Link className="primary" href="/check">Check a wallet</Link></div></div>
       <div className="graphic-wrap"><MarketGraphic/><p className="micro">ILLUSTRATION ONLY</p></div>
     </div></section>
@@ -22,7 +22,7 @@ export default function HowItWorks() {
         <li><strong>Ask for a bid.</strong> Up to eight selected balances are checked one at a time. Each asks Jupiter Swap v2 for an order to SOL for the entire raw balance with the holder as taker. JupiterZ is excluded because it needs a market maker&apos;s co-signature.</li>
         <li><strong>Count the fees.</strong> Only holder-paid charges count. An unknown payer on a positive fee counts provisionally. Missing amounts or incomplete fees prevent a clear verdict. The unsigned sale must empty or close the exact source account, and a failed simulation blocks the sale.</li>
         <li><strong>Compare with burning.</strong> Selling plus a receipt is compared with burning and closing. Each path budgets one 5,000-lamport signature beyond any swap, and the original account deposit cancels if it returns to the holder. Unrelated refunds are stripped out. When attribution fails, no win is counted.</li>
-        <li><strong>Read the verdict.</strong> Sell, Burn, Tie, Depends on the fill (the minimum could erase the margin), Can&apos;t say, or Failed sale. The app never burns tokens.</li>
+        <li><strong>Read the verdict.</strong> Sell, Burn, Tie, Depends on the fill (the minimum could erase the margin), Can&apos;t say, or Failed sale. Selling is still preferred when it beats burning; if you choose to burn instead, Burn &amp; get record is an optional single transaction (burn, close, and Last Bid memo) that returns the deposit to the holder.</li>
       </ol>
     </section>
 

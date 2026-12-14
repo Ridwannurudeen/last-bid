@@ -25,13 +25,13 @@ export default function Landing() {
           <div><dt>Burn</dt><dd>When selling would lose SOL after fees, or when no buyer exists.</dd></div>
           <div><dt>Keep and reclaim the extra deposit</dt><dd>Withdraw the surplus SOL from older accounts while keeping your tokens intact.</dd></div></dl></div>
       </div>
-      <p className="fine">Every completed sale also produces <Link href="/receipts">dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</Link></p>
+      <p className="fine">Every completed sale or optional Last Bid burn-and-close also produces <Link href="/receipts">dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</Link></p>
     </section>
 
     <section className="shell landing-section" aria-labelledby="buad-title">
       <p className="micro section-index">PROOF CASE · BUAD (THE BULL TOAD)</p>
       <h2 id="buad-title">A shortcut said sell. Last Bid said burn.</h2>
-      <p>From a 14 Dec 2026 check (nothing was sold): another tool saw a positive wallet balance change and told the holder to sell. Most of that SOL came from closing an unrelated reward account, not from the token buyer. Once Last Bid separated that refund and counted the receipt fee, selling actually lost SOL compared with burning.</p>
+      <p>From a 13 Dec 2026 check (nothing was sold): another tool saw a positive wallet balance change and told the holder to sell. Most of that SOL came from closing an unrelated reward account, not from the token buyer. Once Last Bid separated that refund and counted the receipt fee, selling actually lost SOL compared with burning.</p>
       <details className="verdict-details"><summary>See the numbers</summary>
         <div className="proof-grid">
           <div className="proof-card"><h3>The shortcuts (lamports)</h3><dl>
