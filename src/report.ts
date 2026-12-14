@@ -170,8 +170,8 @@ export function reportCsv(report:Report){
 // changes in lamports. Fiat values are added later from time-stamped CoinGecko
 // reference prices and are always labelled as estimates.
 type ExitSide={feeLamports:string;solChangeLamports:string;at:string|null};
-export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;swap:ExitSide&{otherRefundLamports?:string|null;otherRefundPump?:boolean};close:ExitSide;netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
-export type BurnReceipt={kind:'last-bid-burn';cluster:'mainnet-beta';signature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;depositReturnedLamports:string;burn:ExitSide;netSolChangeLamports:string};
+export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;decimals?:number;evidenceHash:string;swap:ExitSide&{otherRefundLamports?:string|null;otherRefundPump?:boolean};close:ExitSide;netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
+export type BurnReceipt={kind:'last-bid-burn';cluster:'mainnet-beta';signature:string;wallet:string;source:string;mint:string;amount:string;decimals?:number;evidenceHash:string;depositReturnedLamports:string;burn:ExitSide;netSolChangeLamports:string};
 export type DisposalReceipt=ExitReceipt|BurnReceipt;
 export type EvidenceState='matched'|'not-found'|'not-archived';
 const signedInt=(v:unknown)=>typeof v==='string'&&/^-?\d{1,20}$/.test(v);
@@ -192,7 +192,7 @@ export type ExitAmounts={
   depositAt:'sale'|'receipt';
 };
 export type UserBasisInput={micros:string;currency:Currency;acquiredAt?:string|null};
-export type EstimateBasisInput={usdMicros:string;acquiredAt?:string|null};
+export type EstimateBasisInput={usdMicros:string;acquiredAt?:string|null;currency?:Currency;micros?:string};
 export type ExitFiatInput={currency:Currency;amounts:ExitAmounts;saleRef:RefPrice|null;receiptRef:RefPrice|null;
   // A buy into this exact account that was confirmed and recorded in the hash-matched evidence, in USD micros.
   basis:{usdMicros:string;signature:string}|null;
@@ -225,13 +225,17 @@ export function exitFiat(r:DisposalReceipt,input:ExitFiatInput){
   const saleFee=value(a.saleFee,'sale'),receiptFee=value(a.receiptFee,'receipt'),deposit=value(a.deposit,a.depositAt);
   const confirmedOk=input.basis!==null&&currency==='usd'&&raw(input.basis.usdMicros)&&SIG.test(input.basis.signature);
   const userOk=!confirmedOk&&!!input.userBasis&&input.userBasis.currency===currency&&raw(input.userBasis.micros);
-  const estOk=!confirmedOk&&!userOk&&!!input.estimateBasis&&currency==='usd'&&raw(input.estimateBasis.usdMicros)&&input.estimateBasis.usdMicros!=='0';
+  const estInput=input.estimateBasis;
+  const estValue=estInput?.currency&&estInput.currency!=='usd'
+    ?(estInput.currency===currency&&raw(estInput.micros)&&estInput.micros!=='0'?estInput.micros!:null)
+    :(currency==='usd'&&estInput&&raw(estInput.usdMicros)&&estInput.usdMicros!=='0'?estInput.usdMicros:null);
+  const estOk=!confirmedOk&&!userOk&&estValue!==null;
   const basis=confirmedOk?
     {status:'confirmed' as BasisStatus,valueMicros:input.basis!.usdMicros,signature:input.basis!.signature,acquiredAt:null as string|null,reason:'Confirmed buy into this exact account, recorded in the hash-matched evidence.'}:
     userOk?
     {status:'entered by you' as BasisStatus,valueMicros:input.userBasis!.micros,signature:null,acquiredAt:input.userBasis!.acquiredAt??null,reason:'Cost basis entered by you in the browser.'}:
     estOk?
-    {status:'estimate' as BasisStatus,valueMicros:input.estimateBasis!.usdMicros,signature:null,acquiredAt:input.estimateBasis!.acquiredAt??null,reason:'Estimated from CoinGecko wallet history (not exact-account verified).'}:
+    {status:'estimate' as BasisStatus,valueMicros:estValue!,signature:null,acquiredAt:estInput!.acquiredAt??null,reason:'Estimated from CoinGecko wallet history (not exact-account verified).'}:
     {status:'unknown' as BasisStatus,valueMicros:null,signature:null,acquiredAt:null as string|null,
       reason:input.basis!==null&&currency!=='usd'?'A confirmed buy is recorded in USD only. It is not converted to '+currency.toUpperCase()+'.':
         input.userBasis&&input.userBasis.currency!==currency?'Entered cost basis is in '+input.userBasis.currency.toUpperCase()+', not '+currency.toUpperCase()+'.':

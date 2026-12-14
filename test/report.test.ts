@@ -304,7 +304,7 @@ test('mainnet disposal exports compute CoinGecko fiat lines, packet totals, unav
     let calls=0;
     return ()=>new MarketSources('fixture-key',async url=>{
       calls++;
-      if(dropAfter1&&calls>2)return Response.json({prices:[]});
+      if(dropAfter1&&calls>1)return Response.json({prices:[]});
       const cur=new URL(url).searchParams.get('vs_currency');
       const px=cur==='eur'?180:cur==='gbp'?150:200;
       return Response.json({prices:[[cgSale,px],[cgClose,px]]});
@@ -410,4 +410,74 @@ test('burn disposal records, user-entered/estimate cost basis, and Form 8949-sty
   const wPdf=Buffer.from(await (await post('8949-pdf')).arrayBuffer()).toString('ascii');
   assert.match(wPdf,/FORM 8949-STYLE WORKSHEET/);
   assert.match(wPdf,/Worksheet for your tax adviser\. Not a filed form\. Not tax advice\./);
+});
+
+test('export-time CoinGecko walletEstimate populates estimate basis without overwriting confirmed or user basis',async()=>{
+  const {reportHandler}=await import('../web/lib/server/report-handler.ts');
+  const sigA='a'.repeat(88),sigB='b'.repeat(88),buySig='c'.repeat(88);
+  const {wallet,source,mint}=exitEvidence;
+  const evA={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet,source,mint,amount:'1000',quote:{venue:'jupiter'}};
+  const evB={...evA,accountDepositLamports:'2039280',costBasis:{confirmedPurchase:{sourceAccount:source,amount:'1000',usdMicros:'120000',signature:buySig}}};
+  const recA={...exitRead({signature:sigA,evidenceHash:hash(evA),
+    swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T12:00:00.000Z',otherRefundLamports:'0',otherRefundPump:false},
+    close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'}),decimals:3};
+  const recB={...exitRead({signature:sigB,evidenceHash:hash(evB),
+    swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T12:00:00.000Z',otherRefundLamports:'0',otherRefundPump:false},
+    close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'}),decimals:3};
+  const cgTime=Date.parse('2026-12-11T11:55:00.000Z');
+  const buyTime='2026-12-01T10:00:00.000Z';
+  const fxTime=Date.parse('2026-12-01T00:00:00.000Z');
+  const fetcher=async(url:string)=>{
+    if(url.includes('/market_chart/range')){
+      const isEur=url.includes('vs_currency=eur');
+      if(url.includes(String(Math.floor(fxTime/1000))))return Response.json({prices:[[fxTime,isEur?100:200]]});
+      return Response.json({prices:[[cgTime,isEur?100:200]]});
+    }
+    if(url.includes('/wallets/'+wallet+'/trades')){
+      const u=new URL(url);
+      const from=Number(u.searchParams.get('from'))*1000,to=Number(u.searchParams.get('to'))*1000+999;
+      const rows=[
+        {attributes:{tx_hash:buySig,tx_from_address:wallet,from_token_address:'So11111111111111111111111111111111111111112',to_token_address:mint,from_token_amount:'0.001',to_token_amount:'1',block_timestamp:buyTime,block_number:100,is_anomalous:false,volume_in_usd:'0.50'}},
+        {attributes:{tx_hash:recA.swapSignature,tx_from_address:wallet,from_token_address:mint,to_token_address:'So11111111111111111111111111111111111111112',from_token_amount:'1',to_token_amount:'0.001',block_timestamp:'2026-12-11T12:00:00.000Z',block_number:200,is_anomalous:false,volume_in_usd:'0.20'}},
+      ].filter(r=>{const ms=Date.parse(r.attributes.block_timestamp);return ms>=from&&ms<=to;});
+      return Response.json({data:rows,meta:{next_cursor:null}});
+    }
+    if(url.includes('/pnl'))return Response.json({data:{id:wallet,type:'wallet_pnl',attributes:{wallet_address:wallet,networks:[{network:'solana'}],token_stats:[]}}});
+    return Response.json({});
+  };
+  const h=reportHandler({
+    getEvidence:async id=>id===hash(evA)?evA:id===hash(evB)?evB:null,
+    exits:{read:async s=>s===sigA?recA:recB,durable:()=>true},
+    newMarket:()=>new MarketSources('fixture-key',fetcher),
+  });
+  const resUsd=await (await h(new Request('http://localhost/api/report',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({cluster:'mainnet-beta',currency:'usd',format:'json',signatures:[sigA,sigB],useEstimate:true}),
+  }))).json();
+  assert.equal(resUsd.records[0].fiat.basis.status,'estimate');
+  assert.equal(resUsd.records[0].fiat.basis.valueMicros,'500000');
+  assert.equal(resUsd.records[0].fiat.basis.acquiredAt,'2026-12-01');
+  assert.ok(resUsd.records[0].fiat.gainLossBeforeFeesMicros!==null);
+  assert.equal(resUsd.records[1].fiat.basis.status,'confirmed');
+  assert.equal(resUsd.records[1].fiat.basis.valueMicros,'120000');
+
+  const resEur=await (await h(new Request('http://localhost/api/report',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({cluster:'mainnet-beta',currency:'eur',format:'json',signatures:[sigA],useEstimate:true}),
+  }))).json();
+  assert.equal(resEur.records[0].fiat.basis.status,'estimate');
+  assert.equal(resEur.records[0].fiat.basis.valueMicros,'250000');
+  assert.ok(resEur.records[0].fiat.gainLossBeforeFeesMicros!==null);
+});
+
+test('settle() deduplicates 5 timestamps in the same UTC hour to 1 market_chart/range call',async()=>{
+  let rangeCalls=0;
+  const hourStart=Date.parse('2026-12-11T12:00:00.000Z');
+  const market=new MarketSources('fixture-key',async url=>{
+    if(url.includes('/market_chart/range'))rangeCalls++;
+    return Response.json({prices:[[hourStart,200]]});
+  });
+  const results=await Promise.all([0,5,15,30,55].map(min=>market.settle(hourStart+min*60_000,'usd')));
+  assert.equal(rangeCalls,1);
+  assert.ok(results.every(r=>r?.priceMicros==='200000000'));
 });

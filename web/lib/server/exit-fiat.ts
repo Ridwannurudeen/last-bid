@@ -51,22 +51,30 @@ export async function exitFiatInput(
   opts?:{userBasis?:UserBasisInput|null;useEstimate?:boolean},
 ):Promise<ExitFiatInput>{
   const settle=async(at:string|null)=>{const t=parseIso(at);return t===null?null:market.settle(t,currency);};
+  const basis=confirmedBasis(r,order);
+  const userBasis=opts?.userBasis??null;
+  const hasUserBasis=!!userBasis&&userBasis.currency===currency&&raw(userBasis.micros);
+  const resolveEstimate=async():Promise<EstimateBasisInput|null>=>{
+    if(!opts?.useEstimate||basis||hasUserBasis)return null;
+    const stored=currency==='usd'?estimatedBasis(r,order):null;
+    if(stored)return stored;
+    const decimals=typeof r.decimals==='number'?r.decimals:(typeof order?.decimals==='number'?order.decimals:null);
+    return market.walletEstimate(r,decimals,currency);
+  };
   // Prices are fetched one after another so the bounded data budget is spent in a fixed order.
   if(r.kind==='last-bid-burn'){
     const burnRef=await settle(r.burn.at);
+    const estimateBasis=await resolveEstimate();
     return {
       currency,amounts:exitAmounts(r,order),saleRef:burnRef,receiptRef:burnRef,
-      basis:confirmedBasis(r,order),
-      userBasis:opts?.userBasis??null,
-      estimateBasis:opts?.useEstimate?estimatedBasis(r,order):null,
+      basis,userBasis,estimateBasis,
     };
   }
   const saleRef=await settle(r.swap.at);
   const receiptRef=r.close.at===r.swap.at?saleRef:await settle(r.close.at);
+  const estimateBasis=await resolveEstimate();
   return {
     currency,amounts:exitAmounts(r,order),saleRef,receiptRef,
-    basis:confirmedBasis(r,order),
-    userBasis:opts?.userBasis??null,
-    estimateBasis:opts?.useEstimate?estimatedBasis(r,order):null,
+    basis,userBasis,estimateBasis,
   };
 }

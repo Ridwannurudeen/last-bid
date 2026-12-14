@@ -1365,6 +1365,7 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
       source: memoSource,
       mint: before.mint as string,
       amount: before.uiTokenAmount.amount as string,
+      ...(Number.isInteger(before.uiTokenAmount.decimals) ? { decimals: before.uiTokenAmount.decimals as number } : {}),
       evidenceHash,
       depositReturnedLamports: String(close.meta.preBalances[index]),
       burn: c,
@@ -1436,6 +1437,7 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     ...(closed ? { closeStatus: "closed-by-swap" as const, closeDestination: closed.destination as string } : {}),
     mint: before.mint as string,
     amount: before.uiTokenAmount.amount as string,
+    ...(Number.isInteger(before.uiTokenAmount.decimals) ? { decimals: before.uiTokenAmount.decimals as number } : {}),
     evidenceHash,
     swap: {
       ...s,

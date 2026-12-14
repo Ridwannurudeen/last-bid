@@ -74,7 +74,7 @@ export function coinHistory(net:Net,wallet:string,windows=3):Promise<Awaited<Ret
 }
 export async function fetchCoinHistory(net:Net,wallet:string,windows=3,now=Date.now()-INDEX_CLOCK_ALLOWANCE_MS) {
   const ranges=walletTradeWindows(now,windows);
-  if(!net.credentials)return {complete:false,trades:[],pnl:'not requested: Analyst access needed',sources:[],coverage:[]};
+  if(!net.credentials)return {complete:false,trades:[] as any[],pnl:'not requested: Analyst access needed',sources:[],coverage:[]};
   const within=async(range:{from:string;to:string})=>{
     const seen=new Set<string>();const sources:string[]=[];const rows:any[]=[];
     let cursor:string|null=null,complete=false;

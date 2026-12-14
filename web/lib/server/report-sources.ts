@@ -1,6 +1,8 @@
-import {micros,pubkey} from '../../../src/core.ts';
+import {micros,pubkey,raw} from '../../../src/core.ts';
+import {coinHistory,indexedRows} from '../../../src/history.ts';
+import {Net} from '../../../src/providers.ts';
 import {parseIso,receiptLots,verifiedEvidence} from '../../../src/report.ts';
-import type {Currency,ChainReceipt,RefPrice} from '../../../src/report.ts';
+import type {Currency,ChainReceipt,DisposalReceipt,EstimateBasisInput,RefPrice} from '../../../src/report.ts';
 import {coingeckoBudget} from './coingecko-budget.ts';
 
 const HOST='https://pro-api.coingecko.com/api/v3';
@@ -45,29 +47,38 @@ export class MarketSources{
   private readonly key:string|undefined; private readonly fetcher:Fetcher;
   private readonly admit:(signal:AbortSignal)=>Promise<boolean>;
   private readonly deadline=Date.now()+18_000; private budget=23;
+  private readonly walletHistories=new Map<string,Promise<Awaited<ReturnType<typeof coinHistory>>>>();
+  private readonly localCache=new Map<string,Promise<{url:string;body:unknown}>>();
   constructor(key=process.env.COINGECKO_API_KEY,fetcher:Fetcher=fetch,admit=budget){this.key=key;this.fetcher=fetcher;this.admit=admit;}
-  private async get(path:string,params:Record<string,string>){
+  private get(path:string,params:Record<string,string>){
     const url=HOST+path+'?'+new URLSearchParams(params);
-    const prior=this.fetcher===fetch?cache.get(url):undefined;
-    if(prior&&Date.now()-prior.at<5*60_000)return {url,body:prior.body};
-    if(!this.key||this.budget--<=0||this.deadline<=Date.now())return {url,body:null};
-    try{
-      const signal=AbortSignal.timeout(Math.min(4500,Math.max(1,this.deadline-Date.now())));
-      if(!await this.admit(signal))return {url,body:null};
-      const r=await this.fetcher(url,{headers:{'x-cg-pro-api-key':this.key},redirect:'error',cache:'no-store',signal});
-      if(!r.ok)return {url,body:null};
-      const body=await r.json();
-      if(this.fetcher===fetch){
-        if(cache.size>=96)cache.delete(cache.keys().next().value!);
-        cache.set(url,{at:Date.now(),body});
-      }
-      return {url,body};
-    }catch{return {url,body:null};}
+    const inflight=this.localCache.get(url);
+    if(inflight)return inflight;
+    const run=(async()=>{
+      const prior=this.fetcher===fetch?cache.get(url):undefined;
+      if(prior&&Date.now()-prior.at<5*60_000)return {url,body:prior.body};
+      if(!this.key||this.budget--<=0||this.deadline<=Date.now())return {url,body:null};
+      try{
+        const signal=AbortSignal.timeout(Math.min(4500,Math.max(1,this.deadline-Date.now())));
+        if(!await this.admit(signal))return {url,body:null};
+        const r=await this.fetcher(url,{headers:{'x-cg-pro-api-key':this.key},redirect:'error',cache:'no-store',signal});
+        if(!r.ok)return {url,body:null};
+        const body=await r.json();
+        if(this.fetcher===fetch){
+          if(cache.size>=96)cache.delete(cache.keys().next().value!);
+          cache.set(url,{at:Date.now(),body});
+        }
+        return {url,body};
+      }catch{return {url,body:null};}
+    })();
+    this.localCache.set(url,run);
+    return run;
   }
   async settle(at:number,currency:Currency){
     if(!Number.isSafeInteger(at))return null;
-    const from=String(Math.floor((at-5*HOUR)/1000));
-    const to=String(Math.floor(at/1000));
+    const hourBucket=Math.floor(at/HOUR)*HOUR;
+    const from=String(Math.floor((hourBucket-5*HOUR)/1000));
+    const to=String(Math.floor(hourBucket/1000));
     const r=await this.get('/coins/solana/market_chart/range',{vs_currency:currency,from,to,interval:'hourly'});
     return selectPrice(r.body,r.url,at);
   }
@@ -76,6 +87,35 @@ export class MarketSources{
     if(at===null||currency==='usd')return null;
     const [usd,selected]=await Promise.all([this.settle(at,'usd'),this.settle(at,currency)]);
     return usd&&selected&&usd.at===selected.at?{usd,selected}:null;
+  }
+  async walletEstimate(r:DisposalReceipt,decimals:number|null,currency:Currency):Promise<EstimateBasisInput|null>{
+    if(!this.key||decimals===null||!Number.isInteger(decimals)||decimals<0||decimals>18||this.deadline<=Date.now())return null;
+    let pending=this.walletHistories.get(r.wallet);
+    if(!pending){
+      const signal=AbortSignal.timeout(Math.min(10_000,Math.max(1,this.deadline-Date.now())));
+      const net=new Net({COINGECKO_API_KEY:this.key},this.fetcher as typeof fetch,signal,this.admit);
+      pending=coinHistory(net,r.wallet,3).catch(()=>({complete:false,trades:[],pnl:'unavailable',sources:[],coverage:[]}));
+      this.walletHistories.set(r.wallet,pending);
+    }
+    const h=await pending;
+    const disposalAt=parseIso(r.kind==='jupiter-exit'?r.swap.at:r.burn.at);
+    const disposalSig=r.kind==='jupiter-exit'?r.swapSignature:r.signature;
+    const priorTrades=h.trades.filter((x:any)=>{
+      if(x?.tx_hash===r.signature||x?.tx_hash===disposalSig)return false;
+      if(disposalAt!==null){const t=Date.parse(x?.block_timestamp);if(Number.isFinite(t)&&t>disposalAt)return false;}
+      return true;
+    });
+    const rows=indexedRows({...h,trades:priorTrades},r.wallet,{mint:r.mint,decimals},BigInt(r.amount));
+    const est=rows.walletEstimate;
+    if(!est.costMicros||!raw(est.costMicros)||est.costMicros==='0')return null;
+    const acquiredAt=est.lotDates.length===1?est.lotDates[0].slice(0,10):null;
+    if(currency==='usd')return {usdMicros:est.costMicros,acquiredAt};
+    if(!acquiredAt)return null;
+    const fx=await this.dayFx(acquiredAt,currency);
+    if(!fx)return null;
+    const converted=String(BigInt(est.costMicros)*BigInt(fx.selected.priceMicros)/BigInt(fx.usd.priceMicros));
+    if(!raw(converted)||converted==='0')return null;
+    return {usdMicros:est.costMicros,acquiredAt,currency,micros:converted};
   }
   async pool(receipt:ChainReceipt,evidence:any,lots:ReturnType<typeof receiptLots>){
     const lotPool=lots.map(l=>l.pool).find(pubkey);
