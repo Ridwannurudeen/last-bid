@@ -5,11 +5,11 @@
 [Live app](https://lastbid.gudman.xyz) · Demo video: pending <!-- VIDEO-URL --> · [Repository](https://github.com/Ridwannurudeen/last-bid)
 
 **Judge route**
-1. Open the landing page and press **Try a real example** (it opens `/check?example=1`).
-2. Pick **Small markets** to narrow seven balances to two.
+1. Open the landing page (`/`) to see the three measured stakes (`4.685 SOL` ~$269 surplus in the recorded example wallet, BUAD `−144,115` lamports, and up to 50 records per 2026 packet), then press **Try a real example** (it opens `/check?example=1`).
+2. Notice the inline CoinGecko vs. Jupiter badge on each row, then pick **Small markets** to narrow seven balances to two.
 3. Switch back to **All with a buyer**. Expand **3 results where selling wasn't ahead**. Read why **BUAD** says burn, including its pump.fun refund line.
 4. On **Check a wallet** (`/check`), paste any public Solana address and press **Check** for live results. <!-- DEMO-ADDRESS -->
-5. On **Receipts** (`/receipts`), in **Find a completed sale or burn**, enter a receipt signature, or use **All records for a wallet and year** (or paste up to 50 mainnet receipt signatures from the same wallet) in **Year-end packet** to export combined disposal records or a Form 8949-style worksheet CSV/PDF in USD, EUR or GBP with totals (worksheet for your tax adviser; not a filed form; not tax advice). A real example is the [14 Dec 2026 mainnet receipt](https://lastbid.gudman.xyz/receipts?signature=ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba).
+5. On **Receipts** (`/receipts`), in **Find a completed sale or burn**, enter a receipt signature, or under **Year-end packet** click **Load real 2026 mainnet packet** (or use **All records for a wallet and year** / paste up to 50 mainnet receipt signatures from the same wallet). Toggle **Use CoinGecko wallet-estimate basis where available** (`estimate`) or enter browser-only cost basis (`entered by you`), switch USD/EUR/GBP, and export disposal records or a Form 8949-style worksheet CSV/PDF with totals (worksheet for your tax adviser; not a filed form; not tax advice). A real example is the [14 Dec 2026 mainnet receipt](https://lastbid.gudman.xyz/receipts?signature=ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba).
 6. **How it works** (`/how-it-works`) holds the method, the recorded evidence and the limits.
 
 **The CoinGecko moment.** CoinGecko data prioritized seven balances with no reported price on 13 Dec. A burn-if-unpriced rule would skip the check. Jupiter quoted all seven.
@@ -36,7 +36,7 @@ Disagreements: **1/7** vs swap-only, **3/7** vs whole-wallet, **0/7** vs strict 
 
 ### What was built during the hackathon
 
-The first commit is dated 9 Dec 2026. This repository covers CoinGecko market questions and purchase discovery, the bid check, simulation and verdicts, sale review, receipts, cards and exports, the replay and studies. <!-- OWNER-CONFIRM: no earlier project or code was reused -->
+The first commit is dated 9 Dec 2026. This repository covers CoinGecko market questions (with batched `/tokens/multi/` lookup and inline CoinGecko/Jupiter row badges) and purchase discovery, the bid check, unsigned simulation and verdicts, sale review and optional **Burn & get record** (`last-bid:burn:v1` memo), receipts, wallet-and-year scan, 50-record year-end packets (with one-click 2026 packet loading, export-time CoinGecko wallet-estimate basis, browser-only user-entered basis, and Form 8949-style CSV/PDF worksheets), cards and exports, static page caching (`force-static` + `s-maxage=300`), the replay and studies. <!-- OWNER-CONFIRM: no earlier project or code was reused -->
 
 ### How it works
 
@@ -70,13 +70,14 @@ The reference snapshot held 9,549,340,830 lamports. A **02:20 UTC** recheck foun
 | Endpoint | What it does in Last Bid |
 | --- | --- |
 | `/simple/price?ids=solana` | Converts the Jupiter SOL bid and estimated sale-versus-burn difference to dollars using a timestamp-checked rate. A missing or stale rate leaves the dollar values unknown. |
-| `/onchain/networks/solana/tokens/{mint}` | Provides the market mark for the exact balance, reserves summed across indexed pools, 24-hour volume and last trade. Price and reserves drive the batch order and the illustrative rule used in the wallet-wide comparison. |
+| `/onchain/networks/solana/tokens/multi/{addresses}` | Batches up to 30 mints per request during wallet scans for market mark, summed pool reserves, 24-hour volume and last trade, falling back to single-mint lookups when needed. |
+| `/onchain/networks/solana/tokens/{mint}` | Single-mint market mark, reserves summed across indexed pools, 24-hour volume and last trade. Price and reserves drive the batch order, inline row badges and the illustrative rule used in the wallet-wide comparison. |
 | `/onchain/networks/solana/tokens/{mint}/pools` | Checks indexed pool reserves, but only after a dust or no-route quote. |
 | `/onchain/networks/solana/tokens/{mint}/trades`, `/onchain/networks/solana/pools/{pool}/trades` | Seven-day activity, checked only when pool reserves are low. Missing coverage stays unknown. It never counts as inactive. |
-| `/onchain/networks/solana/wallets/{address}/trades` | Wallet trades for the **wallet estimate**, and for a **confirmed buy** into the exact account. |
-| `/coins/{id}/history` | The SOL or USDC price on the purchase date, which prices the **remaining lots** reconciled from the account's Solana history. |
+| `/onchain/networks/solana/wallets/{address}/trades` | Wallet trades for the **wallet estimate** (including export-time disposal-packet basis when opted in), and for a **confirmed buy** into the exact account. |
+| `/coins/{id}/history` | The SOL or USDC price on the purchase date, which prices **remaining lots** reconciled from Solana history and translates export-time wallet-estimate basis to the report currency. |
 | `/onchain/wallets/{address}/pnl?networks=solana` | A coverage check only. It is never used as the cost basis. |
-| `/coins/solana/market_chart/range`, `/onchain/networks/solana/pools/{pool}/ohlcv/day` | Settlement-time SOL/USD/EUR/GBP prices for mainnet disposal records (proceeds, fees, returned deposit separated; confirmed-buy cost basis only when recorded, otherwise unknown) and dated pool context in Devnet program-sale reports. |
+| `/coins/solana/market_chart/range`, `/onchain/networks/solana/pools/{pool}/ohlcv/day` | Settlement-time SOL/USD/EUR/GBP prices (cached per UTC hour bucket) for mainnet disposal records (proceeds, fees, returned deposit separated; confirmed-buy, user-entered or estimate cost basis kept distinct) and dated pool context in Devnet program-sale reports. |
 
 The wallet estimate, exact-account buy and reconciled remaining lots stay separate. Unknown history is not zero.
 
