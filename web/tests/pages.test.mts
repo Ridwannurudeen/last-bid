@@ -48,8 +48,10 @@ test('a sale step with no connected wallet says so and shows how to connect',()=
   assert.match(connectWalletMessage('sign this sale'),/Connect the wallet that holds this balance to sign this sale\. Nothing was signed or sent\./);
   // No guard on the wallet may return without a message. The shared helper sets the prompt.
   assert.match(between(page,'function needWallet','function change('),/setConnectPrompt\(connectWalletMessage\(action\)\)/);
-  const run=between(page,'async function runExit','saleLock.current=true;setBusy(true)');
-  assert.match(run,/if\(needWallet\('sign this sale'\)\)return;/);
+  const run=between(page,'async function runExitFor','saleLock.current=true;setBusy(true)');
+  assert.match(run,/setConnectPrompt\(connectWalletMessage\('sign this sale'\)\);fail\(connectWalletMessage\('sign this sale'\)\);return;/);
+  assert.equal(run.match(/return;/g)?.length,run.match(/fail\(/g)?.length,'every early exit in runExit shows a message first');
+  assert.match(run,/cluster!=='mainnet-beta'\)\{[^}]*change\('mainnet',true\);[^}]*fail\(/,'a saved sale switches to mainnet and says so');
   assert.doesNotMatch(run,/!wallet\|\|!walletProvider\.current\|\|saleLock\.current\)return/,'the old silent return is gone');
   assert.match(between(page,'async function prepareExit','setBusy(true);setError(\'\');setExit(null)'),/needWallet\('check this sale'\)/);
   assert.match(between(page,'async function prepare(','const provider=walletProvider.current!,versioned'),/needWallet\('review this sale'\)/);

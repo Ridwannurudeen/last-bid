@@ -470,3 +470,6 @@ summary:focus-visible{outline:2px solid #d45e3b;outline-offset:3px}
 @media print{.skip-link,.head-resume,.sale-steps{display:none!important}}
 
 .page-actions .secondary{color:var(--ink);border-color:#bdbfb2}
+.finish-note{margin:12px 0;padding:10px 14px;border:1px solid var(--line,#d9d2c4);border-radius:10px;font-weight:600}
+.finish-note.error{border-color:#ebd0bc;background:#faeee1;color:#772f21}
+.finish-note.progress{background:#f3f1ea}

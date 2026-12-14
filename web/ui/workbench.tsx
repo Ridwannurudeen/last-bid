@@ -14,7 +14,7 @@ import type {BoughtInfo,CheckItem,Check,Cluster,Discovery,MarketScope,MinDiffere
 import type {Wallet} from './wallet';
 import type {VersionedTransaction} from '@solana/web3.js';
 import type {WalletBrand} from './wallet-standard';
-import {snapshot,reviewTarget,verifySource,saleInFlight,finishFirstNote,orderMatches,compareSnapshots,orderStop,explainSides,surpriseNote,nextExitStep,exitStage,stageText,isWalletCancel,cancelMessage,isExitRecord,EXIT_KEY,largeSale,largeSaleWarning,connectWalletMessage,saleSteps,withWalletTimeout,isWalletTimeout,timeoutMessage,finishState,WALLET_CONNECT_MS,WALLET_SIGN_MS} from './journey';
+import {snapshot,reviewTarget,verifySource,saleInFlight,finishFirstNote,orderMatches,compareSnapshots,orderStop,explainSides,surpriseNote,nextExitStep,exitStage,stageText,isWalletCancel,cancelMessage,isExitRecord,EXIT_KEY,largeSale,largeSaleWarning,connectWalletMessage,saleSteps,withWalletTimeout,isWalletTimeout,timeoutMessage,finishState,withDeadline,WALLET_CONNECT_MS,WALLET_SIGN_MS} from './journey';
 import type {Change,ReviewTarget,ExitRecordData} from './journey';
 import {checkCardModel} from './share-card';
 type Mode='example'|'address'|'mainnet'|'devnet';
@@ -440,7 +440,7 @@ export default function Workbench(){
   const [reportCurrency,setReportCurrency]=useState<'usd'|'eur'|'gbp'>('usd');
   const [copiedAction,setCopiedAction]=useState<string|null>(null);
   const [vault,setVault]=useState<Vault|null>(null),[vaultError,setVaultError]=useState(''),[vaultBusy,setVaultBusy]=useState(false);
-  const [connectPrompt,setConnectPrompt]=useState(''),[largeAck,setLargeAck]=useState(false),[vaultClock,setVaultClock]=useState(0),[exit,setExit]=useState<Exit|null>(null),[unfinished,setUnfinished]=useState<string|null>(null);
+  const [connectPrompt,setConnectPrompt]=useState(''),[largeAck,setLargeAck]=useState(false),[vaultClock,setVaultClock]=useState(0),[exit,setExit]=useState<Exit|null>(null),[unfinished,setUnfinished]=useState<string|null>(null),[exitNote,setExitNote]=useState<{kind:'error'|'progress';text:string}|null>(null);
   const [previewBusy,setPreviewBusy]=useState(false),[marketRead,setMarketRead]=useState<MarketRead|null>(null),[marketBusy,setMarketBusy]=useState(false);
   const [holderChecks,setHolderChecks]=useState<Record<string,Preview>>({}),[,setRateClock]=useState(0);
   const orderMarket=exit?.order.market;
@@ -568,7 +568,7 @@ export default function Workbench(){
     if(saleLock.current||m===mode){if(scroll)desk.current?.scrollIntoView();return;}
     generation.current++; activeScan.current?.abort();discoveryRun.current?.abort();setDiscoveryBusy(false);
     if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');setUnreviewed(null);}
-    setConfigurationBusy(Boolean(modeCluster(m)));setConnectPrompt('');setMode(m);setExit(null);setHolderChecks({});setScanBatch(null);setBatchOn({});setScope('all');setDiscovery(null);setDiscoveryError('');setReviewFocus(null);setReviewNote('');setTarget(null);setSold(null);setStep('explain');setChangesSeen(false);setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
+    setConfigurationBusy(Boolean(modeCluster(m)));setConnectPrompt('');setExitNote(null);setMode(m);setExit(null);setHolderChecks({});setScanBatch(null);setBatchOn({});setScope('all');setDiscovery(null);setDiscoveryError('');setReviewFocus(null);setReviewNote('');setTarget(null);setSold(null);setStep('explain');setChangesSeen(false);setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
     if(scroll)requestAnimationFrame(()=>{desk.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(m==='address')addressBox.current?.focus({preventScroll:true});});
   }
   const reducedMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -682,7 +682,7 @@ export default function Workbench(){
   }
   async function connect(which:WalletBrand){
     if(!cluster||(cluster==='devnet'&&!config?.enabled)||busy||saleLock.current)return;
-    setError('');
+    setError('');setExitNote(null);
     const w=window as BrowserWallets;
     const bp=w.backpack;
     const injected=which==='Phantom'?w.phantom?.solana:which==='Solflare'?w.solflare:bp&&('connect' in bp?bp:bp.solana);
@@ -832,25 +832,41 @@ export default function Workbench(){
     }catch(e){if(generation.current===t)setMarketRead({source:row.address,error:fromErrors(e)});}
     finally{setMarketBusy(false);}
   }
-  async function runExit(){
-    if(!exit||cluster!=='mainnet-beta'||saleLock.current)return;
-    if(needWallet('sign this sale'))return;
-    const provider=walletProvider.current!,{row,order}=exit;
-    saleLock.current=true;setBusy(true);setError('');
+  // Every stop in the sale and receipt path says so in words, here and inside the sale and finish panels.
+  function fail(text:string){setError(text);setExitNote({kind:'error',text});}
+  function say(text:string){setExitNote({kind:'progress',text});}
+  function runExit(from?:Exit){return runExitFor(from??exit);}
+  async function runExitFor(exit:Exit|null){
+    if(saleLock.current){fail('Your wallet is still answering a signing request. It stops waiting after one minute. Nothing new was signed.');return;}
+    if(!exit){fail('No saved sale was found in this browser. Nothing was signed or sent.');return;}
+    if(cluster!=='mainnet-beta'){
+      // A saved sale is always finished on mainnet. Switch there and ask for the wallet again.
+      change('mainnet',true);
+      const w=savedExit()?.wallet;
+      fail('Switched to mainnet. '+(w?finishState(w,'',false).message:'Connect the wallet that made this sale. Nothing was signed or sent.'));
+      return;
+    }
+    if(!wallet||!walletProvider.current){setConnectPrompt(connectWalletMessage('sign this sale'));fail(connectWalletMessage('sign this sale'));return;}
+    if(walletProvider.current.publicKey?.toString()!==wallet){fail('The connected account changed. Connect the wallet again. Nothing was signed or sent.');return;}
+    const provider=walletProvider.current,{row,order}=exit;
+    saleLock.current=true;setBusy(true);setError('');say(exit.swapSignature?'Checking that your sale landed on Solana. Your wallet opens next if the receipt is ready.':'Checking the sale again. Your wallet opens next.');
+    const deadline=<T,>(call:()=>Promise<T>,what:string)=>withDeadline(call,30000,what+' did not answer in 30 seconds. Nothing was signed. Try again in a moment.');
     let swapSignature=exit.swapSignature,failedOnChain=false,asking:'sale'|'receipt'|null=null;
     try{
       const {inspectExitSwap,inspectExitReceipt,checkSigned,checkSignedV0,signatureId,simulate,connectChain,sendReviewed}=await import('./wallet');
       const rpc=connectChain('mainnet-beta');
       const landed=async(signature:string)=>{
+        // Full history is needed: a sale older than a few minutes is no longer in the recent status cache.
         for(let i=0;i<60;i++){
-          const s=(await rpc.getSignatureStatuses([signature])).value[0];
+          const s=(await deadline(()=>rpc.getSignatureStatuses([signature],{searchTransactionHistory:true}),'Solana')).value[0];
           if(s?.err){failedOnChain=true;throw Error('The transaction failed on chain.');}
           if(s?.confirmationStatus==='confirmed'||s?.confirmationStatus==='finalized')return;
+          if(i===0)say('Waiting for Solana to confirm the transaction. This can take up to 90 seconds. Nothing is signed while you wait.');
           await new Promise(r=>setTimeout(r,1500));
         }
         throw Error('The transaction was not confirmed in time. Check it on Solana Explorer before retrying.');
       };
-      const status=async(signature:string)=>(await rpc.getSignatureStatuses([signature],{searchTransactionHistory:true})).value[0];
+      const status=async(signature:string)=>(await deadline(()=>rpc.getSignatureStatuses([signature],{searchTransactionHistory:true}),'Solana')).value[0];
       const settled=(s:Awaited<ReturnType<typeof status>>)=>!s?.err&&(s?.confirmationStatus==='confirmed'||s?.confirmationStatus==='finalized');
       if(!swapSignature){
         // Only this step ever asks the wallet to sign the sale, and it exists only while no sale signature is saved.
@@ -871,7 +887,7 @@ export default function Workbench(){
       }else{
         // A saved sale: finish it only if it landed. If it never landed and its blockhash expired, nothing was sold.
         const s=await status(swapSignature);
-        if(!s&&!(await rpc.isBlockhashValid(inspectExitSwap(order.transaction,wallet).message.recentBlockhash,{commitment:'confirmed'})).value){
+        if(!s&&!(await deadline(()=>rpc.isBlockhashValid(inspectExitSwap(order.transaction,wallet).message.recentBlockhash,{commitment:'confirmed'}),'Solana')).value){
           saveExit(null);swapSignature=undefined;setExit({row,order});throw Error('That sale never landed and its quote expired. Nothing was sold. Check the last bid again for a fresh quote.');
         }
       }
@@ -880,32 +896,34 @@ export default function Workbench(){
       if(exit.receiptSignature){
         let s=await status(exit.receiptSignature);
         if(!s&&exit.receiptBlockhash){
-          if((await rpc.isBlockhashValid(exit.receiptBlockhash,{commitment:'confirmed'})).value)
+          if((await deadline(()=>rpc.isBlockhashValid(exit.receiptBlockhash!,{commitment:'confirmed'}),'Solana')).value)
             throw Error('The saved receipt is still valid. Check its status again before trying a new receipt.');
           s=await status(exit.receiptSignature);
         }
         if(s&&!s.err){
           if(!settled(s))await landed(exit.receiptSignature);
-          saveExit(null);setExit({...exit,swapSignature,receiptConfirmed:true});return;
+          saveExit(null);setExit({...exit,swapSignature,receiptConfirmed:true});setExitNote(null);return;
         }
       }
-      const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'receipt',wallet,source:row.address,evidence:order.evidence,swapSignature})});
-      const data=await r.json().catch(()=>null);
+      say('Preparing the receipt.');
+      const {r,data}=await deadline(async()=>{const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'receipt',wallet,source:row.address,evidence:order.evidence,swapSignature})});return {r,data:await r.json().catch(()=>null)};},'The receipt service');
       if(!r.ok)throw Error(apiMessage(data,'The receipt could not be prepared.'));
       if(data.evidenceHash!==order.evidenceHash)throw Error('The receipt evidence changed. No signature requested.');
       const receiptTx=inspectExitReceipt(data.base64,wallet,row.address,order.evidenceHash,swapSignature);
       const closeStatus=receiptTx.instructions.length===1?'closed-by-swap' as const:undefined;
       const message=receiptTx.serializeMessage();
+      say('Your wallet should be opening now. Open the '+(brand||'wallet')+' extension if no window appears. Nothing is sent until you approve.');
       asking='receipt';const signed=await withWalletTimeout(()=>provider.signTransaction(receiptTx),WALLET_SIGN_MS);asking=null;
       checkSigned(message,signed,wallet);
       const receiptSignature=signatureId(signed.signatures[0].signature!);
       const submitted={row,order,swapSignature,receiptSignature,receiptBlockhash:receiptTx.recentBlockhash,closeStatus};
       saveExit(submitted,wallet);setExit({...submitted,saleConfirmed:true});
+      say('Sending the receipt.');
       await sendReviewed(rpc,signed.serialize(),receiptSignature);
       await landed(receiptSignature);
       saveExit(null);
-      setExit({...submitted,receiptConfirmed:true});
-    }catch(e){setError(asking&&isWalletTimeout(e)?timeoutMessage(brand,asking==='receipt'):asking&&isWalletCancel(e)?cancelMessage(asking):(swapSignature?'The sale was sent and is saved in this browser. Check it on Solana Explorer, then retry the receipt. ':failedOnChain?'Nothing was sold. Check the last bid again for a fresh quote. ':'')+fromErrors(e));}
+      setExit({...submitted,receiptConfirmed:true});setExitNote(null);
+    }catch(e){fail(asking&&isWalletTimeout(e)?timeoutMessage(brand,asking==='receipt'):asking&&isWalletCancel(e)?cancelMessage(asking):(swapSignature?'The sale was sent and is saved in this browser. Check it on Solana Explorer, then retry the receipt. ':failedOnChain?'Nothing was sold. Check the last bid again for a fresh quote. ':'')+fromErrors(e));}
     finally{saleLock.current=false;setBusy(false);}
   }
   async function prepareResale(row:VaultRow){
@@ -1089,18 +1107,31 @@ export default function Workbench(){
   const walletStatus=wallet?<p className="wallet-status" role="status"><Icon name="wallet" size={15}/> Connected wallet: <strong>{brand} · {cut(wallet)}</strong> <button type="button" className="inline-btn" onClick={()=>void reconnect()}>Reconnect wallet</button></p>:null;
   const saved=finishState(unfinished,wallet,Boolean(walletProvider.current));
   function finishSale(){
-    if(saved.state==='connect'){
-      if(mode!=='mainnet')change('mainnet',true);
-      setConnectPrompt(connectWalletMessage('sign the receipt'));return;
+    setExitNote(null);
+    if(saleLock.current){fail('Your wallet is still answering a signing request. It stops waiting after one minute. Nothing new was signed.');return;}
+    const record=savedExit();
+    if(!record){setUnfinished(null);fail('The saved sale is no longer in this browser. Nothing was signed or sent.');return;}
+    // A saved sale is always finished on mainnet, whichever page mode the wallet was connected in.
+    if(mode!=='mainnet'){
+      change('mainnet',true);
+      fail('Switched to mainnet. '+finishState(record.wallet,'',false).message);
+      return;
     }
-    if(saved.state==='wrong-wallet'){setError(saved.message);return;}
-    void runExit();
+    if(wallet&&!walletProvider.current){setWallet('');setBrand('');}
+    if(saved.state==='connect'||!wallet||!walletProvider.current){
+      setConnectPrompt(connectWalletMessage('sign the receipt'));
+      setExitNote({kind:'error',text:finishState(record.wallet,'',false).message});return;
+    }
+    if(saved.state==='wrong-wallet'){fail(saved.message);return;}
+    void runExit(exit??{row:record.row,order:record.order,swapSignature:record.swapSignature,receiptSignature:record.receiptSignature,receiptBlockhash:record.receiptBlockhash,closeStatus:record.closeStatus});
   }
+  const noteLine=(alert:boolean)=>exitNote&&<p className={'finish-note '+exitNote.kind} role={alert&&exitNote.kind==='error'?'alert':'status'}>{exitNote.text}</p>;
   const finishPanel=unfinished!==null&&<section id="finish-sale" className="shell finish-sale control-panel" aria-labelledby="finish-title">
     <h2 id="finish-title">Finish your sale: sign the receipt</h2>
     <p>A sale from this browser was sent and is saved here. Only its receipt is left to sign. {saved.message}</p>
     {mode==='mainnet'&&walletStatus}
-    <div className="connect-controls"><button type="button" className="primary" disabled={busy||(saved.state==='ready'&&!exit)} onClick={finishSale}>{exit&&exitStage(exit)==='receipt-sent'?'Check receipt status':'Sign the receipt'} <Icon name="arrow" size={17}/></button>{saved.state==='connect'&&mode==='mainnet'&&connectButtons}</div>
+    {noteLine(true)}
+    <div className="connect-controls"><button type="button" className="primary" disabled={busy} onClick={finishSale}>{exit&&exitStage(exit)==='receipt-sent'?'Check receipt status':'Sign the receipt'} <Icon name="arrow" size={17}/></button>{saved.state==='connect'&&mode==='mainnet'&&connectButtons}</div>
   </section>;
   const reviewCluster=review&&clusterName(review.draft.cluster);
   const exitPanel=exit&&<div className="review-packet" role="region" aria-label="Mainnet sale review">{(()=>{const e=exit.order.evidence,a=exitAnswer(e,exit.order.simulation,exit.order.market),stage=exitStage(exit),presale=stage==='review';
@@ -1110,6 +1141,7 @@ export default function Workbench(){
     return <>
                     <SaleSteps stage={stage} signing={presale&&step==='review'&&busy}/>
                     {walletStatus}
+                    {noteLine(false)}
                     {connectPrompt&&!wallet&&<ConnectPrompt message={connectPrompt}>{connectButtons}</ConnectPrompt>}
                     {(presale||exit.order.simulation)&&<VerdictLines {...a} tone={a.verdict} certainty={presale?a.certainty:'This was the estimate before the sale was sent.'}/>}
                     {presale&&<ChangesNotice changes={exit.changes} seen={changesSeen} onSeen={()=>setChangesSeen(true)}/>}

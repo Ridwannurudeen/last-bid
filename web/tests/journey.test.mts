@@ -8,7 +8,7 @@ import {TOKEN} from '../../src/core.ts';
 import {PUMP} from '../../src/pump-acquisition.ts';
 import {recoveryRecord,exitAnswer,simulatedAdvantage} from '../ui/model.ts';
 import type {RecordedCheck} from '../ui/model.ts';
-import {ORDER_MAX_AGE_MS,cancelMessage,compareSnapshots,evidenceDeposit,exitStage,explainSides,finishFirstNote,isExitRecord,isWalletCancel,nextExitStep,orderMatches,orderStop,receiptBreakdown,receiptFile,receiptLines,reviewTarget,saleInFlight,snapshot,stageText,surpriseNote,verifySource,finishState,isWalletTimeout,timeoutMessage,withWalletTimeout,WALLET_CONNECT_MS,WALLET_SIGN_MS} from '../ui/journey.ts';
+import {ORDER_MAX_AGE_MS,cancelMessage,compareSnapshots,evidenceDeposit,exitStage,explainSides,finishFirstNote,isExitRecord,isWalletCancel,nextExitStep,orderMatches,orderStop,receiptBreakdown,receiptFile,receiptLines,reviewTarget,saleInFlight,snapshot,stageText,surpriseNote,verifySource,finishState,isWalletTimeout,timeoutMessage,withWalletTimeout,withDeadline,WALLET_CONNECT_MS,WALLET_SIGN_MS} from '../ui/journey.ts';
 import {pickAdapter,rankRegistered} from '../ui/wallet-standard.ts';
 import {CARD,cardStrings,checkCardModel,drawCard,receiptCardModel} from '../ui/share-card.ts';
 
@@ -501,4 +501,10 @@ test('the finish-your-sale panel follows the saved wallet and the connected wall
   const wrong=finishState(wallet,other,true);
   assert.equal(wrong.state,'wrong-wallet');assert.match(wrong.message,/Nothing was signed or sent/);
   assert.equal(finishState(wallet,wallet,true).state,'ready');
+});
+
+test('a network call that never answers ends with the given words',async()=>{
+  await assert.rejects(withDeadline(()=>new Promise<never>(()=>{}),20,'Solana did not answer. Nothing was signed.'),/Solana did not answer\. Nothing was signed\./);
+  assert.equal(await withDeadline(async()=>'ok',1000,'late'),'ok');
+  await assert.rejects(withDeadline(async()=>{throw Error('boom');},1000,'late'),/boom/);
 });

@@ -197,6 +197,15 @@ export function withWalletTimeout<T>(call:()=>Promise<T>,ms:number):Promise<T>{
     pending.then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
   });
 }
+// A network call that never answers must end in words, not a spinner. This is for RPC and API calls, never for the wallet.
+export function withDeadline<T>(call:()=>Promise<T>,ms:number,message:string):Promise<T>{
+  return new Promise<T>((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error(message)),ms);
+    let pending:Promise<T>;
+    try{pending=call();}catch(e){clearTimeout(timer);reject(e);return;}
+    pending.then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
+  });
+}
 // What the "Finish your sale" panel offers, from the saved sale's wallet and the wallet connected now.
 export type FinishState={state:'hidden'|'connect'|'wrong-wallet'|'ready';message:string};
 export function finishState(savedWallet:string|null|undefined,connected:string,hasProvider:boolean):FinishState{
