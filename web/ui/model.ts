@@ -379,13 +379,13 @@ export function evidenceView(j:{marketComparison?:MarketComparison|null;costBasi
 
 // One result screen for the recorded check and for a live batch: clear sells ranked first, everything else behind a disclosure.
 export type CheckVerdict=ReturnType<typeof shownVerdict>|'no_route'|'unchecked';
-export type CheckItemInput={key:string;mint:string;name?:string|null;priceUsd?:string|null;provider?:string|null;check?:{terms:ExitTerms;simulation:SimulationView}|null;state?:'no_route'|'unchecked';reasons?:MarketReason[];bought?:'confirmed'|'mint'|null};
+export type CheckItemInput={key:string;mint:string;name?:string|null;priceUsd?:string|null;reserveUsd?:string|null;provider?:string|null;check?:{terms:ExitTerms;simulation:SimulationView}|null;state?:'no_route'|'unchecked';reasons?:MarketReason[];bought?:'confirmed'|'mint'|null};
 // Token names are provider text: drop control and direction characters and cap the length.
 export const cleanName=(s:unknown)=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,'').trim().slice(0,40)||null:null;
 export function checkItem(x:CheckItemInput){
   const verdict:CheckVerdict=x.check?shownVerdict(x.check.terms,x.check.simulation):x.state==='no_route'?'no_route':'unchecked';
   const lamports=x.check&&verdict!=='unknown'&&verdict!=='failed'?simulatedAdvantage(x.check.terms,x.check.simulation):null;
-  return {key:x.key,mint:x.mint,name:cleanName(x.name),bidLamports:x.check?.terms.quote.outLamports??null,priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n,
+  return {key:x.key,mint:x.mint,name:cleanName(x.name),bidLamports:x.check?.terms.quote.outLamports??null,priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),reserveUsd:x.reserveUsd??null,provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n,
     reasons:x.reasons?.filter(r=>r!=='no_route'&&r!=='bought')??[],bought:x.bought??null,
     extras:x.check?.simulation.status==='passed'?simulationExtras(x.check.simulation):[]};
 }
@@ -454,7 +454,7 @@ export function recordedRows(c:RecordedCheck,scope:MarketScope='all'){
 }
 export const recordedChips=(c:RecordedCheck)=>marketChips(c.rows.map(recordedScanRow));
 export function recordedItems(c:RecordedCheck,scope:MarketScope='all'){
-  return recordedRows(c,scope).map(r=>checkItem({key:r.row.address,mint:r.row.mint,name:r.preview.market.name,priceUsd:r.preview.market.available?(r.preview.market.priceUsd??null):undefined,provider:r.preview.market.source,check:r.preview,
+  return recordedRows(c,scope).map(r=>checkItem({key:r.row.address,mint:r.row.mint,name:r.preview.market.name,priceUsd:r.preview.market.available?(r.preview.market.priceUsd??null):undefined,reserveUsd:r.preview.market.available?(r.preview.market.reserveUsd??null):null,provider:r.preview.market.source,check:r.preview,
     reasons:exitMarketReasons(r.preview.market),bought:boughtKind(recordedScanRow(r))}));
 }
 export function recordedTeaser(c:RecordedCheck){

@@ -161,10 +161,12 @@ export default function ReceiptLookup(){
     finally{setPacketBusy(false);}
   }
 
-  async function findWalletYear(){
+const REAL_2026_WALLET='Et5qth4PNBHrWLDzwnaC9crTx3uH6vWZeTVR32BEHJ44';
+
+  async function findWalletYear(walletOverride?:string,yearOverride?:string){
     if(yearBusy||packetBusy)return;
-    const w=yearWallet.trim();
-    const y=Number(yearValue.trim());
+    const w=(walletOverride??yearWallet).trim();
+    const y=Number((yearOverride??yearValue).trim());
     setPacketError('');setYearNote('');
     if(!BASE58_PUBKEY.test(w)){setPacketError('Enter a valid Solana wallet address.');return;}
     if(!Number.isInteger(y)||y<2020||y>2100){setPacketError('Enter a valid calendar year (2020 to 2100).');return;}
@@ -248,6 +250,7 @@ export default function ReceiptLookup(){
         <label><span>Wallet address</span><input autoComplete="off" spellCheck={false} maxLength={60} disabled={yearBusy||packetBusy} value={yearWallet} onChange={e=>{setYearWallet(e.target.value);setYearNote('');}} placeholder="Paste a Solana wallet address"/></label>
         <label><span>Year (UTC)</span><input type="number" min={2020} max={2100} disabled={yearBusy||packetBusy} value={yearValue} onChange={e=>{setYearValue(e.target.value);setYearNote('');}}/></label>
         <button className="secondary" type="submit" disabled={yearBusy||packetBusy}><Icon name="search" size={17}/>{yearBusy?'Scanning…':'Find all records for year'}</button>
+        <button className="secondary" type="button" disabled={yearBusy||packetBusy} onClick={()=>{setYearWallet(REAL_2026_WALLET);setYearValue('2026');void findWalletYear(REAL_2026_WALLET,'2026');}}>Load real 2026 mainnet packet</button>
       </form>
       {yearNote&&<p className="fine" role="status">{yearNote}</p>}
       <form className="report-form" onSubmit={e=>{e.preventDefault();void buildPacket();}}>

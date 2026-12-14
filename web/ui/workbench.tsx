@@ -214,11 +214,18 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,
   </div>;
 }
 
+function marketBadge(item:CheckItem,rate:string|null){
+  const cg=item.priced===false?'unpriced':item.priced===true?(item.reserveUsd?usdText(item.reserveUsd)+' pools':'priced'):'unavailable';
+  const jup=item.bidLamports?(rateDollars(BigInt(item.bidLamports),rate,false)||sols(item.bidLamports)):'no route';
+  return `${item.provider}: ${cg} · Jupiter: ${jup}`;
+}
+
 function ResultRow({item,rate,onReview}:{item:CheckItem;rate:string|null;onReview?:(item:CheckItem)=>void}){
   const dollars=item.lamports!==null?rateDollars(item.lamports,rate):'';
   return <li className="result-row"><div className="result-line"><span className="result-name"><strong>{item.name??cut(item.mint)}</strong>{item.name&&<small>{cut(item.mint)}</small>}</span>
     {item.clear&&item.lamports!==null?<span className="result-amount"><strong>{dollars||signedSols(item.lamports)}</strong>{dollars&&<small>{signedSols(item.lamports)}</small>}</span>:
       <span className="result-amount muted"><span>{checkLabel[item.verdict]}</span>{item.lamports!==null&&<small>{(dollars?dollars+' · ':'')+signedSols(item.lamports)+' vs burning'}</small>}</span>}</div>
+    <p className="fine result-market">{marketBadge(item,rate)}</p>
     <p className="result-reason">{checkReason(item)}</p>{item.extras.map(t=><p className="fine" key={t}>{t}</p>)}<KeepLine source={item.key}/>
     {onReview&&item.clear&&<>{largeSale(item.bidLamports)&&<p className="large-note" role="note"><strong>Large balance.</strong> {largeSaleWarning}</p>}
     <div className="row-actions"><button type="button" className="secondary" onClick={()=>onReview(item)}>Sell this balance</button><span className="fine">You connect your wallet next. Nothing is signed yet.</span></div></>}</li>;
@@ -258,7 +265,7 @@ function CheckResult({items,rate,rateAt=null,asOf,scope='all',tag,rateNote,onRev
     <div className="result-body">
       {chips}
       <h3 id={titleId} tabIndex={-1}>{resultHeadline(scope,s.checked,n,minLabel,s.belowThreshold.length)}</h3>
-      {card?.recorded&&<div className="deposit-line"><p><strong>Wallet-wide deposits, measured 14 Dec 2026.</strong> {depositLine(measured)}</p>
+      {card?.recorded&&<div className="deposit-line"><p><strong>Wallet-wide deposits, measured 14 Dec 2026.</strong> {depositLine(measured,{solUsdMicros:rate,solUsdAt:rateAt},now)}</p>
         <p className="fine">{measured.accountsWithSurplus.toLocaleString('en-US')} of {measured.accounts.toLocaleString('en-US')} accounts held surplus, before network fees. Separate from the earlier bid check. Nothing was withdrawn.</p></div>}
       {n>0&&<><p className="result-lead">Selling {n===1?'it was':'them was'} estimated to return {totalUsd?'about '+totalUsd+' ':''}more than burning.</p><p className="result-sol"><strong>{sols(s.total)}</strong> estimated difference</p></>}
       <p className="result-counts">{counts}</p>
@@ -293,7 +300,7 @@ function ScanBatchPanel({candidates,loaded,pool,scope,chips,bought,onScope,disco
   },null);
   const rate=fresh?.solUsdMicros??null;
   const items=decided.map(({result,decision})=>{const m=result.data?.market,d=result.data;
-    return checkItem({key:result.row.address,mint:result.row.mint,name:tokenName(result.row,m),priceUsd:m?.available?(m.priceUsd??null):undefined,provider:m?.source,
+    return checkItem({key:result.row.address,mint:result.row.mint,name:tokenName(result.row,m),priceUsd:m?.available?(m.priceUsd??null):undefined,reserveUsd:m?.available?(m.reserveUsd??null):null,provider:m?.source,
       check:d?{terms:d.terms,simulation:d.simulation}:null,state:result.noRoute?'no_route':'unchecked',reasons:decision.reasons,bought:boughtKind(result.row,bought)});});
   const verdict={sell:'Selling ahead',burn:'Burning ahead',tie:'Estimated tie',depends:'The final price could change the answer',failed:'Sale failed simulation',no_route:'Couldn\'t find a buyer',unknown:'Fees incomplete',unchecked:'Not checked'};
   const count=(n:number,singular:string,plural:string)=>n+' '+(n===1?singular:plural);
