@@ -231,7 +231,8 @@ test('exit receipts export as a Jupiter sale with the same numbers in JSON, CSV 
   const csv=await get(new Request(url+'&format=csv'));
   assert.match(csv.headers.get('content-disposition')!,/exit-record\.csv/);
   const [head,...rows]=csvRows(await csv.text());
-  assert.equal(rows.length,2);
+  assert.equal(rows.length,3);
+  assert.match(rows[2][0],/^TOTAL \(2 records\)$/);
   const pdf=await get(new Request(url+'&format=pdf'));
   assert.equal(pdf.headers.get('content-type'),'application/pdf');
   const text=Buffer.from(await pdf.arrayBuffer()).toString('ascii');
@@ -287,4 +288,73 @@ test('exit exports keep pending, invalid, outage, mixed and unarchived cases apa
   assert.equal(receipt.evidence,null);
   const broken=await with_(async()=>exitRead({netSolChangeLamports:'1'}))(new Request(main+exitSig));
   assert.equal(broken.status,503);
+});
+
+test('mainnet disposal exports compute CoinGecko fiat lines, packet totals, unavailable prices, and confirmed-only cost basis',async()=>{
+  const {reportHandler}=await import('../web/lib/server/report-handler.ts');
+  const sig2='8'.repeat(88),swap2='9'.repeat(88);
+  const evWithBasis={...exitEvidence,accountDepositLamports:'2039280',costBasis:{confirmedPurchase:{source:'rpc_derived',sourceAccount:SOL,signature,amount:'1000',usdMicros:'50000'}}};
+  const evNoBasis={...exitEvidence,accountDepositLamports:'2039280',costBasis:{walletEstimate:{amount:'1000',costMicros:'40000',lots:[{amount:'1000'}]}}};
+  const r1=exitRead({evidenceHash:hash(evWithBasis),swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2026-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false}});
+  const r2=exitRead({signature:sig2,swapSignature:swap2,evidenceHash:hash(evNoBasis),swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'});
+  const reads=new Map([[exitSig,r1],[sig2,r2]]);
+  const evStore=new Map([[hash(evWithBasis),evWithBasis],[hash(evNoBasis),evNoBasis]]);
+  const cgSale=Date.parse('2026-12-11T11:55:00.000Z'),cgClose=Date.parse('2026-12-11T12:00:00.000Z');
+  const mockMarket=(dropAfter1=false)=>{
+    let calls=0;
+    return ()=>new MarketSources('fixture-key',async url=>{
+      calls++;
+      if(dropAfter1&&calls>2)return Response.json({prices:[]});
+      const cur=new URL(url).searchParams.get('vs_currency');
+      const px=cur==='eur'?180:cur==='gbp'?150:200;
+      return Response.json({prices:[[cgSale,px],[cgClose,px]]});
+    });
+  };
+  const handler=(dropAfter1=false)=>reportHandler({
+    getEvidence:async id=>evStore.get(id)??null,
+    exits:{read:async s=>reads.get(s)!,durable:()=>true},
+    newMarket:mockMarket(dropAfter1),
+  });
+
+  // 1. USD packet with 2 receipts: confirmed basis on r1, unknown basis (walletEstimate only) on r2, and complete totals.
+  const base='http://localhost/api/report?cluster=mainnet-beta&signature='+exitSig+'&signature='+sig2;
+  const usdJson=await (await handler()(new Request(base+'&currency=usd'))).json();
+  assert.equal(usdJson.currency,'usd');
+  assert.equal(usdJson.statement,'Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.');
+  assert.equal(usdJson.attribution,'Price data by CoinGecko API');
+  assert.equal(usdJson.records[0].fiat.values.proceeds.lamports,'40000');
+  assert.equal(usdJson.records[0].fiat.values.proceeds.valueMicros,'8000');
+  assert.equal(usdJson.records[0].fiat.values.fees.valueMicros,'2005');
+  assert.equal(usdJson.records[0].fiat.values.deposit.valueMicros,'407856');
+  assert.equal(usdJson.records[0].fiat.basis.status,'confirmed');
+  assert.equal(usdJson.records[0].fiat.basis.valueMicros,'50000');
+  assert.equal(usdJson.records[0].fiat.gainLossBeforeFeesMicros,'-42000');
+  assert.equal(usdJson.records[1].fiat.basis.status,'unknown');
+  assert.equal(usdJson.records[1].fiat.basis.valueMicros,null);
+  assert.equal(usdJson.records[1].fiat.gainLossBeforeFeesMicros,null);
+  assert.equal(usdJson.totals.proceeds.complete,true);
+  assert.equal(usdJson.totals.proceeds.valueMicros,'29000');
+
+  // 2. EUR selector: fiat values use EUR rate, confirmed USD basis is not converted and stays unknown.
+  const eurCsv=await (await handler()(new Request(base+'&currency=eur&format=csv'))).text();
+  const [eurHead,...eurRows]=csvRows(eurCsv);
+  const col=(row:string[],name:string)=>row[eurHead.indexOf(name)];
+  assert.equal(col(eurRows[0],'Currency'),'EUR');
+  assert.equal(col(eurRows[0],'Sale proceeds (EUR)'),'0.007200');
+  assert.equal(col(eurRows[0],'Cost basis status'),'unknown');
+  assert.equal(col(eurRows[0],'Cost basis (EUR)'),'');
+  assert.equal(col(eurRows[0],'Price data'),'Price data by CoinGecko API');
+  assert.match(col(eurRows[0],'SOL price source at sale'),/coingecko\.com/);
+  assert.equal(col(eurRows[2],'Kind'),'TOTAL (2 records)');
+  assert.equal(col(eurRows[2],'Sale proceeds (EUR)'),'0.026100');
+
+  // 3. GBP PDF and unavailable price handling: incomplete totals stay blank and PDF states price unavailable.
+  const gbpPdf=Buffer.from(await (await handler(true)(new Request(base+'&currency=gbp&format=pdf'))).arrayBuffer()).toString('ascii');
+  assert.match(gbpPdf,/Disposal records/);
+  assert.match(gbpPdf,/Dated, verifiable on-chain disposal records for your tax adviser\. Not tax advice\./);
+  assert.match(gbpPdf,/Price data by CoinGecko API/);
+  assert.match(gbpPdf,/price unavailable/);
+  assert.match(gbpPdf,/Cost basis: unknown/);
+  assert.match(gbpPdf,/TOTALS \\\(2 records\\\)/);
+  assert.match(gbpPdf,/incomplete: an amount or price is unavailable/);
 });
