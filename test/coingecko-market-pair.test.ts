@@ -162,3 +162,22 @@ test('a wallet page includes account-specific market marks for ranking without e
   assert.equal(row.evidenceHash,hash(row.evidence));
   assert.equal(f.calls.filter(u=>u.endsWith('/tokens/'+mint)).length,1);
 });
+
+test('tokenMarkets batches 8 mints into 1 /tokens/multi/ call and falls back only for missing mints',async()=>{
+  const mints=Array.from({length:8},(_,i)=>'So1111111111111111111111111111111111111111'+String(i+2));
+  const calls:string[]=[];
+  const net=new Net({COINGECKO_API_KEY:'fixture-key'},(async(url:string)=>{
+    calls.push(url);
+    if(url.includes('/tokens/multi/')){
+      return Response.json({data:mints.slice(0,7).map(m=>({id:'solana_'+m,type:'token',attributes:{address:m,price_usd:'0.10',total_reserve_in_usd:'500',volume_usd:{h24:'10'}}}))});
+    }
+    const single=mints[7];
+    return Response.json({data:{id:'solana_'+single,type:'token',attributes:{address:single,price_usd:'0.25',total_reserve_in_usd:'900',volume_usd:{h24:'50'}}}});
+  }) as unknown as typeof fetch);
+  const res=await net.tokenMarkets(mints);
+  assert.equal(res.size,8);
+  assert.equal(calls.filter(u=>u.includes('/tokens/multi/')).length,1);
+  assert.equal(calls.filter(u=>u.includes('/tokens/')&&!u.includes('/tokens/multi/')).length,1);
+  assert.equal(res.get(mints[0])?.priceUsd,'0.10');
+  assert.equal(res.get(mints[7])?.priceUsd,'0.25');
+});

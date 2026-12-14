@@ -129,17 +129,45 @@ export class Net {
     const outMicros=BigInt(route.outAmount)*BigInt(price.micros)/1000000000n;
     return {kind:outMicros<threshold.dustMicros?'dust':'sellable',outMicros:String(outMicros),price,...bid};
   }
-  async tokenMarket(mint:string) {
-    const r=await this.cg('/networks/solana/tokens/'+mint,{},true,exactFields);
+  private parseTokenMarket(data:any,mint:string,url:string,at:string,status:number){
     const source=this.credentials?'coingecko' as const:'geckoterminal' as const;
-    const data=r.payload?.data,a=data?.attributes;
-    const available=r.status===200&&data?.id==='solana_'+mint&&data?.type==='token'&&a?.address===mint;
+    const a=data?.attributes;
+    const available=status===200&&data?.id==='solana_'+mint&&data?.type==='token'&&a?.address===mint;
     const timestamp=available?a.last_trade_timestamp:null;
     const seconds=typeof timestamp==='string'&&/^\d{1,12}$/.test(timestamp)?Number(timestamp):timestamp;
-    const lastTradeAt=Number.isSafeInteger(seconds)&&seconds>0&&seconds*1000<=Date.parse(r.at)+120000?new Date(seconds*1000).toISOString():null;
-    return {available,source,url:r.url,at:r.at,status:r.status,priceUsd:available?decimalText(a.price_usd):null,
+    const lastTradeAt=Number.isSafeInteger(seconds)&&seconds>0&&seconds*1000<=Date.parse(at)+120000?new Date(seconds*1000).toISOString():null;
+    return {available,source,url,at,status,priceUsd:available?decimalText(a.price_usd):null,
       indexedPoolReservesUsd:available?decimalText(a.total_reserve_in_usd):null,
       volume24hUsd:available?decimalText(a.volume_usd?.h24):null,lastTradeAt};
+  }
+  async tokenMarket(mint:string) {
+    const r=await this.cg('/networks/solana/tokens/'+mint,{},true,exactFields);
+    return this.parseTokenMarket(r.payload?.data,mint,r.url,r.at,r.status);
+  }
+  async tokenMarkets(mints:string[]) {
+    const unique=[...new Set(mints.filter(pubkey))];
+    const out=new Map<string,Awaited<ReturnType<Net['tokenMarket']>>>();
+    if(!unique.length)return out;
+    if(unique.length===1){
+      out.set(unique[0],await this.tokenMarket(unique[0]));
+      return out;
+    }
+    for(let i=0;i<unique.length;i+=30){
+      const chunk=unique.slice(i,i+30);
+      const r=await this.cg('/networks/solana/tokens/multi/'+chunk.join(','),{},true,exactFields);
+      const list=r.status===200&&Array.isArray(r.payload?.data)?r.payload.data:[];
+      for(const item of list){
+        const addr=item?.attributes?.address;
+        if(typeof addr==='string'&&chunk.includes(addr)&&!out.has(addr)){
+          const parsed=this.parseTokenMarket(item,addr,r.url,r.at,r.status);
+          if(parsed.available)out.set(addr,parsed);
+        }
+      }
+      for(const mint of chunk){
+        if(!out.has(mint))out.set(mint,await this.tokenMarket(mint));
+      }
+    }
+    return out;
   }
   async accounts(wallet:string) {
     const sets=await Promise.all([TOKEN,TOKEN22].map(async program=>{

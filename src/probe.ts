@@ -45,11 +45,12 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   const mintCount=new Map<string,number>();
   for(const a of accounts)mintCount.set(a.mint,1+(mintCount.get(a.mint)??0));
   const rows:any[]=[];
+  const markets=displayMarket&&scope.length?await net.tokenMarkets(scope.map(a=>a.mint)):null;
   let sourceRpc:{coverage:RpcHistoryCoverage;reason:string|null}|null=null;
   for(const a of scope){
     if(options.signal?.aborted)break;
     const transfer=await net.transfer(a,wallet);
-    const marketRead=displayMarket?net.tokenMarket(a.mint):null;
+    const marketRead=displayMarket?(markets?.get(a.mint)??await net.tokenMarket(a.mint)):null;
     const {solUsdRate,...quote}=transfer.kind==='ok'?await net.quote(a.mint,a.amount,diagnostic,displayMarket):
       {kind:'unknown',reason:'Transferability unverified',solUsdRate:undefined};
     let pools:any={kind:'unknown',reason:'Not queried: no actionable no-route or dust quote'};
@@ -91,7 +92,7 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
     const costBasis=displayEvidence?{walletEstimate:{...indexed.walletEstimate,complete:h.complete,coverage:h.coverage,sources:h.sources},
       confirmedPurchase:indexedDetail?{...indexedDetail,source:'coingecko_trades',sourceAccount:a.address}:history?.purchases[0]??null,
       remainingLots:history?{...history.remainingLots,coverage:history.coverage,reason:history.reason}:null}:null;
-    const display=marketRead?{marketComparison:compareMarket(a,quote,await marketRead,solUsdRate??null)}:{};
+    const display=marketRead?{marketComparison:compareMarket(a,quote,marketRead,solUsdRate??null)}:{};
     rows.push({...a,status,transfer,quote,pools,trades,purchase,indexedPurchaseObserved,...cost,evidence,evidenceHash:hash(evidence),...display,...(displayEvidence?{costBasis}:{})});
   }
   const h=await historyRequest;
