@@ -80,6 +80,6 @@ Other tools already quote sales or recover surplus. See the [pinned rules](BURN_
 
 Demo address for a live check: <!-- DEMO-ADDRESS -->. Ownership of the work and the first-commit date: <!-- OWNER-CONFIRM: no earlier project or code was reused -->
 
-Screenshots: `web/docs/screenshots/01-first-screen.png`, `02-first-screen-375.png`, `03-recorded-result.png`, `04-market-questions.png`.
+Screenshots: `web/docs/screenshots/01-landing.jpg`, `02-check-example.jpg`, `03-receipts-2026-packet.jpg`.
 
 Powered by [CoinGecko API](https://www.coingecko.com/en/api). Not tax advice.

@@ -30,9 +30,9 @@ Disagreements: **1/7** vs swap-only, **3/7** vs whole-wallet, **0/7** vs strict 
 
 [One public wallet, 13 Dec 2026](web/ui/recorded-check.json). The recording loaded **8 of 6,280 accounts**. All seven unpriced balances simulated cleanly. Selling four was estimated to beat burning by **0.011497297 SOL** in total, about **$0.66** at the stored $57.35/SOL. UpsidedownAnsem accounted for 87.6%. Three were not ahead. This is a replay, not a new request, a realized payout or a sample of typical wallets.
 
-| Recorded check | First screen, 375 px | Market questions |
+| Landing page | Recorded example check | Receipts & 2026 packet |
 | --- | --- | --- |
-| ![Four balances worth another look](web/docs/screenshots/03-recorded-result.png) | ![Paste a wallet address](web/docs/screenshots/02-first-screen-375.png) | ![Two balances with small markets](web/docs/screenshots/04-market-questions.png) |
+| ![Landing page with hero and What is at stake](web/docs/screenshots/01-landing.jpg) | ![Recorded example check with deposit summary and ranked balances](web/docs/screenshots/02-check-example.jpg) | ![Receipts page with Year-end packet and 2026 disposal record](web/docs/screenshots/03-receipts-2026-packet.jpg) |
 
 ### What was built during the hackathon
 

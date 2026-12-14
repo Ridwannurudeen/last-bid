@@ -18,7 +18,7 @@ export default function Landing() {
       <h2 id="stakes-title">Three measured numbers from real Solana wallets</h2>
       <div className="pilot-numbers">
         <p><strong>4.685 SOL</strong><span>~$269 at the stored rate across 6,280 surplus accounts in the <Link href="/check?example=1">recorded example wallet</Link>, recoverable without burning.</span></p>
-        <p><strong>−144,115</strong><span>lamports true sale result on BUAD once the 1,346,200-lamport unrelated refund is separated (<a href="#buad-title">burn wins</a>).</span></p>
+        <p><strong>−0.000144115 SOL</strong><span>(~$0.008 at the stored rate) true sale result on BUAD once the 0.0013462 SOL (~$0.08) unrelated refund is separated (<a href="#buad-title">burn wins</a>).</span></p>
         <p><strong>Up to 50</strong><span>verified mainnet sales and burns per <Link href="/receipts">2026 disposal packet</Link> with Form 8949-style worksheets.</span></p>
       </div>
     </section>
