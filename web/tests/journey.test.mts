@@ -346,7 +346,7 @@ test('read-only results never contain signable transaction bytes',()=>{
 });
 
 test('previews and the recorded example never request a wallet signature, and only a connected order can reach the signing step',()=>{
-  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+  const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');
   const between=(from:string,to:string)=>{const a=page.indexOf(from),b=page.indexOf(to,a);assert.ok(a>=0&&b>a,from);return page.slice(a,b).replace(/^\s*\/\/.*$/gm,'');};
   const preview=between('async function requestPreview','async function checkScan');
   assert.match(preview,/step:'preview'/);
@@ -400,12 +400,12 @@ test('a sale in flight blocks preparing another balance, so its receipt state is
   assert.equal(saleInFlight(null,other,wallet),false);
   assert.equal(saleInFlight(null,null,wallet),false);
   assert.match(finishFirstNote,/Finish that receipt first/);
-  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+  const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');
   assert.match(page,/async function prepareExit\(row:Row\)\{[^]*?saleInFlight\(exit,savedExit\(\)\?\.wallet,wallet\)[^]*?setBusy\(true\);setError\(''\);setExit\(null\)/,'the guard runs before the state is cleared');
   assert.match(page,/saleInFlight\(exit,savedExit\(\)\?\.wallet,wallet\)\)\{setReviewNote\(finishFirstNote\)[^]*?void prepareExit\(row\)/,'the auto-open path says why it did not open');
 });
 test('a restored sale checks Solana read-only and never leaves a wrong "not confirmed" claim',()=>{
-  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+  const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');
   const restore=page.slice(page.indexOf('const saved=savedExit();'),page.indexOf('function actionPath'));
   assert.match(restore,/getSignatureStatuses\(\[swapSignature\]/);
   assert.match(restore,/saleConfirmed:true/);
@@ -440,7 +440,7 @@ test('raw amounts are shown as token units and the minimum is labelled for the r
   assert.ok(compareSnapshots(a,b).changes.some(c=>c.label==="Lowest you'd receive"));
 });
 test('the result share card counts everything checked, not only what a minimum leaves visible',()=>{
-  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+  const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');
   assert.match(page,/all=summarizeChecks\(items,null\)/);
   assert.match(page,/checkCardModel\(\{unpriced:all\.unpriced,clear:all\.clear\.length,uncertain:all\.uncertain\.length/);
 });

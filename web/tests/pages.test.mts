@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {existsSync,readFileSync} from 'node:fs';
+import {EXIT_KEY,LARGE_SALE_LAMPORTS,connectWalletMessage,exitStage,largeSale,largeSaleWarning,saleSteps} from '../ui/journey.ts';
+import {checkItem} from '../ui/model.ts';
+
+// The page tests read source files and call pure functions. Nothing here signs, sends or reads the network.
+const read=(path:string)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const between=(text:string,from:string,to:string)=>{const a=text.indexOf(from),b=text.indexOf(to,a+from.length);assert.ok(a>=0&&b>a,from);return text.slice(a,b).replace(/^\s*\/\/.*$/gm,'');};
+
+test('every page exists and the layout carries the shared header and footer',()=>{
+  for(const page of ['app/page.tsx','app/check/page.tsx','app/receipts/page.tsx','app/how-it-works/page.tsx'])assert.ok(existsSync(new URL('../'+page,import.meta.url)),page);
+  const layout=read('app/layout.tsx');
+  assert.match(layout,/<SiteHeader\/>\{children\}<SiteFooter\/>/);
+  const chrome=read('ui/chrome.tsx');
+  for(const href of ['/check','/receipts','/how-it-works'])assert.ok(chrome.includes("href:'"+href+"'"),href);
+  assert.match(chrome,/localStorage\.getItem\(EXIT_KEY\)/,'the header offers to finish a saved sale');
+  assert.doesNotMatch(chrome,/setItem|removeItem|signTransaction|fetch\(/,'the header only reads whether a saved sale exists');
+});
+
+test('the landing page carries the pitch, the proof, the pilot, the attribution and two actions',()=>{
+  const landing=read('app/page.tsx');
+  assert.match(landing,/Before you burn a Solana token, see what someone will still pay for it, and whether selling beats burning after fees/);
+  assert.match(landing,/−144,115/);assert.match(landing,/1,346,200/);assert.match(landing,/2,758/);assert.match(landing,/5,248/);
+  assert.match(landing,/<strong>4 of 5<\/strong>/);assert.match(landing,/<strong>1 of 5<\/strong>/);
+  assert.match(landing,/Small sample, not proof/);
+  assert.match(landing,/Powered by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
+  assert.match(landing,/href="\/check">Check a wallet</);
+  assert.match(landing,/href="\/check\?example=1">Try a real example</);
+});
+
+test('the long explanation and the evidence live on how-it-works, not on the check page',()=>{
+  const how=read('app/how-it-works/page.tsx'),check=read('ui/workbench.tsx');
+  assert.match(how,/RecordedCases/);assert.match(how,/id="limits"/);assert.match(how,/A simulation is not a fill/);assert.match(how,/Powered by|Token data by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
+  assert.doesNotMatch(check,/className="about"|id="method"|<RecordedCases\/>/);
+});
+
+test('the receipt lookup is its own page and only reads finalized transactions',()=>{
+  const page=read('app/receipts/page.tsx'),lookup=read('ui/receipt-lookup.tsx');
+  assert.match(page,/<ReceiptLookup\/>/);
+  assert.match(lookup,/Find a completed sale/);
+  assert.doesNotMatch(lookup,/signTransaction|signVersioned|sendReviewed|sendRawTransaction|step:'order'|step:'receipt'/);
+  assert.doesNotMatch(read('ui/workbench.tsx'),/async function lookupReport|id="report"/);
+});
+
+test('a sale step with no connected wallet says so and shows how to connect',()=>{
+  const page=read('ui/workbench.tsx');
+  assert.match(connectWalletMessage('sign this sale'),/Connect the wallet that holds this balance to sign this sale\. Nothing was signed or sent\./);
+  // No guard on the wallet may return without a message. The shared helper sets the prompt.
+  assert.match(between(page,'function needWallet','function change('),/setConnectPrompt\(connectWalletMessage\(action\)\)/);
+  const run=between(page,'async function runExit','saleLock.current=true;setBusy(true)');
+  assert.match(run,/if\(needWallet\('sign this sale'\)\)return;/);
+  assert.doesNotMatch(run,/!wallet\|\|!walletProvider\.current\|\|saleLock\.current\)return/,'the old silent return is gone');
+  assert.match(between(page,'async function prepareExit','setBusy(true);setError(\'\');setExit(null)'),/needWallet\('check this sale'\)/);
+  assert.match(between(page,'async function prepare(','const provider=walletProvider.current!,versioned'),/needWallet\('review this sale'\)/);
+  // The prompt is rendered next to the sale and in the wallet panel, with the connect buttons where the sale is.
+  assert.match(page,/connectPrompt&&!wallet&&<ConnectPrompt message=\{connectPrompt\}>\{connectButtons\}<\/ConnectPrompt>/);
+  assert.match(page,/connectPrompt&&!wallet&&!exit&&<ConnectPrompt message=\{connectPrompt\}\/>/);
+  assert.match(page,/Connect the wallet that holds /,'a result opened without a wallet asks for the wallet that holds it');
+});
+
+test('a bid above 1 SOL warns that the whole balance is sold, and asks for a tick before review',()=>{
+  assert.equal(LARGE_SALE_LAMPORTS,1_000_000_000n);
+  assert.equal(largeSale('1000000000'),false,'exactly 1 SOL is not above 1 SOL');
+  assert.equal(largeSale('1000000001'),true);
+  assert.equal(largeSale(1_000_000_001n),true);
+  for(const bad of [null,undefined,'','abc','-5','1.5'])assert.equal(largeSale(bad as never),false,String(bad));
+  assert.match(largeSaleWarning,/entire balance/);
+  const page=read('ui/workbench.tsx');
+  assert.match(page,/This sells your whole balance\./);
+  assert.match(page,/disabled=\{busy\|\|gate\|\|\(large&&!largeAck\)\} onClick=\{\(\)=>setStep\('review'\)\}/,'review stays locked until the box is ticked');
+  assert.match(page,/largeSale\(item\.bidLamports\)&&<p className="large-note"/,'the warning shows on the result before the sale starts');
+  assert.match(page,/setBusy\(true\);setError\(''\);setExit\(null\);setLargeAck\(false\)/,'a fresh order needs a fresh tick');
+});
+
+test('a result carries the exact bid so the warning can be shown',()=>{
+  const e={quote:{outLamports:'2500000000',minOutLamports:'2400000000',networkFeeLamports:'6000',feesComplete:true,at:'2026-12-14T00:00:00.000Z',charges:[]},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'},accountDepositLamports:'2039280'};
+  const big=checkItem({key:'k',mint:'m',check:{terms:e as never,simulation:{status:'passed',solChangeLamports:'2400000000',at:'2026-12-14T00:00:01.000Z'} as never}});
+  assert.equal(big.bidLamports,'2500000000');
+  assert.equal(largeSale(big.bidLamports),true);
+  assert.equal(checkItem({key:'k',mint:'m',state:'no_route'}).bidLamports,null);
+});
+
+test('the sale stepper shows real progress and resumes at the right step',()=>{
+  const state=(stage:Parameters<typeof saleSteps>[0],signing=false)=>saleSteps(stage,signing).map(s=>s.state).join(',');
+  assert.deepEqual(saleSteps('review').map(s=>s.label),['Review','Approve sale','Sign receipt','Done']);
+  assert.equal(state('review'),'active,waiting,waiting,waiting');
+  assert.equal(state('review',true),'done,active,waiting,waiting','the wallet is being asked to approve the sale');
+  assert.equal(state('sale-sent'),'done,active,waiting,waiting');
+  assert.equal(state('sale-confirmed'),'done,done,active,waiting');
+  assert.equal(state('receipt-sent'),'done,done,active,waiting');
+  assert.equal(state('complete'),'done,done,done,done');
+  // A reload that restores a saved sale lands on the stage its signatures say.
+  assert.equal(state(exitStage({swapSignature:'5'.repeat(88),saleConfirmed:true})),'done,done,active,waiting');
+  assert.equal(EXIT_KEY,'last-bid:unfinished-exit');
+  assert.match(read('ui/workbench.tsx'),/<SaleSteps stage=\{stage\} signing=\{presale&&step==='review'&&busy\}\/>/);
+  assert.match(read('ui/workbench.tsx'),/params\.get\('resume'\)==='1'/);
+});
+
+test('the old single page is gone and the vault link points at the check page',()=>{
+  assert.doesNotMatch(read('app/page.tsx'),/use client|useState/);
+  assert.match(read('app/vault/page.tsx'),/redirect\('\/check\?view=vault#vault'\)/);
+});

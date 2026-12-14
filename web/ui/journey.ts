@@ -266,3 +266,28 @@ export function receiptFile(r:ExitRecordData,b:Breakdown){
     otherRefundPump:b.otherRefundPump,
     lamports:{receivedFromSale:str(b.received),saleAndDepositTogether:str(b.saleAndDeposit),otherRefund:str(b.otherRefund),fees:str(b.fees),depositReturned:str(b.depositReturned),totalWalletChange:str(b.total)}};
 }
+
+// ---------------------------------------------------------------------------------------------
+// 6. Page-level guards: a sale step that needs a wallet says so, and a large sale says what it sells.
+// ---------------------------------------------------------------------------------------------
+
+// Where an unfinished sale is saved in this browser. The header reads only whether it exists.
+export const EXIT_KEY='last-bid:unfinished-exit';
+// The bid above which the whole-balance warning is shown before review (1 SOL, in lamports).
+export const LARGE_SALE_LAMPORTS=1_000_000_000n;
+export function largeSale(outLamports:string|bigint|null|undefined){
+  if(typeof outLamports==='bigint')return outLamports>LARGE_SALE_LAMPORTS;
+  return isUInt(outLamports)&&BigInt(outLamports)>LARGE_SALE_LAMPORTS;
+}
+export const largeSaleWarning='The bid is above 1 SOL, and a sale always sells the entire balance of this token account, not part of it. Check the amount before you go on.';
+export function connectWalletMessage(action:string){
+  return 'Connect the wallet that holds this balance to '+action+'. Nothing was signed or sent.';
+}
+
+export type SaleStepState='done'|'active'|'waiting';
+// Four visible steps. A step counts as done only after the chain or the user has actually finished it.
+export function saleSteps(stage:ExitStage,signing=false):{id:'review'|'sale'|'receipt'|'done';label:string;state:SaleStepState}[]{
+  const at=stage==='review'?(signing?1:0):stage==='sale-sent'?1:stage==='sale-confirmed'||stage==='receipt-sent'?2:4;
+  const labels=[['review','Review'],['sale','Approve sale'],['receipt','Sign receipt'],['done','Done']] as const;
+  return labels.map(([id,label],i)=>({id,label,state:i<at?'done':i===at?'active':'waiting'}));
+}

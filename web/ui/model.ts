@@ -385,7 +385,7 @@ export const cleanName=(s:unknown)=>typeof s==='string'?s.replace(/[\u0000-\u001
 export function checkItem(x:CheckItemInput){
   const verdict:CheckVerdict=x.check?shownVerdict(x.check.terms,x.check.simulation):x.state==='no_route'?'no_route':'unchecked';
   const lamports=x.check&&verdict!=='unknown'&&verdict!=='failed'?simulatedAdvantage(x.check.terms,x.check.simulation):null;
-  return {key:x.key,mint:x.mint,name:cleanName(x.name),priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n,
+  return {key:x.key,mint:x.mint,name:cleanName(x.name),bidLamports:x.check?.terms.quote.outLamports??null,priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n,
     reasons:x.reasons?.filter(r=>r!=='no_route'&&r!=='bought')??[],bought:x.bought??null,
     extras:x.check?.simulation.status==='passed'?simulationExtras(x.check.simulation):[]};
 }
