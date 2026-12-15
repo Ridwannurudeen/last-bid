@@ -45,6 +45,10 @@ export function units(value:string,decimals:number){
   const frac=padded.slice(-decimals).replace(/0+$/,'');
   return padded.slice(0,-decimals)+(frac?'.'+frac:'');
 }
+export function burnBalance(value:string,decimals:number|null){
+  if(!isUInt(value)||value==='0'||decimals===null||!Number.isInteger(decimals)||decimals<0||decimals>255)return null;
+  return decimals>24?value+' raw units ('+decimals+' decimals)':units(value,decimals);
+}
 export function money(value:string|null|undefined) {
   if(!isUInt(value))return 'Unknown';
   if(value==='0')return '$0.00';
@@ -385,7 +389,7 @@ export function evidenceView(j:{marketComparison?:MarketComparison|null;costBasi
 
 // One result screen for the recorded check and for a live batch: clear sells ranked first, everything else behind a disclosure.
 export type CheckVerdict=ReturnType<typeof shownVerdict>|'no_route'|'unchecked'|'unavailable';
-export type CheckItemInput={key:string;mint:string;name?:string|null;priceUsd?:string|null;reserveUsd?:string|null;provider?:string|null;check?:{terms:ExitTerms;simulation:SimulationView}|null;state?:'no_route'|'unchecked'|'unavailable';reasons?:MarketReason[];bought?:'confirmed'|'mint'|null;cannotSellMark?:string|null;markProvider?:string|null};
+export type CheckItemInput={key:string;mint:string;name?:string|null;priceUsd?:string|null;reserveUsd?:string|null;provider?:string|null;check?:{terms:ExitTerms;simulation:SimulationView}|null;state?:'no_route'|'unchecked'|'unavailable';reasons?:MarketReason[];bought?:'confirmed'|'mint'|null;cannotSellMark?:string|null;markProvider?:string|null;scanMarketAt?:string;scanMarkAt?:string};
 // Token names are provider text: drop control and direction characters and cap the length.
 export const cleanName=(s:unknown)=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,'').trim().slice(0,40)||null:null;
 export function checkItem(x:CheckItemInput){
@@ -393,16 +397,18 @@ export function checkItem(x:CheckItemInput){
   const lamports=x.check&&verdict!=='unknown'&&verdict!=='failed'?simulatedAdvantage(x.check.terms,x.check.simulation):null;
   return {key:x.key,mint:x.mint,name:cleanName(x.name),bidLamports:x.check?.terms.quote.outLamports??null,priced:x.priceUsd===undefined?null:Boolean(x.priceUsd),reserveUsd:x.reserveUsd??null,provider:providerLabel(x.provider),verdict,lamports,clear:verdict==='sell'&&lamports!==null&&lamports>0n,
     reasons:x.reasons?.filter(r=>r!=='no_route'&&r!=='bought')??[],bought:x.bought??null,cannotSellMark:x.cannotSellMark??null,markProvider:providerLabel(x.markProvider??x.provider),
+    scanMarketAt:x.scanMarketAt,scanMarkAt:x.scanMarkAt,
     extras:x.check?.simulation.status==='passed'?simulationExtras(x.check.simulation):[]};
 }
 export function liveCheckItem(row:Row,check?:Parameters<typeof scanDecision>[0],noRoute=false,unavailable=false,scope:MarketScope='all',bought?:BoughtInfo){
   const decision=scanDecision(check,row,noRoute,scope,bought),scan=scanMarket(row),market=check?.market;
+  const previewMark=market?.available&&isUInt(market.markMicros);
   return checkItem({key:row.address,mint:row.mint,name:cleanName(market?.name)??cleanName(row.label)??cleanName(row.symbol),
-    priceUsd:market?.available?market.priceUsd??null:scan?.market.priceUsd,
-    reserveUsd:market?.available?market.reserveUsd:scan?.market.indexedPoolReservesUsd,
-    provider:market?.available?market.source:scan?.market.source??market?.source,
+    priceUsd:market?(market.available?market.priceUsd??null:undefined):scan?.market.priceUsd,
+    reserveUsd:market?(market.available?market.reserveUsd:null):scan?.market.indexedPoolReservesUsd,
+    provider:market?.source??scan?.market.source,scanMarketAt:market?undefined:scan?.market.at,
     check,state:noRoute?'no_route':unavailable?'unavailable':'unchecked',reasons:decision.reasons,bought:boughtKind(row,bought),
-    cannotSellMark:decision.cannotSellMark,markProvider:market?.available&&isUInt(market.markMicros)?market.source:scan?.market.source});
+    cannotSellMark:decision.cannotSellMark,markProvider:previewMark?market.source:scan?.market.source,scanMarkAt:previewMark?undefined:scan?.market.at});
 }
 // Which provider's data a check used: GeckoTerminal when that was the market source, else CoinGecko.
 export const providerLabel=(source:string|null|undefined)=>source==='geckoterminal'?'GeckoTerminal' as const:'CoinGecko' as const;
@@ -427,7 +433,7 @@ export const checkLabel:Record<CheckVerdict,string>={sell:'Selling came out ahea
 export function marketBadge(item:CheckItem,rate:string|null){
   const price=item.priced===null?'market data unavailable':item.priced?'price reported':'no reported price';
   const reserves=usdText(item.reserveUsd);
-  const market=`${item.provider}: ${price}${reserves==='unavailable'?'':' · '+reserves+' in indexed pools'}`;
+  const market=`${item.scanMarketAt?'Earlier scan, '+when(item.scanMarketAt)+' · ':''}${item.provider}: ${price}${reserves==='unavailable'?'':' · '+reserves+' in indexed pools'}`;
   if(item.bidLamports!==null)return market+' · Gross Jupiter offer: '+(rateDollars(BigInt(item.bidLamports),rate,false)||sols(item.bidLamports));
   const bid=item.verdict==='no_route'?'no buyer found':item.verdict==='unavailable'?'check unavailable':'not checked';
   return market+' · Jupiter: '+bid;
@@ -437,13 +443,16 @@ function marketNote(i:CheckItem){
   const notes=i.reasons.flatMap(r=>r==='no_price'?[i.provider+' had no reported token price. ']:r==='small'?[i.provider+' showed under $500 in pools. ']:
     r==='differs'?[marketReasonText.differs+' ']:r==='market_unknown'?[marketReasonText.market_unknown+' ']:[]);
   const bought=boughtText(i.bought);
-  return (notes.length?notes.join(''):i.priced===false?i.provider+' had no reported token price. ':'')+(bought?bought+' ':'');
+  const market=notes.length?notes.join(''):i.priced===false?i.provider+' had no reported token price. ':'';
+  return (market&&i.scanMarketAt?'Earlier scan, '+when(i.scanMarketAt)+'. ':'')+market+(bought?bought+' ':'');
 }
 export function checkReason(i:CheckItem){
   if(i.cannotSellMark!==null){
     const mark=usdText(i.cannotSellMark),value=mark==='unavailable'?'$'+i.cannotSellMark:mark;
     const why=i.verdict==='failed'?'The quoted sale failed simulation.':'We could not find a buyer for your full balance.';
-    return `${i.markProvider} estimates this balance at ${value}. ${why} You can keep it and check again later.`;
+    const earlier=i.scanMarkAt?'Earlier scan, '+when(i.scanMarkAt)+' · ':'';
+    const unknown=i.reasons.includes('market_unknown')?marketReasonText.market_unknown+' ':'';
+    return `${unknown}${earlier}${i.markProvider} estimates this balance at ${value}. ${why} You can keep it and check again later.`;
   }
   switch(i.verdict){
     case 'sell':return marketNote(i)+'A buyer was available for the whole balance. The sale was simulated without signing and passed.';
