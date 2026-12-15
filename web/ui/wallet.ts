@@ -6,6 +6,7 @@ import {APPROVAL_DOMAIN,CONFIG_PAUSED_OFFSET,CONFIG_SIZE,CONFIG_VERSION_OFFSET} 
 import {stable} from '../../src/canonical-json.ts';
 import {isUInt,net} from './model.ts';
 import type {Cluster,Draft,Offer,ResaleOffer,Row,SalePacket,VaultRow} from './model.ts';
+import {isBurnRecord} from './journey.ts';
 
 export type Wallet={publicKey?:{toString():string}|null;connect(opts?:unknown):Promise<{publicKey?:{toString():string}}|void>;disconnect?():Promise<void>;signTransaction(tx:Transaction):Promise<Transaction>;signAllTransactions?(txs:Transaction[]):Promise<Transaction[]>;supportsV0?:boolean;signVersionedTransaction?(tx:VersionedTransaction):Promise<VersionedTransaction>;on?(event:string,callback:()=>void):void;off?(event:string,callback:()=>void):void};
 const TOKEN='TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -22,7 +23,7 @@ export const pinnedProgram=(cluster:Cluster)=>cluster==='devnet'?process.env.NEX
 // The public mainnet RPC refuses browser origins, so mainnet calls go through this app's allowlisted proxy.
 const endpoint=(cluster:Cluster)=>cluster==='mainnet-beta'&&typeof location!=='undefined'?new URL('/api/rpc',location.origin).href:clusterApiUrl(cluster);
 export const connectChain=(cluster:Cluster,fetch?:typeof globalThis.fetch)=>new Connection(endpoint(cluster),{commitment:'confirmed',disableRetryOnRateLimit:true,fetch});
-export async function sendReviewed(rpc:Connection,encoded:Uint8Array,signature:string){
+export async function sendReviewed(rpc:Pick<Connection,'sendRawTransaction'>,encoded:Uint8Array,signature:string){
   const sent=await rpc.sendRawTransaction(encoded,{skipPreflight:false,preflightCommitment:'confirmed'});
   if(sent!==signature)throw Error('RPC returned an unexpected signature.');
 }
@@ -350,6 +351,39 @@ export function inspectBurnTransaction(base64:string,wallet:string,source:string
   ensure(memoIx.programId.toBase58()===MEMO&&memoIx.keys.length===1&&memoIx.keys[0].pubkey.equals(owner)&&memoIx.keys[0].isSigner&&
     eq(memoIx.data,bytes(body)),'The burn memo does not match the reviewed evidence. No signature requested.');
   return tx;
+}
+export type BurnIntent={signature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;blockhash:string};
+export async function submitBurn(tx:VersionedTransaction,review:{wallet:string;burnFeeLamports:string},sign:(tx:VersionedTransaction)=>Promise<VersionedTransaction>,
+  rpc:Pick<Connection,'getFeeForMessage'|'sendRawTransaction'>,beforeSend:(signature:string)=>void){
+  const message=tx.message.serialize();
+  const signed=await sign(tx);
+  await checkSignedReceipt(message,signed,review.wallet);
+  const fee=await rpc.getFeeForMessage(signed.message,'confirmed');
+  ensure(fee.value!==null&&isUInt(String(fee.value)),'The reviewed burn expired or its network fee is unavailable. Nothing was sent.');
+  ensure(BigInt(fee.value)<=BigInt(review.burnFeeLamports),'The network fee exceeded the amount you reviewed. Nothing was sent.');
+  const signature=signatureId(signed.signatures[0]),serialized=signed.serialize();
+  beforeSend(signature);
+  await sendReviewed(rpc,serialized,signature);
+  return signature;
+}
+export async function readBurnReceipt(intent:BurnIntent,rpc:Pick<Connection,'getSignatureStatuses'|'isBlockhashValid'>,fetchReceipt:typeof fetch=fetch){
+  const status=async()=>(await rpc.getSignatureStatuses([intent.signature],{searchTransactionHistory:true})).value[0];
+  let execution=await status();
+  if(!execution&&!(await rpc.isBlockhashValid(intent.blockhash,{commitment:'confirmed'})).value){
+    execution=await status();
+    if(!execution)return {kind:'expired'} as const;
+  }
+  if(execution?.confirmationStatus!=='finalized')return {kind:'pending'} as const;
+  if(execution.err!==null)return {kind:'failed'} as const;
+  const r=await fetchReceipt('/api/receipt?cluster=mainnet-beta&signature='+encodeURIComponent(intent.signature),{cache:'no-store',signal:AbortSignal.timeout(30000)});
+  if(r.status===202)return {kind:'pending'} as const;
+  if(!r.ok)throw Error('The finalized burn receipt could not be read. Check its status again.');
+  const record=await r.json();
+  ensure(isBurnRecord(record,intent.signature)&&'cluster' in record&&record.cluster==='mainnet-beta'&&record.wallet===intent.wallet&&record.source===intent.source&&
+    record.mint===intent.mint&&record.amount===intent.amount&&record.evidenceHash===intent.evidenceHash&&
+    (record.evidence==null||await exitEvidenceHash(record.evidence)===record.evidenceHash),
+    'The finalized burn receipt does not match the reviewed transaction.');
+  return {kind:'verified',record} as const;
 }
 export async function exitEvidenceHash(evidence:unknown){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(stable(evidence)));
