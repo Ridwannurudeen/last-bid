@@ -1,5 +1,5 @@
 import {micros,pubkey,raw} from '../../../src/core.ts';
-import {coinHistory,indexedRows} from '../../../src/history.ts';
+import {fetchCoinHistory,indexedRows} from '../../../src/history.ts';
 import {Net} from '../../../src/providers.ts';
 import {parseIso,receiptLots,verifiedEvidence} from '../../../src/report.ts';
 import type {Currency,ChainReceipt,DisposalReceipt,EstimateBasisInput,RefPrice} from '../../../src/report.ts';
@@ -47,7 +47,7 @@ export class MarketSources{
   private readonly key:string|undefined; private readonly fetcher:Fetcher;
   private readonly admit:(signal:AbortSignal)=>Promise<boolean>;
   private readonly deadline=Date.now()+18_000; private budget=23;
-  private readonly walletHistories=new Map<string,Promise<Awaited<ReturnType<typeof coinHistory>>>>();
+  private readonly walletHistories=new Map<string,Promise<Awaited<ReturnType<typeof fetchCoinHistory>>>>();
   private readonly localCache=new Map<string,Promise<{url:string;body:unknown}>>();
   constructor(key=process.env.COINGECKO_API_KEY,fetcher:Fetcher=fetch,admit=budget){this.key=key;this.fetcher=fetcher;this.admit=admit;}
   private get(path:string,params:Record<string,string>){
@@ -90,19 +90,24 @@ export class MarketSources{
   }
   async walletEstimate(r:DisposalReceipt,decimals:number|null,currency:Currency):Promise<EstimateBasisInput|null>{
     if(!this.key||decimals===null||!Number.isInteger(decimals)||decimals<0||decimals>18||this.deadline<=Date.now())return null;
-    let pending=this.walletHistories.get(r.wallet);
+    const disposalAt=parseIso(r.kind==='jupiter-exit'?r.swap.at:r.burn.at);
+    if(disposalAt===null)return null;
+    const historyKey=r.wallet+':'+disposalAt;
+    let pending=this.walletHistories.get(historyKey);
     if(!pending){
       const signal=AbortSignal.timeout(Math.min(10_000,Math.max(1,this.deadline-Date.now())));
       const net=new Net({COINGECKO_API_KEY:this.key},this.fetcher as typeof fetch,signal,this.admit);
-      pending=coinHistory(net,r.wallet,3).catch(()=>({complete:false,trades:[],pnl:'unavailable',sources:[],coverage:[]}));
-      this.walletHistories.set(r.wallet,pending);
+      pending=fetchCoinHistory(net,r.wallet,3,disposalAt).catch(()=>({complete:false,trades:[],pnl:'unavailable',sources:[],coverage:[]}));
+      this.walletHistories.set(historyKey,pending);
     }
     const h=await pending;
-    const disposalAt=parseIso(r.kind==='jupiter-exit'?r.swap.at:r.burn.at);
     const disposalSig=r.kind==='jupiter-exit'?r.swapSignature:r.signature;
-    const priorTrades=h.trades.filter((x:any)=>{
-      if(x?.tx_hash===r.signature||x?.tx_hash===disposalSig)return false;
-      if(disposalAt!==null){const t=Date.parse(x?.block_timestamp);if(Number.isFinite(t)&&t>disposalAt)return false;}
+    const otherTrades=h.trades.filter(x=>x?.tx_hash!==r.signature&&x?.tx_hash!==disposalSig);
+    if(otherTrades.some(x=>(x?.from_token_address===r.mint||x?.to_token_address===r.mint)&&
+      parseIso(x?.block_timestamp)===disposalAt))return null;
+    const priorTrades=otherTrades.filter(x=>{
+      const t=parseIso(x?.block_timestamp);
+      if(t===null||t>disposalAt)return false;
       return true;
     });
     const rows=indexedRows({...h,trades:priorTrades},r.wallet,{mint:r.mint,decimals},BigInt(r.amount));
@@ -122,7 +127,8 @@ export class MarketSources{
     const observed=evidence?.pools?.observed;
     const pool=lotPool??(Array.isArray(observed)?observed.map(p=>p?.address).find(pubkey):null);
     if(!pubkey(pool))return {status:'unavailable',note:'No exact pool address in canonical evidence.'};
-    const soldAt=parseIso(receipt.soldAt)!;
+    const soldAt=parseIso(receipt.soldAt);
+    if(soldAt===null)return {status:'unavailable',note:'The disposal timestamp is unknown.'};
     const candlesAt=(address:string,at:number,limit:string)=>this.get('/onchain/networks/solana/pools/'+address+'/ohlcv/day',
       {aggregate:'1',before_timestamp:String(Math.floor(at/1000)),limit,currency:'usd',token:receipt.mint,include_empty_intervals:'false'});
     const r=await candlesAt(pool,soldAt-DAY,'180');

@@ -85,6 +85,8 @@ const tests=[
   assert.match(csv,/Rent returned, not proceeds/);
   assert.match(csv,/"-3\.299837"/);
   assert.match(csv,/Not tax advice/);
+  assert.match(csv,/Data by CoinGecko API/);
+  assert.match(csv,/up to 90 minutes old/);
   const pdf=reportPdf(report).toString('ascii');
   const pointer=Number(/startxref\n(\d+)\n/.exec(pdf)![1]);
   assert.ok(pdf.startsWith('%PDF-1.4'));
@@ -370,7 +372,7 @@ test('burn disposal records, user-entered/estimate cost basis, and Form 8949-sty
   const evWithEstimate={...exitEvidence,accountDepositLamports:'2039280',
     costBasis:{walletEstimate:{amount:'1000',costMicros:'40000',acquisitionDate:'2026-01-15',lots:[{amount:'1000'}]}}};
   const sig2='6'.repeat(88);
-  const saleRec=exitRead({signature:sig2,evidenceHash:hash(evWithEstimate),
+  const saleRec=exitRead({signature:sig2,swapSignature:'7'.repeat(88),evidenceHash:hash(evWithEstimate),
     swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false},
     close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'});
   const reads=new Map<string,any>([[burnSig,burnRec],[sig2,saleRec]]);
@@ -402,7 +404,7 @@ test('burn disposal records, user-entered/estimate cost basis, and Form 8949-sty
   const wCsv=csvRows(await (await post('8949-csv')).text());
   assert.equal(wCsv[1][wCsv[0].indexOf('Basis source')],'entered by you');
   assert.equal(wCsv[1][wCsv[0].indexOf('Proceeds (USD)')],'0.000000');
-  assert.equal(wCsv[1][wCsv[0].indexOf('Gain or (loss) (USD)')],'-0.100000');
+  assert.equal(wCsv[1][wCsv[0].indexOf('Gain or loss before fees (USD)')],'-0.100000');
   assert.equal(wCsv[2][wCsv[0].indexOf('Basis source')],'estimate');
   assert.match(wCsv[1][wCsv[0].indexOf('Note')],/Worksheet for your tax adviser\. Not a filed form\. Not tax advice\./);
   assert.match(wCsv[1][wCsv[0].indexOf('Note')],/US-style layout/);
@@ -421,7 +423,7 @@ test('export-time CoinGecko walletEstimate populates estimate basis without over
   const recA={...exitRead({signature:sigA,evidenceHash:hash(evA),
     swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T12:00:00.000Z',otherRefundLamports:'0',otherRefundPump:false},
     close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'}),decimals:3};
-  const recB={...exitRead({signature:sigB,evidenceHash:hash(evB),
+  const recB={...exitRead({signature:sigB,swapSignature:'d'.repeat(88),evidenceHash:hash(evB),
     swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T12:00:00.000Z',otherRefundLamports:'0',otherRefundPump:false},
     close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'}),decimals:3};
   const cgTime=Date.parse('2026-12-11T11:55:00.000Z');

@@ -56,6 +56,7 @@ export function ReportPreview({signature,source,cluster,currency}:{signature:str
         </table>
       </div>
       {preview.lots.length>12&&<p>First 12 of {preview.lots.length} lots. Download the report for the full record.</p>}
+      {cluster!=='devnet'&&<p className="fine">Historical CoinGecko reference price at or before the transaction, up to 90 minutes old. If no eligible price is available, fiat amounts are unknown.</p>}
       <p><a href={explorer('tx',signature,cluster)} target="_blank" rel="noreferrer">View {clusterName(cluster)} sale</a> · <a href={'/api/evidence/'+preview.evidenceHash} target="_blank" rel="noreferrer">Evidence hash</a>{cluster!=='devnet'&&<> · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a></>}</p>
     </div>))}
   </div>;

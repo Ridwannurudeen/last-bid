@@ -2,27 +2,39 @@
 import {useEffect,useRef,useState} from 'react';
 import {Icon} from './icons';
 import {ReportPreview,previewFiat} from './report-preview';
-import {clusterName,cut} from './model';
+import {clusterName,cut,explorer,sols} from './model';
 import type {Cluster} from './model';
 import {isBurnRecord,isExitRecord} from './journey';
-import {BurnReceiptView,ReceiptView,apiMessage,fromErrors,sig,utc} from './common';
+import {BurnReceiptView,ReceiptView,apiMessage,fromErrors,sig,signedSols,utc} from './common';
 import type {BurnRecord,ExitRecord} from './common';
+import type {ExitReport,FiatValue,UserBasisInput} from '../../src/report.ts';
 
 type Currency='usd'|'eur'|'gbp';
-type BasisStatus='confirmed'|'entered by you'|'estimate'|'unknown';
-type PacketCol={lamports:string|null;valueMicros:string|null;complete:boolean};
-type PacketValue={lamports:string|null;valueMicros:string|null;status:'priced'|'price unavailable'|'amount unknown'};
-type PacketRecord={kind?:'jupiter-exit'|'last-bid-burn';mint:string;sale:{at:string|null};receipt:{signature:string;at:string|null};fiat:{
-  values:{proceeds:PacketValue;proceedsWithDeposit:PacketValue;fees:PacketValue;deposit:PacketValue};
-  basis:{status:BasisStatus;valueMicros:string|null;acquiredAt?:string|null};
-  gainLossBeforeFeesMicros:string|null;
-}};
-type PacketSummary={currency:Currency;statement:string;attribution:string;records:PacketRecord[];
-  totals:{records:number;proceeds:PacketCol;fees:PacketCol;deposit:PacketCol;proceedsWithDeposit:PacketCol|null}};
+type PacketCol=ExitReport['totals']['proceeds'];
+type DownloadFormat='csv'|'pdf'|'8949-csv'|'8949-pdf'|'json';
+type PacketDownloads=Record<Exclude<DownloadFormat,'json'>,string>;
 type UserBasisEntry={amount:string;currency:Currency;acquiredAt:string};
+type WalletYear={wallet:string;year:number};
 
 const USER_BASIS_KEY='last-bid:user-basis:v1';
 const BASE58_PUBKEY=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const MAINNET_EXAMPLE_RECEIPT='ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba';
+const MAINNET_EXAMPLE_SALE='kZJXCZHw9ggUb7Zzt26eN34Jnuk1NtpRezvcdDK1AU6oiTHdfBLrmQF4Xjnx5ZTCrnqniWwC5rJ5ZifUHuFYSSf';
+const MAINNET_EXAMPLE_MINT='DBRiDgJAMsM95moTzJs7M9LnkGErpbv9v6CUR1DXnUu5';
+const PACKET_LAYOUT_CSS=`
+  #year-end-packet .report-form .select-row{flex:1 1 15rem;flex-direction:row;align-items:center}
+  #year-end-packet .select-row input{flex:none;min-height:0}
+  #year-end-packet .basis-inputs{display:flex;flex-wrap:wrap;gap:4px}
+  #year-end-packet .basis-inputs input,#year-end-packet .basis-inputs select{max-width:100%;min-width:0}
+  @media(max-width:760px){
+    #year-end-packet .lot-table,#year-end-packet .lot-table tbody,#year-end-packet .lot-table tr{display:block}
+    #year-end-packet .lot-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    #year-end-packet .lot-table td{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;white-space:normal;overflow-wrap:anywhere}
+    #year-end-packet .lot-table td::before{content:attr(data-label);font-weight:700}
+    #year-end-packet .lot-table tr+tr{border-top:1px solid var(--rim)}
+    #year-end-packet .lot-table tr+tr td{border-top:0}
+  }
+`;
 export const MAX_PACKET_SIGNATURES=50;
 
 export function toMicros(input:string):string|null{
@@ -49,7 +61,7 @@ export function packetReportHref(signatures:string[],currency:Currency,format:'c
   return '/api/report?'+params;
 }
 
-function packetAmount(v:PacketValue,currency:Currency){
+function packetAmount(v:FiatValue,currency:Currency){
   if(v.status==='amount unknown'||v.lamports===null)return 'Unknown';
   if(v.status==='price unavailable'||v.valueMicros===null)return 'Price unavailable';
   return previewFiat(v.valueMicros,currency);
@@ -65,7 +77,14 @@ function loadSavedBasis():Record<string,UserBasisEntry>{
     const raw=localStorage.getItem(USER_BASIS_KEY);
     if(!raw)return {};
     const parsed=JSON.parse(raw);
-    return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};
+    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return {};
+    return Object.fromEntries(Object.entries(parsed).filter((entry):entry is [string,UserBasisEntry]=>{
+      const [key,value]=entry;
+      if(!sig.test(key)||!value||typeof value!=='object')return false;
+      const candidate=value as Partial<UserBasisEntry>;
+      return typeof candidate.amount==='string'&&typeof candidate.acquiredAt==='string'&&
+        (candidate.currency==='usd'||candidate.currency==='eur'||candidate.currency==='gbp');
+    }));
   }catch{return {};}
 }
 
@@ -77,28 +96,39 @@ export default function ReceiptLookup(){
   const [foundBurn,setFoundBurn]=useState<{record:BurnRecord;evidenceOk:boolean|null}|null>(null);
   const [foundReport,setFoundReport]=useState<{signature:string;cluster:Cluster}|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [packetText,setPacketText]=useState(''),[packetBusy,setPacketBusy]=useState(false),[packetError,setPacketError]=useState('');
-  const [packet,setPacket]=useState<{signatures:string[];data:PacketSummary}|null>(null);
+  const [packet,setPacket]=useState<{signatures:string[];data:ExitReport;downloads:PacketDownloads;period?:WalletYear}|null>(null);
+  const [packetDirty,setPacketDirty]=useState(false);
   const [yearWallet,setYearWallet]=useState(''),[yearValue,setYearValue]=useState(()=>String(new Date().getUTCFullYear()));
   const [yearBusy,setYearBusy]=useState(false),[yearNote,setYearNote]=useState('');
   const [useEstimate,setUseEstimate]=useState(false);
   const [userBasis,setUserBasis]=useState<Record<string,UserBasisEntry>>({});
-  const [downloadBusy,setDownloadBusy]=useState('');
   const started=useRef(false);
+  const exampleFocus=useRef(false),exampleRegion=useRef<HTMLDivElement>(null);
+  const packetFresh=!!packet&&!packetDirty&&!packetBusy&&!yearBusy;
+  const example=packet?.data.records.length===1&&packet.data.records[0].receipt.signature===MAINNET_EXAMPLE_RECEIPT?
+    packet.data.records[0]:null;
+  useEffect(()=>{
+    if(!example||!exampleFocus.current)return;
+    exampleFocus.current=false;
+    exampleRegion.current?.focus();
+  },[example]);
   const network=devnetEnabled?requested:'mainnet-beta';
   const href=(r:{cluster:Cluster;signature:string},format:'csv'|'pdf'|'json'|'8949-csv'|'8949-pdf')=>'/api/report?'+new URLSearchParams({cluster:r.cluster,signature:r.signature,format,...(r.cluster==='mainnet-beta'?{currency}:{})});
 
-  function basisPayload(map:Record<string,UserBasisEntry>=userBasis){
-    const out:Record<string,{micros:string;currency:Currency;acquiredAt:string|null}>={};
-    for(const [k,v] of Object.entries(map)){
+  function basisPayload(signatures:string[]){
+    const out:Record<string,UserBasisInput>={};
+    for(const k of signatures){
+      const v=userBasis[k];
+      if(!v)continue;
       const micros=toMicros(v.amount);
       if(!micros)continue;
-      const acquiredAt=/^\d{4}-\d{2}-\d{2}$/.test(v.acquiredAt)?v.acquiredAt:null;
-      out[k]={micros,currency:v.currency,acquiredAt};
+      out[k]={micros,currency:v.currency,acquiredAt:v.acquiredAt||null};
     }
     return out;
   }
 
   function updateEntry(sigKey:string,patch:Partial<UserBasisEntry>){
+    setPacketDirty(true);
     setUserBasis(prev=>{
       const cur=prev[sigKey]??{amount:'',currency,acquiredAt:''};
       const next={...prev,[sigKey]:{...cur,...patch}};
@@ -137,36 +167,64 @@ export default function ReceiptLookup(){
     finally{setBusy(false);}
   }
 
-  async function buildPacket(targetCurrency=currency,overrideText?:string,overrideEstimate=useEstimate,overrideBasis=userBasis){
+  async function buildPacket(targetCurrency=currency,overrideText?:string,overrideEstimate=useEstimate,yearScope?:WalletYear){
     if(packetBusy)return;
     const parsed=parsePacketSignatures(overrideText??packetText);
     setPacketError('');
     if(!parsed.ok){setPacket(null);setPacketError(parsed.error);return;}
+    const samePacket=!yearScope&&packet?.signatures.join('\n')===parsed.signatures.join('\n');
+    const period=yearScope??(samePacket?packet?.period:undefined);
+    if(!samePacket)setPacket(null);
+    setPacketDirty(true);
+    const entries=basisPayload(parsed.signatures);
+    const invalidAmount=parsed.signatures.some(s=>userBasis[s]?.amount.trim()&&!entries[s]);
+    const amountError='Enter a nonnegative cost basis with up to 12 whole digits and 6 decimal places.';
+    if(invalidAmount&&samePacket){exampleFocus.current=false;setPacketError(amountError);return;}
     setPacketBusy(true);
     try{
-      const r=await fetch('/api/report',{
-        method:'POST',
-        headers:{'content-type':'application/json'},
-        cache:'no-store',
-        body:JSON.stringify({
-          cluster:'mainnet-beta',currency:targetCurrency,format:'json',
-          signatures:parsed.signatures,useEstimate:overrideEstimate,userBasis:basisPayload(overrideBasis),
-        }),
-      });
-      const data=await r.json().catch(()=>null);
-      if(!r.ok)throw Error(apiMessage(data,'Could not build the disposal packet.'));
-      if(data?.schema!=='last-bid-exit-export/1'||!Array.isArray(data.records))throw Error('Unexpected disposal record format.');
-      setPacket({signatures:parsed.signatures,data:data as PacketSummary});
-    }catch(e){setPacket(null);setPacketError(fromErrors(e));}
+      const post=async (userBasis:Record<string,UserBasisInput>)=>{
+        const response=await fetch('/api/report',{
+          method:'POST',
+          headers:{'content-type':'application/json'},
+          cache:'no-store',
+          body:JSON.stringify({
+            cluster:'mainnet-beta',currency:targetCurrency,format:'json',
+            signatures:parsed.signatures,useEstimate:overrideEstimate,userBasis,includeDownloads:true,
+          }),
+        });
+        return {response,data:await response.json().catch(()=>null)};
+      };
+      let correction=invalidAmount?amountError:'';
+      let {response,data}=await post(invalidAmount?{}:entries);
+      if(!samePacket&&response.status===400&&data?.code==='invalid-acquisition-date'){
+        correction=apiMessage(data,'Correct the acquisition date.');
+        // A saved draft may predate validation. Open the editors with downloads disabled.
+        ({response,data}=await post({}));
+      }
+      if(!response.ok)throw Error(apiMessage(data,'Could not build the disposal packet.'));
+      if(data?.schema!=='last-bid-exit-export/1'||data.cluster!=='mainnet-beta'||data.currency!==targetCurrency||
+        !Array.isArray(data.records)||data.records.length!==parsed.signatures.length||data.totals?.records!==parsed.signatures.length||
+        !data.records.every((record:ExitReport['records'][number],i:number)=>record?.receipt?.signature===parsed.signatures[i]&&
+          (record.receipt.signature!==MAINNET_EXAMPLE_RECEIPT||(record.kind==='jupiter-exit'&&record.sale?.signature===MAINNET_EXAMPLE_SALE&&record.mint===MAINNET_EXAMPLE_MINT)))||
+        !(['csv','pdf','8949-csv','8949-pdf'] as const).every(format=>typeof data.downloads?.[format]==='string'&&data.downloads[format]))
+        throw Error('The disposal packet did not match the requested receipts.');
+      const {downloads,...report}=data as ExitReport&{downloads:PacketDownloads};
+      if(period&&report.records.some(r=>r.wallet!==period.wallet||r.sale.at?.slice(0,4)!==String(period.year))){
+        setYearNote('');
+        throw Error('Some receipts could not be verified for this wallet and disposal year. Check individual receipts by signature.');
+      }
+      setPacket({signatures:parsed.signatures,data:report,downloads,period});
+      setPacketDirty(!!correction);
+      if(correction)setPacketError(correction);
+    }catch(e){exampleFocus.current=false;setPacketError(fromErrors(e));}
     finally{setPacketBusy(false);}
   }
 
-const REAL_2026_WALLET='Et5qth4PNBHrWLDzwnaC9crTx3uH6vWZeTVR32BEHJ44';
-
-  async function findWalletYear(walletOverride?:string,yearOverride?:string){
+  async function findWalletYear(){
     if(yearBusy||packetBusy)return;
-    const w=(walletOverride??yearWallet).trim();
-    const y=Number((yearOverride??yearValue).trim());
+    const w=yearWallet.trim();
+    const y=Number(yearValue.trim());
+    setPacket(null);setPacketText('');
     setPacketError('');setYearNote('');
     if(!BASE58_PUBKEY.test(w)){setPacketError('Enter a valid Solana wallet address.');return;}
     if(!Number.isInteger(y)||y<2020||y>2100){setPacketError('Enter a valid calendar year (2020 to 2100).');return;}
@@ -175,45 +233,37 @@ const REAL_2026_WALLET='Et5qth4PNBHrWLDzwnaC9crTx3uH6vWZeTVR32BEHJ44';
       const r=await fetch('/api/receipts?wallet='+encodeURIComponent(w)+'&year='+y,{cache:'no-store'});
       const data=await r.json().catch(()=>null);
       if(!r.ok)throw Error(apiMessage(data,'Could not scan wallet history.'));
-      const sigs=Array.isArray(data?.signatures)?data.signatures as string[]:[];
-      const note=`Scanned ${Number(data?.scannedSignatures??0).toLocaleString('en-US')} finalized transactions for ${y}: found ${sigs.length} Last Bid ${sigs.length===1?'record':'records'}.${data?.truncated&&data?.truncatedReason?' '+data.truncatedReason:''}`;
+      if(data?.wallet!==w||data.year!==y||!Array.isArray(data.signatures)||!data.signatures.every((value:unknown)=>typeof value==='string'&&sig.test(value)))
+        throw Error('The history scan did not match the requested wallet and year.');
+      const sigs=data.signatures as string[];
+      const note=`Scanned ${Number(data.scannedSignatures??0).toLocaleString('en-US')} finalized transactions for ${y}: found ${sigs.length} candidate ${sigs.length===1?'receipt':'receipts'}.${data.truncated&&data.truncatedReason?' '+data.truncatedReason:''}`;
       setYearNote(note);
-      if(!sigs.length){setPacket(null);setPacketText('');return;}
+      if(!sigs.length)return;
       const text=sigs.join('\n');
       setPacketText(text);
-      await buildPacket(currency,text);
+      await buildPacket(currency,text,useEstimate,{wallet:w,year:y});
     }catch(e){setPacketError(fromErrors(e));}
     finally{setYearBusy(false);}
   }
 
-  async function downloadPacket(format:'csv'|'pdf'|'json'|'8949-csv'|'8949-pdf'){
-    if(!packet||downloadBusy)return;
-    setDownloadBusy(format);
+  function downloadPacket(format:DownloadFormat){
+    if(!packet||!packetFresh)return;
     setPacketError('');
     try{
-      const r=await fetch('/api/report',{
-        method:'POST',
-        headers:{'content-type':'application/json'},
-        cache:'no-store',
-        body:JSON.stringify({
-          cluster:'mainnet-beta',currency:packet.data.currency,format,
-          signatures:packet.signatures,useEstimate,userBasis:basisPayload(),
-        }),
-      });
-      if(!r.ok){const d=await r.json().catch(()=>null);throw Error(apiMessage(d,'Could not export the disposal packet.'));}
-      const blob=await r.blob();
       const ext=format.endsWith('csv')?'csv':format.endsWith('pdf')?'pdf':'json';
+      const payload=format==='json'?JSON.stringify(packet.data,null,2)+'\n':packet.downloads[format];
+      const blob=ext==='pdf'?new Blob([Uint8Array.from(atob(payload),c=>c.charCodeAt(0))],{type:'application/pdf'}):
+        new Blob([payload],{type:ext==='json'?'application/json':'text/csv;charset=utf-8'});
       const name=format.startsWith('8949-')?`last-bid-form-8949-worksheet.${ext}`:`last-bid-disposal-records.${ext}`;
       const url=URL.createObjectURL(blob);
       const a=document.createElement('a');a.href=url;a.download=name;a.click();
       setTimeout(()=>URL.revokeObjectURL(url),2000);
     }catch(e){setPacketError(fromErrors(e));}
-    finally{setDownloadBusy('');}
   }
 
   function changeCurrency(next:Currency){
     setCurrency(next);
-    if(packet&&!packetBusy)void buildPacket(next);
+    if(packet&&!packetBusy&&!yearBusy)void buildPacket(next);
   }
 
   useEffect(()=>{
@@ -235,7 +285,7 @@ const REAL_2026_WALLET='Et5qth4PNBHrWLDzwnaC9crTx3uH6vWZeTVR32BEHJ44';
       <form className="report-form" onSubmit={e=>{e.preventDefault();void lookup();}}>
         <label><span>Transaction signature</span><input autoComplete="off" spellCheck={false} required maxLength={100} disabled={busy} value={signature} onChange={e=>{setSignature(e.target.value);setFoundReport(null);setFoundExit(null);setFoundBurn(null);}} placeholder="Paste a receipt or completed sale/burn signature"/></label>
         {devnetEnabled&&<label><span>Network</span><select disabled={busy} value={requested} onChange={e=>{setRequested(e.target.value as Cluster);setFoundReport(null);setFoundExit(null);setFoundBurn(null);setError('');}}><option value="mainnet-beta">Mainnet</option><option value="devnet">Devnet</option></select></label>}
-        {network==='mainnet-beta'&&<label><span>Report currency</span><select value={currency} onChange={e=>changeCurrency(e.target.value as Currency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>}
+        {network==='mainnet-beta'&&<label><span>Report currency</span><select disabled={packetBusy||yearBusy} value={currency} onChange={e=>changeCurrency(e.target.value as Currency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>}
         <button className="primary" type="submit" disabled={busy}><Icon name="search" size={17}/>{busy?'Checking…':'Find record'}</button>
       </form>
       {error&&<p className="lookup-alert" role="alert">{error}</p>}
@@ -245,52 +295,67 @@ const REAL_2026_WALLET='Et5qth4PNBHrWLDzwnaC9crTx3uH6vWZeTVR32BEHJ44';
     </section>
 
     <section id="year-end-packet" className="report table-card" aria-labelledby="packet-title">
-      <div className="table-head"><div><p className="micro section-index">YEAR-END PACKET</p><h3 id="packet-title">All records for a wallet and year (up to {MAX_PACKET_SIGNATURES})</h3><p>Find all Last Bid sale and burn receipts for a wallet and calendar year, or paste up to {MAX_PACKET_SIGNATURES} mainnet receipt signatures manually. Enter your own cost basis per record (stored only in this browser) or opt into CoinGecko wallet estimates where available. Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</p></div></div>
-      <form className="report-form" onSubmit={e=>{e.preventDefault();void findWalletYear();}}>
+      <style>{PACKET_LAYOUT_CSS}</style>
+      <div className="table-head"><div><p className="micro section-index">YEAR-END PACKET</p><h3 id="packet-title">All records for a wallet and year (up to {MAX_PACKET_SIGNATURES})</h3><p>Find all Last Bid sale and burn receipts for a wallet and calendar year, or paste up to {MAX_PACKET_SIGNATURES} mainnet receipt signatures manually. Enter your own cost basis per record or opt into CoinGecko wallet estimates where available.</p><p>Your entries are saved in this browser. Only entries for this packet are sent to Last Bid when you calculate it. Downloads use that calculation.</p><p>Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</p></div></div>
+      <form className="report-form" noValidate onSubmit={e=>{e.preventDefault();void findWalletYear();}}>
         <label><span>Wallet address</span><input autoComplete="off" spellCheck={false} maxLength={60} disabled={yearBusy||packetBusy} value={yearWallet} onChange={e=>{setYearWallet(e.target.value);setYearNote('');}} placeholder="Paste a Solana wallet address"/></label>
         <label><span>Year (UTC)</span><input type="number" min={2020} max={2100} disabled={yearBusy||packetBusy} value={yearValue} onChange={e=>{setYearValue(e.target.value);setYearNote('');}}/></label>
         <button className="secondary" type="submit" disabled={yearBusy||packetBusy}><Icon name="search" size={17}/>{yearBusy?'Scanning…':'Find all records for year'}</button>
-        <button className="secondary" type="button" disabled={yearBusy||packetBusy} onClick={()=>{setYearWallet(REAL_2026_WALLET);setYearValue('2026');void findWalletYear(REAL_2026_WALLET,'2026');}}>Load real 2026 mainnet packet</button>
+        <button className="secondary" type="button" disabled={yearBusy||packetBusy} onClick={()=>{exampleFocus.current=true;setYearNote('');setPacketText(MAINNET_EXAMPLE_RECEIPT);void buildPacket(currency,MAINNET_EXAMPLE_RECEIPT);}}>Load real 2026 mainnet packet</button>
       </form>
       {yearNote&&<p className="fine" role="status">{yearNote}</p>}
       <form className="report-form" onSubmit={e=>{e.preventDefault();void buildPacket();}}>
-        <label><span>Receipt signatures (one per line, max {MAX_PACKET_SIGNATURES})</span><textarea rows={4} spellCheck={false} maxLength={5000} disabled={packetBusy} value={packetText} onChange={e=>{setPacketText(e.target.value);setPacket(null);setPacketError('');}} placeholder={`Paste up to ${MAX_PACKET_SIGNATURES} mainnet receipt signatures,\none per line`}/></label>
-        <label><span>Currency</span><select disabled={packetBusy} value={currency} onChange={e=>changeCurrency(e.target.value as Currency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>
-        <label className="select-row"><input type="checkbox" disabled={packetBusy} checked={useEstimate} onChange={e=>{const next=e.target.checked;setUseEstimate(next);if(packet)void buildPacket(currency,undefined,next);}}/> Use CoinGecko wallet-estimate basis where available (labelled &ldquo;estimate&rdquo;)</label>
-        <button className="primary" type="submit" disabled={packetBusy}><Icon name="file" size={17}/>{packetBusy?'Building…':'Build disposal packet'}</button>
+        <label><span>Receipt signatures (one per line, max {MAX_PACKET_SIGNATURES})</span><textarea rows={4} spellCheck={false} maxLength={5000} disabled={packetBusy||yearBusy} value={packetText} onChange={e=>{setPacketText(e.target.value);setPacket(null);setPacketError('');setYearNote('');}} placeholder={`Paste up to ${MAX_PACKET_SIGNATURES} mainnet receipt signatures,\none per line`}/></label>
+        <label><span>Currency</span><select disabled={packetBusy||yearBusy} value={currency} onChange={e=>changeCurrency(e.target.value as Currency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>
+        <label className="select-row"><input type="checkbox" disabled={packetBusy||yearBusy} checked={useEstimate} onChange={e=>{const next=e.target.checked;setUseEstimate(next);if(packet)void buildPacket(currency,undefined,next);}}/> Use CoinGecko wallet-estimate basis where available (labelled &ldquo;estimate&rdquo;)</label>
+        <button className="primary" type="submit" disabled={packetBusy||yearBusy}><Icon name="file" size={17}/>{packetBusy?'Building…':'Build disposal packet'}</button>
       </form>
       {packetError&&<p className="lookup-alert" role="alert">{packetError}</p>}
-      {packet&&<div className="packet-summary" role="status">
-        <p><strong>{packet.data.totals.records} {packet.data.totals.records===1?'disposal record':'disposal records'} · {packet.data.currency.toUpperCase()}</strong></p>
+      {packet&&<div className="packet-summary" aria-busy={packetBusy}>
+        {example&&<div className="receipt-view" ref={exampleRegion} tabIndex={-1} role="region" aria-label="Verified mainnet example">
+          <p className="receipt-state"><Icon name="check" size={18}/> <strong>Finalized Solana mainnet sale</strong></p>
+          <p className="receipt-token"><strong>{example.tokenAmount?example.tokenAmount+' deBridge':'deBridge ('+example.amount+' raw units)'}</strong> · {utc(example.sale.at)}</p>
+          <dl className="receipt-lines">
+            <div><dt>Sale proceeds</dt><dd>{example.fiat.values.proceeds.lamports===null?'Unknown':sols(example.fiat.values.proceeds.lamports)}</dd></div>
+            <div><dt>Transaction fees</dt><dd>{example.fiat.values.fees.lamports===null?'Unknown':sols(example.fiat.values.fees.lamports)}</dd></div>
+            <div><dt>Account deposit returned</dt><dd>{example.fiat.values.deposit.lamports===null?'Unknown':sols(example.fiat.values.deposit.lamports)}</dd></div>
+            <div className="net"><dt>Total wallet change</dt><dd>{signedSols(example.netSolChangeLamports)}</dd></div>
+          </dl>
+          <p className="fine">Historical reference currency is {packet.data.currency.toUpperCase()}. {example.fiat.prices.sale?
+            <>SOL reference price at the sale was {previewFiat(example.fiat.prices.sale.priceMicros,packet.data.currency)} per SOL, observed {utc(example.fiat.prices.sale.at)}.</>:
+            'No eligible SOL reference price was available for the sale.'}</p>
+          <p><a href={explorer('tx',example.sale.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a> · <a href={explorer('tx',example.receipt.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt transaction</a></p>
+        </div>}
+        <p role="status"><strong>{packet.data.totals.records} {packet.data.totals.records===1?'disposal record':'disposal records'} · {packet.data.currency.toUpperCase()}</strong></p>
         <p className="fine">{packet.data.statement}</p>
         <div className="exit-record">
-          <dl>
+          {packetFresh?<dl>
             <div><dt>Total sale proceeds</dt><dd>{packetTotalText(packet.data.totals.proceeds,packet.data.currency)}</dd></div>
             {packet.data.totals.proceedsWithDeposit&&<div><dt>Sale and deposit together (not separable)</dt><dd>{packetTotalText(packet.data.totals.proceedsWithDeposit,packet.data.currency)}</dd></div>}
             <div><dt>Total transaction fees</dt><dd>{packetTotalText(packet.data.totals.fees,packet.data.currency)}</dd></div>
             <div><dt>Total account deposits returned</dt><dd>{packetTotalText(packet.data.totals.deposit,packet.data.currency)}</dd></div>
-          </dl>
+          </dl>:<p className="fine" role="status">{packetBusy?'Calculating this packet…':'Recalculate to update the packet and enable downloads.'}</p>}
           <div className="report-overflow" tabIndex={0} role="region" aria-label="Included disposal records">
-            <table className="lot-table">
-              <thead><tr><th>Kind</th><th>Mint</th><th>Disposed (UTC)</th><th>Proceeds</th><th>Fees</th><th>Deposit</th><th>Cost basis</th><th>Basis source</th><th>Gain / loss</th><th>Your basis (browser-only)</th></tr></thead>
-              <tbody>{packet.data.records.map((rec,i)=>{
+            <table className="lot-table" role="table">
+              <thead><tr><th>Kind</th><th>Mint</th><th>Disposed (UTC)</th><th>Proceeds</th><th>Fees</th><th>Deposit</th><th>Cost basis</th><th>Basis source</th><th>Gain / loss before fees</th><th>Your basis</th></tr></thead>
+              <tbody role="rowgroup">{packet.data.records.map(rec=>{
                 const sigKey=rec.receipt.signature;
                 const entry=userBasis[sigKey]??{amount:'',currency:packet.data.currency,acquiredAt:''};
                 const isConfirmed=rec.fiat.basis.status==='confirmed';
-                return <tr key={sigKey+':'+i}>
-                  <td>{rec.kind==='last-bid-burn'?'Burn/close':'Sale'}</td>
-                  <td>{cut(rec.mint)}</td>
-                  <td>{utc(rec.sale.at??rec.receipt.at)}</td>
-                  <td>{rec.fiat.values.proceeds.lamports!==null?packetAmount(rec.fiat.values.proceeds,packet.data.currency):packetAmount(rec.fiat.values.proceedsWithDeposit,packet.data.currency)+' (incl. deposit)'}</td>
-                  <td>{packetAmount(rec.fiat.values.fees,packet.data.currency)}</td>
-                  <td>{packetAmount(rec.fiat.values.deposit,packet.data.currency)}</td>
-                  <td>{rec.fiat.basis.valueMicros!==null?previewFiat(rec.fiat.basis.valueMicros,packet.data.currency):'unknown'}</td>
-                  <td>{rec.fiat.basis.status}</td>
-                  <td>{rec.fiat.gainLossBeforeFeesMicros!==null?previewFiat(rec.fiat.gainLossBeforeFeesMicros,packet.data.currency):'unknown'}</td>
-                  <td>{isConfirmed?<span className="fine">Confirmed basis wins</span>:<div className="basis-inputs">
-                    <input aria-label={`Cost basis amount for ${cut(rec.mint)}`} type="text" inputMode="decimal" size={8} placeholder="0.00" value={entry.amount} onChange={e=>updateEntry(sigKey,{amount:e.target.value})}/>
-                    <select aria-label={`Cost basis currency for ${cut(rec.mint)}`} value={entry.currency} onChange={e=>updateEntry(sigKey,{currency:e.target.value as Currency})}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select>
-                    <input aria-label={`Acquisition date for ${cut(rec.mint)}`} type="date" value={entry.acquiredAt} onChange={e=>updateEntry(sigKey,{acquiredAt:e.target.value})}/>
+                return <tr key={sigKey} role="row">
+                  <td data-label="Kind" role="cell">{rec.kind==='last-bid-burn'?'Burn/close':'Sale'}</td>
+                  <td data-label="Mint" role="cell">{cut(rec.mint)}</td>
+                  <td data-label="Disposed (UTC)" role="cell">{utc(rec.sale.at)}</td>
+                  <td data-label="Proceeds" role="cell">{rec.fiat.values.proceeds.lamports!==null?packetAmount(rec.fiat.values.proceeds,packet.data.currency):packetAmount(rec.fiat.values.proceedsWithDeposit,packet.data.currency)+' (incl. deposit)'}</td>
+                  <td data-label="Fees" role="cell">{packetAmount(rec.fiat.values.fees,packet.data.currency)}</td>
+                  <td data-label="Deposit" role="cell">{packetAmount(rec.fiat.values.deposit,packet.data.currency)}</td>
+                  <td data-label="Cost basis" role="cell">{!packetFresh?'—':previewFiat(rec.fiat.basis.valueMicros,packet.data.currency)}</td>
+                  <td data-label="Basis source" role="cell">{packetFresh?rec.fiat.basis.status:'—'}</td>
+                  <td data-label="Gain / loss before fees" role="cell">{!packetFresh?'—':previewFiat(rec.fiat.gainLossBeforeFeesMicros,packet.data.currency)}</td>
+                  <td data-label="Your basis" role="cell">{isConfirmed?<span className="fine">Confirmed basis wins</span>:<div className="basis-inputs">
+                    <input aria-label={`Cost basis amount for ${cut(rec.mint)}`} type="text" inputMode="decimal" size={8} maxLength={19} placeholder="0.00" disabled={packetBusy||yearBusy} value={entry.amount} onChange={e=>updateEntry(sigKey,{amount:e.target.value})}/>
+                    <select aria-label={`Cost basis currency for ${cut(rec.mint)}`} disabled={packetBusy||yearBusy} value={entry.currency} onChange={e=>updateEntry(sigKey,{currency:e.target.value as Currency})}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select>
+                    <input aria-label={`Acquisition date for ${cut(rec.mint)}`} type="date" max={rec.sale.at?.slice(0,10)} disabled={packetBusy||yearBusy} value={entry.acquiredAt} onChange={e=>updateEntry(sigKey,{acquiredAt:e.target.value})}/>
                   </div>}</td>
                 </tr>;
               })}</tbody>
@@ -298,13 +363,13 @@ const REAL_2026_WALLET='Et5qth4PNBHrWLDzwnaC9crTx3uH6vWZeTVR32BEHJ44';
           </div>
           <div className="row-actions"><button type="button" className="secondary" disabled={packetBusy} onClick={()=>void buildPacket()}>Recalculate with entered basis</button></div>
         </div>
-        <p className="fine">{packet.data.attribution} (<a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">coingecko.com/en/api</a>). Worksheet for your tax adviser. Not a filed form. Not tax advice. US-style layout (Form 8949-style columns); rules and layouts in other countries may differ.</p>
+        <p className="fine">Historical CoinGecko reference price at or before the transaction, up to 90 minutes old. {packet.data.attribution} (<a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">coingecko.com/en/api</a>). Worksheet for your tax adviser. Not a filed form. Not tax advice. US-style layout (Form 8949-style columns); rules and layouts in other countries may differ.</p>
         <div className="report-actions">
-          <button type="button" className="secondary" disabled={!!downloadBusy} onClick={()=>void downloadPacket('csv')}>{downloadBusy==='csv'?'Exporting…':'Disposal records CSV'}</button>
-          <button type="button" className="secondary" disabled={!!downloadBusy} onClick={()=>void downloadPacket('pdf')}>{downloadBusy==='pdf'?'Exporting…':'Disposal records PDF'}</button>
-          <button type="button" className="secondary" disabled={!!downloadBusy} onClick={()=>void downloadPacket('8949-csv')}>{downloadBusy==='8949-csv'?'Exporting…':'Form 8949-style worksheet CSV'}</button>
-          <button type="button" className="secondary" disabled={!!downloadBusy} onClick={()=>void downloadPacket('8949-pdf')}>{downloadBusy==='8949-pdf'?'Exporting…':'Form 8949-style worksheet PDF'}</button>
-          <button type="button" className="secondary" disabled={!!downloadBusy} onClick={()=>void downloadPacket('json')}>{downloadBusy==='json'?'Exporting…':'Disposal records JSON'}</button>
+          <button type="button" className="secondary" disabled={!packetFresh} onClick={()=>downloadPacket('csv')}>Disposal records CSV</button>
+          <button type="button" className="secondary" disabled={!packetFresh} onClick={()=>downloadPacket('pdf')}>Disposal records PDF</button>
+          <button type="button" className="secondary" disabled={!packetFresh} onClick={()=>downloadPacket('8949-csv')}>Form 8949-style worksheet CSV</button>
+          <button type="button" className="secondary" disabled={!packetFresh} onClick={()=>downloadPacket('8949-pdf')}>Form 8949-style worksheet PDF</button>
+          <button type="button" className="secondary" disabled={!packetFresh} onClick={()=>downloadPacket('json')}>Disposal records JSON</button>
         </div>
       </div>}
     </section>

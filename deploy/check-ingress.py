@@ -50,11 +50,12 @@ def check(upstream, directory):
         ("listen 443 ssl;", f"listen 127.0.0.1:{tls_port} ssl;"),
         ("/etc/letsencrypt/live/last-bid.example.invalid/fullchain.pem", "test.pem"),
         ("/etc/letsencrypt/live/last-bid.example.invalid/privkey.pem", "test.key"),
-        ("127.0.0.1:3210", f"127.0.0.1:{upstream.server_port}"),
         ("127.0.0.1/32 1;", "127.0.0.1/32 1; 127.0.0.2/31 1; 127.0.0.4/30 1;"),
     ]:
         assert template.count(source) == 1, source
         template = template.replace(source, target)
+    assert template.count("127.0.0.1:3210") == 2
+    template = template.replace("127.0.0.1:3210", f"127.0.0.1:{upstream.server_port}")
     template = template.replace("/var/log/nginx/last-bid.access.log", "preview.log")
     config = """pid local.pid;
 error_log stderr warn;
@@ -112,7 +113,9 @@ scgi_temp_path scgi;
                 conn.close()
 
         request("/api/scan", 403, ip=8)
+        request("/api/report", 403, ip=8)
         request("/api/actions/sell", 413, "POST", body=b"x"*4097)
+        request("/api/report", 413, "POST", body=b"x"*16385)
         request("/api/actions/sell", 204, "OPTIONS")
         request("/api/sell-tx", 200, "POST", body=b"x"*4096)
         request("/api/vault", 200, "POST")
@@ -122,7 +125,7 @@ scgi_temp_path scgi;
         request("/api/vault", 429, "POST", 4)
         request("/api/scan?wallet=test", 200)
         request("/api/evidence", 200, "POST")
-        request("/api/report", 200)
+        request("/api/report", 200, "POST", body=b"x"*16384)
         request("/api/scan?wallet=other", 429)
         request("/api/devnet", 200, ip=2)
         request("/api/vault", 200, ip=3)
