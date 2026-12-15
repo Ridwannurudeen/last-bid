@@ -4,6 +4,7 @@ import {AddressLookupTableAccount,ComputeBudgetProgram,PublicKey,TransactionInst
 import {TOKEN,TOKEN22} from '../../src/core.ts';
 import {PUMP} from '../../src/pump-acquisition.ts';
 import {rpcProxy} from '../lib/server/rpc-proxy.ts';
+import {LIGHTHOUSE_PROGRAM,PUMP_CLOSE_ACCUMULATOR,pumpAccumulator} from '../lib/server/exit.ts';
 
 const site='https://last-bid.test';
 function fixture(ip:string){
@@ -77,6 +78,40 @@ test('only canonical packets with approved top-level programs reach the mock RPC
   for(const id of ['DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH','proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u'])
     assert.equal((await routers.call(send(order(id)))).status,200);
   assert.equal(routers.sent.length,2);
+});
+
+test('relay accepts bounded wallet overhead only on exact reclaim instructions',async()=>{
+  const {call,sent}=fixture('192.0.2.21');
+  const pk=(n:number)=>new PublicKey(Buffer.alloc(32,n)),payerKey=pk(1);
+  const packet=(...instructions:TransactionInstruction[])=>{
+    const message=new TransactionMessage({payerKey,recentBlockhash:pk(4).toBase58(),instructions}).compileToV0Message();
+    return send(Buffer.from(new VersionedTransaction(message).serialize()).toString('base64'));
+  };
+  const limit=ComputeBudgetProgram.setComputeUnitLimit({units:13000});
+  const price=ComputeBudgetProgram.setComputeUnitPrice({microLamports:5000});
+  const lighthouse=new TransactionInstruction({programId:new PublicKey(LIGHTHOUSE_PROGRAM),keys:[],data:Buffer.from([3])});
+  const withdraw=(id:string,destination=payerKey)=>new TransactionInstruction({programId:new PublicKey(id),data:Buffer.from([38]),
+    keys:[pk(2),destination,payerKey].map((pubkey,i)=>({pubkey,isWritable:i<2,isSigner:i===2}))});
+  for(const id of [TOKEN,TOKEN22])assert.equal((await call(packet(limit,price,withdraw(id),lighthouse))).status,200);
+  const expensive=ComputeBudgetProgram.setComputeUnitPrice({microLamports:77000000});
+  for(const body of [packet(limit,expensive,withdraw(TOKEN)),packet(limit,expensive,withdraw(TOKEN),lighthouse),
+    packet(limit,price,withdraw(TOKEN,pk(3)),lighthouse),packet(price,withdraw(TOKEN),limit,lighthouse)])
+    assert.equal((await call(body)).status,400);
+  assert.equal(sent.length,2);
+
+  const pump=fixture('192.0.2.22'),programId=new PublicKey(PUMP);
+  const [event]=PublicKey.findProgramAddressSync([Buffer.from('__event_authority')],programId);
+  const close=(account:PublicKey)=>new TransactionInstruction({programId,data:PUMP_CLOSE_ACCUMULATOR,
+    keys:[payerKey,account,event,programId].map((pubkey,i)=>({pubkey,isWritable:i<2,isSigner:i===0}))});
+  const pumpLimit=ComputeBudgetProgram.setComputeUnitLimit({units:100000});
+  const accumulator=new PublicKey(pumpAccumulator(payerKey.toBase58()));
+  assert.equal((await pump.call(packet(pumpLimit,price,lighthouse,close(accumulator)))).status,200);
+  assert.equal((await pump.call(packet(pumpLimit,price,lighthouse,close(pk(3))))).status,400);
+  assert.equal((await pump.call(packet(limit,price,withdraw(TOKEN)))).status,200);
+  assert.equal((await pump.call(packet(limit,limit,price,withdraw(TOKEN),lighthouse))).status,400);
+  assert.equal((await pump.call(packet(limit,price,withdraw(TOKEN),...Array(9).fill(lighthouse)))).status,400);
+  assert.equal((await pump.call(packet(limit,price,withdraw(TOKEN),lighthouse,close(accumulator)))).status,400);
+  assert.equal(pump.sent.length,2);
 });
 
 test('60 calls and 6 sends per rolling minute per IP, including simulation traffic',async t=>{

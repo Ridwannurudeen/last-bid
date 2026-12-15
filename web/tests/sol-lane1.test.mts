@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {SystemProgram,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
+import {ComputeBudgetProgram,SystemProgram,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
 import * as model from '../ui/model.ts';
 import * as wallet from '../ui/wallet.ts';
 import type {RecordedCheck,Row} from '../ui/model.ts';
@@ -12,7 +12,7 @@ const owner=SystemProgram.programId;
 const tx=()=>new VersionedTransaction(new TransactionMessage({payerKey:owner,recentBlockhash:owner.toBase58(),instructions:[]}).compileToV0Message());
 const signatureBytes=new Uint8Array(64).fill(7);
 const signature=wallet.signatureId(signatureBytes);
-const burn={wallet:owner.toBase58(),source:'source',mint:'mint',amount:'10',evidenceHash:'ab'.repeat(32),blockhash:owner.toBase58(),burnFeeLamports:'5000'};
+const burn={wallet:owner.toBase58(),source:'source',mint:'mint',amount:'10',evidenceHash:'ab'.repeat(32),blockhash:owner.toBase58(),burnFeeLamports:'5000',accountDepositLamports:'1513840'};
 
 test('burn binds the transaction ID to the signature slot and sends the complete signed transaction',async t=>{
   assert.doesNotMatch(workbench,/signatureId\(serialized\)/,'the burn handler passed a transaction to a 64-byte signature decoder');
@@ -28,6 +28,22 @@ test('burn binds the transaction ID to the signature slot and sends the complete
   assert.deepEqual(submitted,[signature]);
 });
 
+test('burn accounts for the signed priority fee and refuses zero net',async t=>{
+  t.mock.method(crypto.subtle,'verify',async()=>true);
+  const message=TransactionMessage.decompile(tx().message);
+  message.instructions.push(ComputeBudgetProgram.setComputeUnitLimit({units:60000}),ComputeBudgetProgram.setComputeUnitPrice({microLamports:5000}));
+  const signed=new VersionedTransaction(message.compileToV0Message());
+  signed.signatures[0]=signatureBytes;
+  const sent:Uint8Array[]=[],expected:string[]=[];
+  const submit=(accountDepositLamports:string)=>wallet.submitBurn(tx(),{...burn,accountDepositLamports},async()=>signed,{
+    getFeeForMessage:async m=>({value:m.compiledInstructions.length?5300:5000,context:{slot:1}}),
+    sendRawTransaction:async bytes=>{sent.push(Uint8Array.from(bytes));return signature;},
+  },(_,net)=>expected.push(net));
+  await assert.rejects(submit('5300'),/positive/);
+  await submit('6000');
+  assert.deepEqual(expected,['700']);
+  assert.deepEqual(sent,[signed.serialize()]);
+});
 test('a stale or repriced burn never opens the wallet',async()=>{
   for(const value of [null,4999,5001]){
     await assert.rejects(wallet.submitBurn(tx(),burn,async()=>assert.fail('must refresh before signing'),{

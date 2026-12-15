@@ -198,6 +198,52 @@ test('valid review approves without refetch and confirms all three packets',asyn
   assert.deepEqual(records.map(r=>r.state),['pending','confirmed','pending','confirmed','pending','confirmed']);
   assert.equal(records.reduce((sum,r)=>sum+BigInt(r.net??'0'),0n),15000n);
 });
+function phantom(tx:VersionedTransaction,price=10001,units=13000,lighthouse=false){
+  const message=TransactionMessage.decompile(tx.message);
+  message.instructions.splice(0,1,ComputeBudgetProgram.setComputeUnitLimit({units}),
+    ComputeBudgetProgram.setComputeUnitPrice({microLamports:price}));
+  if(lighthouse)message.instructions.push(new TransactionInstruction({programId:new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95'),keys:[],data:Buffer.from([1])}));
+  return new VersionedTransaction(message.compileToV0Message());
+}
+test('Phantom batch sends the signed packets and displays rounded priority fees before relay',async t=>{
+  t.mock.method(crypto.subtle,'verify',async()=>true);
+  const {options,sent,fake}=rehearsal();
+  const signed:Uint8Array[]=[];
+  options.signer.signAllTransactions=async packets=>packets.map(tx=>{
+    const adjusted=fake(phantom(tx));
+    signed.push(adjusted.serialize());
+    return adjusted;
+  });
+  let displayed=false;
+  const result=await runReclaim({...options,onFees:batch=>{
+    assert.equal(sent.length,0);
+    assert.equal(batch.expectedChangeLamports,'14607');
+    assert.equal(batch.feeLamports,'15393');
+    assert.deepEqual(batch.transactions.map(x=>[x.expectedChangeLamports,x.feeLamports]),Array(3).fill(['4869','5131']));
+    displayed=true;
+  }});
+  assert.ok(displayed);
+  assert.equal(result.batch.expectedChangeLamports,'14607');
+  assert.deepEqual(sent,signed);
+});
+test('individual approvals with Lighthouse update the running estimate without counting it as observed',async t=>{
+  t.mock.method(crypto.subtle,'verify',async()=>true);
+  const {options,records,fake}=rehearsal();
+  const estimates:string[]=[];
+  await runReclaim({...options,signer:{signTransaction:async tx=>fake(phantom(tx,10001,13000,true))},
+    onFees:batch=>estimates.push(batch.expectedChangeLamports)});
+  assert.deepEqual(estimates,['14869','14738','14607']);
+  assert.deepEqual(records.map(r=>r.net),[null,'5000',null,'5000',null,'5000']);
+});
+test('one non-positive or altered Phantom packet prevents every batch send',async t=>{
+  t.mock.method(crypto.subtle,'verify',async()=>true);
+  for(const [price,units,reason] of [[384615,13000,/positive/],[400000,13000,/positive/],[80000000,13000,/0.001 SOL/],[1,13001,/different transaction/]] as const){
+    const {options,sent,fake}=rehearsal();
+    options.signer.signAllTransactions=async packets=>packets.map((tx,i)=>fake(i===2?phantom(tx,price,units):tx));
+    await assert.rejects(runReclaim(options),reason);
+    assert.deepEqual(sent,[]);
+  }
+});
 test('a failed confirmation halts sequential approvals and keeps the prior success',async t=>{
   t.mock.method(crypto.subtle,'verify',async()=>true);
   const {options,rpc,sent,records,approvals,fake}=rehearsal();

@@ -713,11 +713,12 @@ function reclaimTerms(batch:ReclaimBatch,deposits:ReclaimSummary){
 export async function runReclaim(args:{
   batch:ReclaimBatch;deposits:ReclaimSummary;owner:string;cursor:number;completed:ReadonlySet<string>;
   refresh:()=>Promise<{batch:ReclaimBatch;deposits:ReclaimSummary}>;onSigning?:()=>void;
+  onFees?:(batch:ReclaimBatch)=>void;
   rpc:ReclaimRpc;signer:{signTransaction?:(tx:VersionedTransaction)=>Promise<VersionedTransaction>;signAllTransactions?:(txs:VersionedTransaction[])=>Promise<VersionedTransaction[]>};
   active:()=>boolean;record:(r:ReclaimRecord,accounts:string[])=>void;transport?:typeof fetch;
 }){
   const {owner,cursor,completed,rpc,signer,active,record}=args;
-  const {signatureId,checkSignedV0}=await import('./wallet.ts');
+  const {signatureId,checkSignedWithOverhead}=await import('./wallet.ts');
   const check=()=>requireReclaim(active(),'Wallet changed. Stopped this batch.');
   check();
   let {batch,deposits}=args;
@@ -750,12 +751,24 @@ export async function runReclaim(args:{
       'The transaction window expired. Review the remaining deposits again.');
     check();
   };
-  // Reject any wallet mutation (including reordering) before sending even the first approved packet.
+  // Validate the entire wallet batch before sending even the first approved packet.
   const validate=async(tx:VersionedTransaction,i:number)=>{
     const {VersionedTransaction}=await import('@solana/web3.js');
     const frozen=VersionedTransaction.deserialize(tx.serialize());
-    await checkSignedV0(originals[i],frozen,owner);
-    return {wire:frozen.serialize(),signature:signatureId(frozen.signatures[0])};
+    const {priorityFee}=await checkSignedWithOverhead(originals[i],frozen,owner);
+    requireReclaim(BigInt(batch.transactions[i].expectedChangeLamports)>priorityFee,
+      'The wallet priority fee leaves no positive return for transaction '+(i+1)+'. Stopped this batch.');
+    return {wire:frozen.serialize(),signature:signatureId(frozen.signatures[0]),priorityFee};
+  };
+  const updateFees=(fees:bigint[])=>{
+    const total=fees.reduce((sum,fee)=>sum+fee,0n);
+    if(!total)return;
+    check();
+    const adjusted=(item:{feeLamports:string;expectedChangeLamports:string},fee:bigint)=>({
+      feeLamports:String(BigInt(item.feeLamports)+fee),expectedChangeLamports:String(BigInt(item.expectedChangeLamports)-fee)
+    });
+    batch={...batch,...adjusted(batch,total),transactions:batch.transactions.map((item,i)=>({...item,...adjusted(item,fees[i])}))};
+    args.onFees?.(batch);
   };
   let approved:Awaited<ReturnType<typeof validate>>[]|undefined;
   if(signer.signAllTransactions){
@@ -763,15 +776,17 @@ export async function runReclaim(args:{
     args.onSigning?.();
     const signed=await signer.signAllTransactions(packets);
     check();
-    requireReclaim(signed.length===packets.length);
+    requireReclaim(signed.length===originals.length);
     approved=await Promise.all(signed.map(validate));
+    updateFees(approved.map(packet=>packet.priorityFee));
   }
   for(const [i,tx] of packets.entries()){
     if(!approved){
       await fresh();
       if(i===0)args.onSigning?.();
     }
-    const {wire,signature}=approved?approved[i]:await validate(await signer.signTransaction!(tx),i);
+    const {wire,signature,priorityFee}=approved?approved[i]:await validate(await signer.signTransaction!(tx),i);
+    if(!approved)updateFees(packets.map((_,index)=>index===i?priorityFee:0n));
     await fresh();
     const accounts=batch.transactions[i].accounts;
     // Mark pending before handing bytes to the relay. A timeout is not proof that it failed.

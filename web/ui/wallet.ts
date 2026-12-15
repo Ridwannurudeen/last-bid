@@ -1,5 +1,6 @@
 import {AddressLookupTableAccount, AddressLookupTableProgram, Connection, PublicKey, Transaction, TransactionMessage, VersionedMessage, VersionedTransaction, Ed25519Program, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, clusterApiUrl} from '@solana/web3.js';
 import {Buffer} from 'buffer';
+import {COMPUTE_BUDGET,LIGHTHOUSE,MAX_WALLET_PRIORITY_LAMPORTS,walletPriorityFee} from '../lib/wallet-overhead.ts';
 import type {TransactionInstruction} from '@solana/web3.js';
 import {allocatePacketFee,verifiedStaticTable} from '../lib/static-lookup.ts';
 import {APPROVAL_DOMAIN,CONFIG_PAUSED_OFFSET,CONFIG_SIZE,CONFIG_VERSION_OFFSET} from '../../src/chain-layout.ts';
@@ -266,8 +267,6 @@ export function signatureId(bytes:Uint8Array) {
   return '1'.repeat(zero)+encoded;
 }
 const MEMO='MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
-const COMPUTE_BUDGET='ComputeBudget111111111111111111111111111111';
-const LIGHTHOUSE='L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95';
 const PROGRAM_NAMES:Record<string,string>={[COMPUTE_BUDGET]:'ComputeBudget',[LIGHTHOUSE]:'Lighthouse',[MEMO]:'Memo',[TOKEN]:'Token',[TOKEN22]:'Token-2022','11111111111111111111111111111111':'System'};
 const programName=(id:string)=>PROGRAM_NAMES[id]?PROGRAM_NAMES[id]+' ('+id+')':id;
 const programsOf=(m:VersionedMessage)=>m.compiledInstructions.map(ix=>m.staticAccountKeys[ix.programIdIndex]?.toBase58()??'an address-table account');
@@ -314,30 +313,14 @@ export async function checkSignedV0(original:Uint8Array,signed:VersionedTransact
     signed.signatures.length===1&&eq(message,original),different(signed.version===0?describeDifference(original,signed.message):'the wallet returned a legacy transaction'));
   await verifyWalletSignature(signed,payer);
 }
-// The receipt is the one transaction a wallet may adjust: priority-fee (ComputeBudget) and Lighthouse
-// instructions may be added around the reviewed close and memo. Anything else is refused.
-const MAX_WALLET_PRIORITY_LAMPORTS=1_000_000n;
 type Plain={program:string;data:string;keys:string[]};
 const plain=(ix:TransactionInstruction):Plain=>({program:ix.programId.toBase58(),data:Buffer.from(ix.data).toString('hex'),keys:ix.keys.map(k=>k.pubkey.toBase58()+(k.isSigner?':s':'')+(k.isWritable?':w':''))});
-function checkComputeBudget(ixs:TransactionInstruction[]){
-  const seen=new Set<number>();
-  let limit=0n,price=0n;
-  for(const ix of ixs){
-    const kind=ix.data[0];
-    ensure(ix.keys.length===0&&!seen.has(kind)&&((kind===2&&ix.data.length===5)||(kind===3&&ix.data.length===9)||(kind===4&&ix.data.length===5)),
-      different('unsupported ComputeBudget instruction added'));
-    seen.add(kind);
-    if(kind===2)limit=BigInt(ix.data.readUInt32LE(1));
-    if(kind===3)price=ix.data.readBigUInt64LE(1);
-  }
-  if(price>0n){
-    const units=seen.has(2)?limit:200_000n;
-    ensure((price*units+999_999n)/1_000_000n<=MAX_WALLET_PRIORITY_LAMPORTS,different('the wallet added a priority fee above 0.001 SOL'));
-  }
-}
-export async function checkSignedReceipt(original:Uint8Array,signed:VersionedTransaction,wallet:string){
+export async function checkSignedWithOverhead(original:Uint8Array,signed:VersionedTransaction,wallet:string){
   const payer=new PublicKey(wallet);
-  if(signed.version===0&&eq(signed.message.serialize(),original))return checkSignedV0(original,signed,wallet);
+  if(signed.version===0&&eq(signed.message.serialize(),original)){
+    await checkSignedV0(original,signed,wallet);
+    return {added:[],priorityFee:0n};
+  }
   ensure(signed.version===0,different('the wallet returned a legacy transaction'));
   const message=signed.message;
   ensure(message.addressTableLookups.length===0&&message.header.numRequiredSignatures===1&&message.staticAccountKeys[0]?.equals(payer)&&signed.signatures.length===1,
@@ -345,14 +328,28 @@ export async function checkSignedReceipt(original:Uint8Array,signed:VersionedTra
   const reviewed=VersionedMessage.deserialize(original);
   ensure(reviewed.version===0&&reviewed.addressTableLookups.length===0&&reviewed.recentBlockhash===message.recentBlockhash,different(describeDifference(original,message)));
   const mine=TransactionMessage.decompile(reviewed).instructions,theirs=TransactionMessage.decompile(message).instructions;
-  const budget=theirs.filter(ix=>ix.programId.toBase58()===COMPUTE_BUDGET),lighthouse=theirs.filter(ix=>ix.programId.toBase58()===LIGHTHOUSE);
-  const kept=theirs.filter(ix=>![COMPUTE_BUDGET,LIGHTHOUSE].includes(ix.programId.toBase58()));
-  ensure(budget.length+lighthouse.length>0&&lighthouse.length<=8&&kept.length===mine.length&&
-    JSON.stringify(kept.map(plain))===JSON.stringify(mine.map(plain)),different(describeDifference(original,message)));
-  checkComputeBudget(budget);
+  // Reclaim already includes a compute limit. It must still match in its original order.
+  let next=0;
+  const added:string[]=[];
+  for(const ix of theirs){
+    if(next<mine.length&&JSON.stringify(plain(ix))===JSON.stringify(plain(mine[next]))){
+      next++;
+      continue;
+    }
+    const program=ix.programId.toBase58();
+    ensure(program===COMPUTE_BUDGET||program===LIGHTHOUSE,different(describeDifference(original,message)));
+    added.push(programName(program));
+  }
+  ensure(added.length>0&&next===mine.length,different(describeDifference(original,message)));
+  const priorityFee=walletPriorityFee(theirs);
   await verifyWalletSignature(signed,payer);
-  return {added:[...budget,...lighthouse].map(ix=>programName(ix.programId.toBase58()))};
-}export function inspectExitSwap(base64:string,wallet:string){
+  return {added,priorityFee};
+}
+export async function checkSignedReceipt(original:Uint8Array,signed:VersionedTransaction,wallet:string){
+  const {added}=await checkSignedWithOverhead(original,signed,wallet);
+  if(added.length)return {added};
+}
+export function inspectExitSwap(base64:string,wallet:string){
   ensure(typeof base64==='string'&&base64.length>0&&base64.length<=1644);
   const tx=VersionedTransaction.deserialize(Buffer.from(base64,'base64'));
   ensure(tx.message.header.numRequiredSignatures===1&&tx.message.staticAccountKeys[0]?.equals(new PublicKey(wallet))&&tx.signatures.length===1&&tx.signatures[0].every(n=>n===0),
@@ -409,19 +406,24 @@ export function inspectBurnTransaction(base64:string,wallet:string,source:string
   return tx;
 }
 export type BurnIntent={signature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;blockhash:string};
-export async function submitBurn(tx:VersionedTransaction,review:{wallet:string;burnFeeLamports:string},sign:(tx:VersionedTransaction)=>Promise<VersionedTransaction>,
-  rpc:Pick<Connection,'getFeeForMessage'|'sendRawTransaction'>,beforeSend:(signature:string)=>void){
+export async function submitBurn(tx:VersionedTransaction,review:{wallet:string;burnFeeLamports:string;accountDepositLamports:string},sign:(tx:VersionedTransaction)=>Promise<VersionedTransaction>,
+  rpc:Pick<Connection,'getFeeForMessage'|'sendRawTransaction'>,beforeSend:(signature:string,expectedNet:string)=>void){
   const message=tx.message.serialize();
   const current=await rpc.getFeeForMessage(tx.message,'confirmed');
   ensure(current.value!==null&&isUInt(String(current.value))&&String(current.value)===review.burnFeeLamports,
     'The burn network fee changed or is unavailable. Nothing was sent.');
-  const signed=await sign(tx);
-  await checkSignedReceipt(message,signed,review.wallet);
+  const signed=VersionedTransaction.deserialize((await sign(tx)).serialize());
+  const {priorityFee}=await checkSignedWithOverhead(message,signed,review.wallet);
   const fee=await rpc.getFeeForMessage(signed.message,'confirmed');
   ensure(fee.value!==null&&isUInt(String(fee.value)),'The reviewed burn expired or its network fee is unavailable. Nothing was sent.');
-  ensure(BigInt(fee.value)<=BigInt(review.burnFeeLamports),'The network fee exceeded the amount you reviewed. Nothing was sent.');
+  const budget=TransactionMessage.decompile(signed.message).instructions.filter(ix=>ix.programId.toBase58()===COMPUTE_BUDGET);
+  const priceOnly=budget.some(ix=>ix.data[0]===3)&&!budget.some(ix=>ix.data[0]===2);
+  const extra=BigInt(fee.value)-BigInt(review.burnFeeLamports);
+  ensure(priceOnly?extra>=0n&&extra<=MAX_WALLET_PRIORITY_LAMPORTS:extra===priorityFee,'The network fee differs from the signed burn. Nothing was sent.');
+  const expectedNet=BigInt(review.accountDepositLamports)-BigInt(fee.value);
+  ensure(expectedNet>0n,'The burn would not return a positive amount after fees. Nothing was sent.');
   const signature=signatureId(signed.signatures[0]),serialized=signed.serialize();
-  beforeSend(signature);
+  beforeSend(signature,String(expectedNet));
   await sendReviewed(rpc,serialized,signature);
   return signature;
 }

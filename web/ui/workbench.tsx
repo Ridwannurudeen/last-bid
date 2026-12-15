@@ -28,7 +28,7 @@ type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;sim
 type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string;receiptBlockhash?:string;receiptConfirmed?:boolean;closeStatus?:'closed-by-swap';saleConfirmed?:boolean;changes?:{changes:Change[];material:boolean};orderAt?:number;retry?:boolean};
 type BurnOrder=Awaited<ReturnType<typeof burnOrder>>;
 type BurnReview={row:Row;wallet:string;order:BurnOrder;previous?:BurnOrder;retry?:string};
-type BurnState={kind:'pending';intent:BurnIntent;status:string}|{kind:'verified';record:BurnRecordData}|{kind:'failed';error:string};
+type BurnState={kind:'pending';intent:BurnIntent&{expectedNet:string};status:string}|{kind:'verified';record:BurnRecordData}|{kind:'failed';error:string};
 type Simulation=SimulationView&{unitsConsumed?:number|null;logs?:string[];at:string};
 type MarketRead={source:string;data?:Parameters<typeof evidenceView>[0];error?:string};
 type PreviewData={terms:ExitEvidence;market:Market;simulation:Simulation};
@@ -198,6 +198,7 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,
           return {batch,deposits};
         },
         onSigning:()=>{signing=true;setChecking(false);},
+        onFees:batch=>setReviewed({...reviewed,batch}),
         rpc:connectChain('mainnet-beta'),active:isCurrent,record:(entry,accounts)=>{
           remember(entry,accounts);
           if(entry.state==='pending')attempted=true;
@@ -953,14 +954,14 @@ export default function Workbench(){
       if(previous.accountDepositLamports!==order.accountDepositLamports||previous.burnFeeLamports!==order.burnFeeLamports){
         setBurnReview({row,wallet,order,previous});return;
       }
-      await submitBurn(tx,{wallet,burnFeeLamports:order.burnFeeLamports},
+      await submitBurn(tx,{wallet,burnFeeLamports:order.burnFeeLamports,accountDepositLamports:order.accountDepositLamports},
         reviewed=>{
           if(!active())throw Error('The wallet changed. No burn was sent.');
           signing=true;setCheckingBurn(false);
           return withWalletTimeout(()=>sign.call(provider,reviewed),WALLET_SIGN_MS);
-        },rpc,signature=>{
+        },rpc,(signature,expectedNet)=>{
           if(!active())throw Error('The wallet changed. No burn was sent.');
-          const intent={signature,wallet,source:row.address,mint:row.mint,amount:row.amount,evidenceHash:order.evidenceHash,blockhash:order.blockhash};
+          const intent={signature,wallet,source:row.address,mint:row.mint,amount:row.amount,evidenceHash:order.evidenceHash,blockhash:order.blockhash,expectedNet};
           setExit(current=>current&&!current.swapSignature&&current.order.evidence.wallet===wallet&&current.row.address===intent.source?null:current);
           if(target?.owner===wallet&&target.account===intent.source){
             setTarget(null);setReviewFocus(null);setReviewOwner('');setReviewRow(null);setReviewNote('');
@@ -1605,7 +1606,7 @@ export default function Workbench(){
         {mode==='mainnet'&&burnDone&&<div className="notice" role="status"><Icon name="check" size={17}/><div><strong>Burn receipt verified</strong>
           <p>{cut(burnDone.mint)} · {sols(burnDone.depositReturnedLamports)} deposit returned · {sols(burnDone.burn.feeLamports)} network fee</p>
           <p>Finalized wallet change after fees {signedSols(burnDone.netSolChangeLamports)}. <a href={'/receipts?signature='+encodeURIComponent(burnDone.signature)}>View disposal receipt &amp; exports</a></p></div></div>}
-        {burn?.kind==='pending'&&<div className="notice" role="status"><Icon name="external" size={17}/><span>{burn.status} <a href={explorer('tx',burn.intent.signature,'mainnet-beta')} target="_blank" rel="noreferrer">View burn signature</a>. <button type="button" className="inline-btn" disabled={busy} onClick={()=>setBurnTick(t=>t+1)}>Check burn status</button></span></div>}
+        {burn?.kind==='pending'&&<div className="notice" role="status"><Icon name="external" size={17}/><span>{burn.status} Expected after fees {signedSols(burn.intent.expectedNet)}. <a href={explorer('tx',burn.intent.signature,'mainnet-beta')} target="_blank" rel="noreferrer">View burn signature</a>. <button type="button" className="inline-btn" disabled={busy} onClick={()=>setBurnTick(t=>t+1)}>Check burn status</button></span></div>}
         {burn?.kind==='failed'&&<div className="notice warning" role="alert"><Icon name="info" size={17}/><span>{burn.error}</span></div>}
         {error&&<div className="notice warning" role="alert"><Icon name="info" size={17}/><span>{error}</span></div>}
         {mode==='address'&&reviewNote&&<div className="notice" role="status"><Icon name="check" size={17}/><span>{reviewNote}</span></div>}
