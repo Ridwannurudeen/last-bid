@@ -65,6 +65,7 @@ async function openPage(t,{width=Number(process.env.LAST_BID_TEST_WIDTH||1440),a
         off:(event,listener)=>{if(event==='accountChanged')listeners.delete(listener);},
         signVersionedTransaction:async tx=>{
         window.approvals++;
+        window.approvalBlockhash=tx.message.recentBlockhash;
         if(window.cancelApproval)throw Object.assign(new Error('User rejected the request'),{code:4001});
         tx.signatures[0].fill(7);return tx;
       }}};
@@ -285,9 +286,12 @@ test('native sale recovery survives reload and rechecks only the saved devnet si
   assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),EXIT_KEY),storage);
 });
 
-test('a submitted burn clears the earlier unsigned sale review',async t=>{
+for(const expired of [false,true])test(expired?'an invalid burn blockhash refreshes the transaction before wallet approval':'a submitted burn clears the earlier unsigned sale review',async t=>{
   const row=old.row,source=row.address;
   const {order:burn,receipt}=burnFixture(row);
+  const replacement=burnFixture(row,owner,burn.accountDepositLamports,new PublicKey(new Uint8Array(32).fill(49)).toBase58());
+  const expected=expired?replacement.order:burn;
+  let burnRequests=0;
   const at=new Date().toISOString(),evidence={...old.preview.terms,wallet,quote:{...old.preview.terms.quote,at,messageHash:require("node:crypto").createHash("sha256").update(wire([]).message.serialize()).digest("hex")}};
   const preview={...old.preview,terms:evidence};
   const sale={evidence,evidenceHash:hash(evidence),market:preview.market,simulation:preview.simulation,transaction:encode(wire([]))};
@@ -302,15 +306,19 @@ test('a submitted burn clears the earlier unsigned sale review',async t=>{
         const request=route.request().postDataJSON();
         assert.deepEqual(request,{step:request.step,wallet,source});
         assert.ok(['preview','order','burn'].includes(request.step));
-        return route.fulfill({json:{preview,order:sale,burn}[request.step]});
+        if(request.step==='burn')return route.fulfill({json:++burnRequests===1?burn:expected});
+        return route.fulfill({json:request.step==='preview'?preview:sale});
       }
       case '/api/receipt':
         assert.equal(url.searchParams.get('signature'),sig);
         receiptRequested.resolve();
         return releaseReceipt.promise.then(()=>route.fulfill({json:receipt}));
       case '/api/rpc':{
-        const {id,method}=route.request().postDataJSON();
-        const results={simulateTransaction:{context:{slot:1},value:{err:null,logs:[]}},getFeeForMessage:{context:{slot:1},value:5000},
+        const {id,method,params}=route.request().postDataJSON();
+        if(method==='simulateTransaction')assert.equal(params[0],expected.base64);
+        if(method==='sendTransaction')assert.equal(VersionedTransaction.deserialize(Buffer.from(params[0],'base64')).message.recentBlockhash,expected.blockhash);
+        const results={isBlockhashValid:{context:{slot:1},value:params[0]===expected.blockhash},
+          simulateTransaction:{context:{slot:1},value:{err:null,logs:[]}},getFeeForMessage:{context:{slot:1},value:5000},
           sendTransaction:sig,getSignatureStatuses:{context:{slot:1},value:[status()]}};
         assert.ok(Object.hasOwn(results,method),method);
         return route.fulfill({json:{jsonrpc:'2.0',id,result:results[method]}});
@@ -334,6 +342,8 @@ test('a submitted burn clears the earlier unsigned sale review',async t=>{
   await page.evaluate(()=>{window.cancelApproval=true;});
   await approve.click();
   await page.getByText('Burn approval cancelled. Nothing was sent.').waitFor();
+  assert.equal(burnRequests,expired?2:1);
+  assert.equal(await page.evaluate(()=>window.approvalBlockhash),expected.blockhash);
   assert.equal(await saleReview.count(),1,'cancelling the burn preserves the unsigned sale review');
   await page.evaluate(()=>{window.cancelApproval=false;});
   await openBurn.click();
@@ -352,7 +362,7 @@ test('a submitted burn clears the earlier unsigned sale review',async t=>{
 
 test('burn requires an explicit review and only a verified finalized receipt renders success',async t=>{
   const row=old.row,source=row.address;
-  const original=burnFixture(row),updated=burnFixture(row,owner,'1515840');
+  const original=burnFixture(row);
   const fresh=new PublicKey(new Uint8Array(32).fill(49)).toBase58();
   const {order,packet,receipt}=burnFixture(row,owner,'1515840',fresh);
   let sends=0,receiptReads=0,failed=true,requests=0;
@@ -367,7 +377,6 @@ test('burn requires an explicit review and only a verified finalized receipt ren
         if(requests===1)return route.fulfill({json:original.order});
         if(requests===2)return route.fulfill({status:503});
         if(requests===3)return route.fulfill({json:burnFixture({...row,amount:'2000000'}).order});
-        if(requests===4)return route.fulfill({json:updated.order});
         return route.fulfill({json:order});
       case '/api/receipt':
         receiptReads++;
@@ -376,8 +385,9 @@ test('burn requires an explicit review and only a verified finalized receipt ren
       case '/api/rpc':{
         const {id,method,params}=route.request().postDataJSON();
         let result;
-        if(method==='simulateTransaction'){
-          assert.equal(params[0],requests===4?updated.order.base64:order.base64);
+        if(method==='isBlockhashValid')result={context:{slot:1},value:params[0]===fresh};
+        else if(method==='simulateTransaction'){
+          assert.equal(params[0],order.base64);
           result={context:{slot:1},value:{err:null,logs:[]}};
         }
         else if(method==='getFeeForMessage')result={context:{slot:1},value:5000};
@@ -408,7 +418,7 @@ test('burn requires an explicit review and only a verified finalized receipt ren
   assert.equal(await page.evaluate(()=>window.approvals),0);
   if(process.env.SCREENSHOT_OUT)await dialog.screenshot({path:join(process.env.SCREENSHOT_OUT,'sol-lane1-burn-review.png')});
   await approve.click();
-  await dialog.getByText('Couldn’t refresh this transaction. Nothing was sent.',{exact:true}).waitFor();
+  await dialog.getByText('Couldn’t refresh this transaction. Nothing was sent. No burn transaction could be prepared for this balance.',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Try again'}).click();
   await dialog.getByText(/The full balance changed from 10968\.659163 to 2\./).waitFor();
   assert.equal(await page.evaluate(()=>window.approvals),0);
@@ -462,7 +472,8 @@ test('a pending burn stays with its wallet when another wallet connects',async t
       case '/api/rpc':{
         const {id,method,params}=route.request().postDataJSON();
         let result;
-        if(method==='simulateTransaction')result={context:{slot:1},value:{err:null,logs:[]}};
+        if(method==='isBlockhashValid')result={context:{slot:1},value:params[0]===blockhash};
+        else if(method==='simulateTransaction')result={context:{slot:1},value:{err:null,logs:[]}};
         else if(method==='getFeeForMessage')result={context:{slot:1},value:5000};
         else if(method==='sendTransaction')result=sig;
         else{

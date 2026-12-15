@@ -695,7 +695,10 @@ const {checkCurrentRoutes}=require('./current-routes-browser.cjs');
         quote:{messageHash:require('node:crypto').createHash('sha256').update(VersionedTransaction.deserialize(Buffer.from(swapTx,'base64')).message.serialize()).digest('hex'),at:nowIso,outLamports:'40000',minOutLamports:'30000',networkFeeLamports:'6000',feesComplete:true,charges:[{kind:'signature',lamports:'5000',payer:holder},{kind:'priority',lamports:'1000',payer:holder}]},
         accountDepositLamports:'2039280',closeFeeLamports:'5000',burnAlternative:{proceedsLamports:'0',feeLamports:'5000',saleRecord:false}};
       const market={available:true,source:'coingecko',url:'https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/'+jmint,priceUsd:null,reserveUsd:'2.01',volume24hUsd:'0',markMicros:null,bidMicros:'7',at:nowIso,solUsdMicros:'150000000',solUsdAt:nowIso};
-      const changedTerms={...terms,quote:{...terms.quote,outLamports:'30000',minOutLamports:'25000'}};
+      const changedTx=VersionedTransaction.deserialize(Buffer.from(swapTx,'base64'));
+      changedTx.message.recentBlockhash=holdings[1];
+      const changedTerms={...terms,quote:{...terms.quote,outLamports:'30000',minOutLamports:'25000',
+        messageHash:require('node:crypto').createHash('sha256').update(changedTx.message.serialize()).digest('hex')}};
       const row=amount=>({mint:jmint,address:account,amount,decimals:2,status:'market_signal',transfer:{kind:'ok'},quote:{kind:'unknown',outLamports:'40000'},pools:{kind:'low',observed:[]},trades:{kind:'stale',latest:null},purchase:{kind:'unknown'},costMicros:null,label:'Journey fixture'});
       const closedRecord=()=>({kind:'jupiter-exit',cluster:'mainnet-beta',signature:receiptSig,swapSignature:swapSig,wallet:holder,source:account,mint:jmint,amount:'1250',evidenceHash:hash(terms),evidence:terms,evidenceState:'matched',
         closeStatus:'closed-by-swap',closeDestination:holder,swap:{feeLamports:'5029',solChangeLamports:'2074251',sourceDepositLamports:terms.accountDepositLamports,proceedsLamports:'40000',otherRefundLamports:'0',otherRefundPump:false,otherDepositLamports:'0',at:stamp},
@@ -710,8 +713,9 @@ const {checkCurrentRoutes}=require('./current-routes-browser.cjs');
         const body=route.request().postDataJSON();exitBodies.push(body);
         if(body.step==='preview')return route.fulfill({json:{terms,market,simulation:{status:'passed',solChangeLamports:'34000',at:nowIso}}});
         if(body.step==='order'){
-          const evidence=state.orderVariant==='changed'?changedTerms:terms;
-          return route.fulfill({json:{transaction:swapTx,evidence,evidenceHash:hash(evidence),market,simulation:{status:'passed',solChangeLamports:state.orderVariant==='changed'?'24000':'34000',at:nowIso}}});
+          const changed=state.orderVariant==='changed',evidence=changed?changedTerms:terms;
+          const transaction=changed?Buffer.from(changedTx.serialize()).toString('base64'):swapTx;
+          return route.fulfill({json:{transaction,evidence,evidenceHash:hash(evidence),market,simulation:{status:'passed',solChangeLamports:changed?'24000':'34000',at:nowIso}}});
         }
         if(body.step==='receipt'){
           const memo=new TransactionInstruction({programId:new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'),data:Buffer.from('last-bid:exit:v2:'+hash(terms)+':'+swapSig+':'+account),keys:[{pubkey:payer,isSigner:true,isWritable:false}]});
@@ -725,7 +729,8 @@ const {checkCurrentRoutes}=require('./current-routes-browser.cjs');
         const landed={slot:100,confirmations:1,err:null,confirmationStatus:'confirmed'};
         let result;
         if(method==='getSignatureStatuses')result={context:{slot:101},value:params[0].map(s=>s===swapSig?landed:s===receiptSig?state.receiptStatus:null)};
-        else if(method==='isBlockhashValid')result={context:{slot:101},value:!state.invalid};
+        else if(method==='isBlockhashValid')result={context:{slot:101},value:params[0]===holdings[0]};
+        else if(method==='getFeeForMessage')result={context:{slot:101},value:Number(terms.quote.networkFeeLamports)};
         else if(method==='simulateTransaction')result={context:{slot:101},value:{err:null,logs:[],accounts:null,unitsConsumed:1}};
         else{unexpected.push('rpc:'+method);return route.fulfill({json:{jsonrpc:'2.0',id,error:{code:-32601,message:'not mocked'}}});}
         return route.fulfill({json:{jsonrpc:'2.0',id,result}});
@@ -826,12 +831,11 @@ const {checkCurrentRoutes}=require('./current-routes-browser.cjs');
       assert.equal(await fitsIn(page),true,label+'review panel fits');
 
       // An expired blockhash forces a new complete order. A second invalid hash leaves the review open.
-      state.invalid=true;
       await reviewPanel.getByRole('button',{name:'Continue to wallet'}).click();
       await sale.getByText('Couldn’t refresh this transaction. Nothing was sent.').waitFor();
       assert.equal(exitBodies.filter(b=>b.step==='order').length,2);
       assert.deepEqual(await signs(page),{sale:0,receipt:0});
-      state.invalid=false;state.orderVariant='original';
+      state.orderVariant='original';
       await reviewPanel.getByRole('button',{name:'Try again'}).click();
       await sale.getByRole('button',{name:'I have read what changed'}).waitFor();
       assert.equal(await review.isDisabled(),true);
@@ -839,13 +843,11 @@ const {checkCurrentRoutes}=require('./current-routes-browser.cjs');
       await sale.getByRole('button',{name:'I have read what changed'}).click();
       await review.click();
 
-      // Once 90 seconds have passed, unchanged terms proceed directly to the wallet with a new order.
-      const priorOrders=exitBodies.filter(b=>b.step==='order').length;
-      await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+91000;});
-      // 6. Cancelling in the wallet leaves the app recoverable.
+      // 6. A valid review goes straight to the wallet. Cancelling leaves the app recoverable.
+      assert.equal(exitBodies.filter(b=>b.step==='order').length,3);
       await reviewPanel.getByRole('button',{name:'Continue to wallet'}).click();
       await page.getByRole('alert').getByText(/You cancelled in your wallet\. Nothing was signed or sent, and nothing was sold\./).waitFor();
-      assert.equal(exitBodies.filter(b=>b.step==='order').length,priorOrders+1);
+      assert.equal(exitBodies.filter(b=>b.step==='order').length,3);
       assert.deepEqual(await signs(page),{sale:1,receipt:0});
       assert.equal(await page.evaluate(()=>localStorage.getItem('last-bid:unfinished-exit')),null,label+'nothing is saved for a sale that was not signed');
       await reviewPanel.getByRole('button',{name:'Continue to wallet'}).waitFor();
