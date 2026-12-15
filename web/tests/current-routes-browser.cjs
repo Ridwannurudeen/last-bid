@@ -7,13 +7,15 @@ const mint='So11111111111111111111111111111111111111112';
 const at='2026-12-14T14:25:00.000Z';
 const value={lamports:'1000000',valueMicros:'100000',status:'priced',complete:true};
 const csv='kind,mint\nsale,'+mint+'\n';
+const pdf=Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64');
 // Browser fixtures exercise the UI boundaries. They do not represent a chain read.
-const packet={schema:'last-bid-exit-export/1',currency:'usd',statement:'Browser test fixture',
+const packet={schema:'last-bid-exit-export/1',cluster:'mainnet-beta',currency:'usd',statement:'Browser test fixture',
   attribution:'Price data by CoinGecko API',
   records:[{kind:'jupiter-exit',mint,sale:{at},receipt:{signature,at},
     fiat:{values:{proceeds:value,proceedsWithDeposit:value,fees:value,deposit:value},
       basis:{status:'unknown',valueMicros:null},gainLossBeforeFeesMicros:null}}],
-  totals:{records:1,proceeds:value,fees:value,deposit:value,proceedsWithDeposit:null}};
+  totals:{records:1,proceeds:value,fees:value,deposit:value,proceedsWithDeposit:null},
+  downloads:{csv,pdf,'8949-csv':csv,'8949-pdf':pdf}};
 
 async function tabTo(page,target){
   for(let i=0;i<100;i++){
@@ -37,7 +39,7 @@ async function checkCurrentRoutes(browser,base,output){
     const context=await browser.newContext({viewport:{width,height:width===375?812:1000},
       isMobile:width===375,hasTouch:width===375,reducedMotion:'reduce',acceptDownloads:true,
       permissions:['clipboard-read','clipboard-write'],serviceWorkers:'block'});
-    const errors=[],apiCalls=[];
+    const errors=[],apiCalls=[],packetBodies=[];
     try{
       const origin=new URL(base).origin;
       await context.route('**/*',async route=>{
@@ -52,7 +54,11 @@ async function checkCurrentRoutes(browser,base,output){
         }
         if(url.pathname==='/api/report'){
           const body=route.request().method()==='POST'?route.request().postDataJSON():null;
-          if(body)assert.deepEqual(body.signatures,[signature]);
+          if(body){
+            assert.deepEqual(body.signatures,[signature]);
+            assert.equal(body.includeDownloads,true);
+            packetBodies.push(body);
+          }
           else assert.equal(url.searchParams.get('signature'),signature);
           const format=body?.format??url.searchParams.get('format');
           if(format==='json')return route.fulfill({json:packet});
@@ -116,25 +122,30 @@ async function checkCurrentRoutes(browser,base,output){
       await page.keyboard.press('Enter');
       await page.waitForURL('**/check?example=1');
       const example=page.locator('#example');
-      const tag=example.getByText(/Recorded check .* Nothing sold/);
+      const tag=example.getByText(/Recorded check .* Unsigned/);
       await tag.waitFor();
-      await page.waitForFunction(()=>document.activeElement?.closest('#example'));
-      const label=await tag.boundingBox();
-      assert.ok(label.y>=0&&label.y+label.height<=page.viewportSize().height,'recording label visible on entry');
-      const sectionLabel=await example.getByText(/Recorded example · No wallet needed/i).boundingBox();
-      assert.ok(sectionLabel.y>=0&&sectionLabel.y+sectionLabel.height<=page.viewportSize().height,'recording section label visible on entry');
+      const heading=example.getByRole('heading',{name:'Same market signals, different decisions'});
+      await heading.and(page.locator(':focus')).waitFor();
+      const close=example.getByRole('button',{name:'Close example'});
+      for(const element of [tag,close,example.getByRole('heading',{name:'What the check found'})]){
+        const box=await element.boundingBox();
+        assert.ok(box&&box.y>=0&&box.y+box.height<=page.viewportSize().height,'recording label, heading and Close button stay inside the viewport on entry');
+      }
+      const rows=example.locator('.result-row');
+      assert.equal(await rows.count(),2);
       await capture('example');
+      const all=example.getByRole('button',{name:/^All with a buyer/});
+      await tabTo(page,all);
+      await page.keyboard.press('Enter');
+      await example.getByRole('heading',{name:'4 balances were worth a second look.'}).waitFor();
       const small=example.getByRole('button',{name:/^Small markets/});
       await tabTo(page,small);
       await page.keyboard.press('Enter');
       assert.equal(await small.getAttribute('aria-pressed'),'true');
-      await example.getByText('Stockcat',{exact:true}).first().waitFor();
-      const notAhead=example.locator('summary').filter({hasText:/selling wasn.t ahead/i});
-      if(await notAhead.count()){
-        await tabTo(page,notAhead);
-        await page.keyboard.press('Enter');
-      }
-      await example.getByText('people out of resources',{exact:true}).first().waitFor();
+      await heading.waitFor();
+      assert.equal(await rows.count(),2);
+      await rows.filter({hasText:'Stockcat'}).waitFor();
+      await rows.filter({hasText:'people out of resources'}).waitFor();
       await capture('small-markets');
       assert.deepEqual(apiCalls,[],'recorded example makes no API calls');
 
@@ -191,10 +202,15 @@ async function checkCurrentRoutes(browser,base,output){
       await page.keyboard.insertText('1.25');
       assert.equal(await basis.inputValue(),'1.25');
       const download=page.getByRole('button',{name:'Disposal records CSV',exact:true});
+      assert.equal(await download.isDisabled(),true,'editing basis invalidates the calculated download');
+      await tabTo(page,page.getByRole('button',{name:'Recalculate with entered basis'}));
+      await page.keyboard.press('Enter');
       await tabTo(page,download);
       const [file]=await Promise.all([page.waitForEvent('download'),page.keyboard.press('Enter')]);
       assert.equal(file.suggestedFilename(),'last-bid-disposal-records.csv');
       assert.equal(readFileSync(await file.path(),'utf8'),csv);
+      assert.equal(packetBodies.length,2,'download uses the recalculated packet already in the browser');
+      assert.deepEqual(packetBodies[1].userBasis,{[signature]:{micros:'1250000',currency:'usd',acquiredAt:null}});
       for(const name of ['Disposal records PDF','Disposal records JSON','Form 8949-style worksheet CSV','Form 8949-style worksheet PDF']){
         assert.equal(await page.getByRole('button',{name,exact:true}).isVisible(),true);
       }

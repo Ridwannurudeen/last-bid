@@ -5,6 +5,7 @@ const {readFile}=require('node:fs/promises');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 
 const base=process.env.LAST_BID_TEST_URL||'http://127.0.0.1:3000';
+const width=Number(process.env.LAST_BID_TEST_WIDTH||1440);
 const example='ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba';
 const swap='kZJXCZHw9ggUb7Zzt26eN34Jnuk1NtpRezvcdDK1AU6oiTHdfBLrmQF4Xjnx5ZTCrnqniWwC5rJ5ZifUHuFYSSf';
 const a='4'.repeat(88),b='5'.repeat(88);
@@ -27,7 +28,7 @@ async function setup(browser,width,savedDate='2026-01-02',history=null,{unknownP
       close:{at,feeLamports:'5000',solChangeLamports:'2034280',sourceDepositLamports:'2039280'}}),durable:()=>false},
     newMarket:()=>Object.assign(new MarketSources(),{settle:async()=>({at,priceMicros:'100000000',url:'https://pro-api.coingecko.com/api/v3/coins/solana/market_chart/range'})}),
   });
-  const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true,reducedMotion:'reduce'});
+  const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true,reducedMotion:'reduce',serviceWorkers:'block'});
   const page=await context.newPage();
   const requests=[],errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -35,9 +36,12 @@ async function setup(browser,width,savedDate='2026-01-02',history=null,{unknownP
     [a]:{amount:'1.25',currency:'usd',acquiredAt:savedDate},
     [b]:{amount:'99.99',currency:'usd',acquiredAt:'2026-01-03'},
   })),{a,b,savedDate});
-  await page.route('**/api/**',async route=>{
+  await page.route('**/*',async route=>{
     const req=route.request();
-    const path=new URL(req.url()).pathname;
+    const url=new URL(req.url());
+    if(url.origin!==new URL(base).origin)return route.abort();
+    const path=url.pathname;
+    if(!path.startsWith('/api/'))return route.continue();
     const body=req.postDataJSON();
     requests.push({path,body});
     if(path==='/api/receipts'&&history)return route.fulfill({json:typeof history==='function'?await history():history});
@@ -53,6 +57,8 @@ async function setup(browser,width,savedDate='2026-01-02',history=null,{unknownP
 
 const findYear=packet=>packet.getByRole('button',{name:/^Find.*records.*year$/});
 const downloadJson=packet=>packet.getByRole('button',{name:'Disposal records JSON'});
+const basisCell=(packet,amount)=>packet.getByRole('cell').and(packet.locator('[data-label="Cost basis"]'))
+  .filter({hasText:new RegExp('^'+RegExp.escape(amount)+'$')});
 
 async function checkIncompleteHistory(browser){
   const {context,page}=await setup(browser,375,'2026-01-02',incompleteHistory);
@@ -97,7 +103,7 @@ async function checkIncompleteHistory(browser){
 async function checkEditedDuringSearch(browser,stage){
   const pending=Promise.withResolvers();
   const path=stage==='history'?'/api/receipts':'/api/report';
-  const {context,page,requests}=await setup(browser,1280,'2026-01-02',async()=>{
+  const {context,page,requests}=await setup(browser,width,'2026-01-02',async()=>{
     if(stage==='history')await pending.promise;
     return incompleteHistory;
   },{beforeReport:stage==='report'?()=>pending.promise:undefined});
@@ -123,7 +129,7 @@ async function checkEditedDuringSearch(browser,stage){
 }
 
 async function checkUnknownProceeds(browser){
-  const {context,page}=await setup(browser,1280,'2026-01-02',null,{unknownProceeds:true});
+  const {context,page}=await setup(browser,width,'2026-01-02',null,{unknownProceeds:true});
   try{
     const packet=page.locator('#year-end-packet');
     await packet.getByRole('textbox',{name:/Receipt signatures/}).fill(a);
@@ -135,7 +141,7 @@ async function checkUnknownProceeds(browser){
 }
 
 async function checkUnknownExampleProceeds(browser){
-  const {context,page}=await setup(browser,1280,'2026-01-02',null,{unknownProceeds:true});
+  const {context,page}=await setup(browser,width,'2026-01-02',null,{unknownProceeds:true});
   try{
     const packet=page.locator('#year-end-packet');
     await packet.getByRole('button',{name:'Load real 2026 mainnet packet'}).click();
@@ -146,7 +152,7 @@ async function checkUnknownExampleProceeds(browser){
 }
 
 async function checkSavedDateRepair(browser){
-  const {context,page,errors}=await setup(browser,1280,'2027-01-01');
+  const {context,page,errors}=await setup(browser,width,'2027-01-01');
   try{
     const packet=page.locator('#year-end-packet');
     await packet.getByRole('textbox',{name:/Receipt signatures/}).fill(a);
@@ -157,26 +163,26 @@ async function checkSavedDateRepair(browser){
     assert.ok(await packet.getByRole('button',{name:'Disposal records JSON'}).isDisabled());
     await date.fill('2026-02-01');
     await packet.getByRole('button',{name:'Recalculate with entered basis'}).click();
-    await packet.getByRole('cell',{name:'$1.25',exact:true}).waitFor();
+    await basisCell(packet,'$1.25').waitFor();
     assert.ok(await packet.getByRole('button',{name:'Disposal records JSON'}).isEnabled());
     assert.deepEqual(errors,[]);
   }finally{await context.close();}
 }
 
 async function checkPacket(browser){
-  const {context,page,requests,errors}=await setup(browser,1280);
+  const {context,page,requests,errors}=await setup(browser,width);
   try{
     const packet=page.locator('#year-end-packet');
     await packet.getByRole('textbox',{name:/Receipt signatures/}).fill(a);
     await packet.getByRole('button',{name:'Build disposal packet'}).click();
     await packet.getByText('1 disposal record · USD',{exact:true}).waitFor();
     assert.deepEqual(Object.keys(requests[0].body.userBasis),[a]);
-    assert.ok(await packet.getByRole('cell',{name:'$1.25',exact:true}).isVisible());
+    assert.ok(await basisCell(packet,'$1.25').isVisible());
     await packet.getByRole('textbox',{name:/Cost basis amount/}).fill('2.50');
-    assert.equal(await packet.getByRole('cell',{name:'$1.25',exact:true}).count(),0);
+    assert.equal(await basisCell(packet,'$1.25').count(),0);
     assert.ok(await packet.getByRole('button',{name:'Disposal records JSON'}).isDisabled());
     await packet.getByRole('button',{name:'Recalculate with entered basis'}).click();
-    await packet.getByRole('cell',{name:'$2.50',exact:true}).waitFor();
+    await basisCell(packet,'$2.50').waitFor();
     assert.deepEqual(requests[1].body.userBasis,{[a]:{micros:'2500000',currency:'usd',acquiredAt:'2026-01-02'}});
     for(const [name,check] of [
       ['Disposal records CSV',content=>assert.match(content,/2\.500000/)],
@@ -230,7 +236,7 @@ async function checkExample(browser,width){
 }
 
 async function checkYearValidation(browser){
-  const {context,page,requests}=await setup(browser,1280,'2026-01-02',{wallet,year:2027,signatures:[a],scannedSignatures:1,pagesScanned:1,truncated:false,truncatedReason:null,unresolvedCandidates:[]});
+  const {context,page,requests}=await setup(browser,width,'2026-01-02',{wallet,year:2027,signatures:[a],scannedSignatures:1,pagesScanned:1,truncated:false,truncatedReason:null,unresolvedCandidates:[]});
   try{
     const packet=page.locator('#year-end-packet');
     await packet.getByRole('textbox',{name:/Receipt signatures/}).fill(a);
@@ -261,8 +267,7 @@ async function checkYearValidation(browser){
     ['a partial scan keeps coverage and unresolved receipts with the packet until the wallet or year changes',()=>checkIncompleteHistory(browser)],
     ['editing the year during discovery discards the stale search',()=>checkEditedDuringSearch(browser,'history')],
     ['editing the year while a discovered packet is built discards the stale report',()=>checkEditedDuringSearch(browser,'report')],
-    ['one-action signed-out example at 1280 px',()=>checkExample(browser,1280)],
-    ['one-action signed-out example at 375 px',()=>checkExample(browser,375)],
+    ...[...new Set([width,375])].map(size=>[`one-action signed-out example at ${size} px`,()=>checkExample(browser,size)]),
   ];
   let failed=0;
   try{

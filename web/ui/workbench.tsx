@@ -5,7 +5,7 @@ import type {RegisteredProvider,ReclaimPosition,ReclaimRecord} from './model';
 import type {ReclaimBatch,ReclaimSummary} from '../lib/server/reclaim';
 import type {ReactNode} from 'react';
 import {Icon} from './icons';
-import {fromErrors,apiMessage,sig,signedSols,utc,dollars,VerdictLines,ShareImage,ReceiptView} from './common';
+import {fromErrors,apiMessage,sig,signedSols,utc,dollars,VerdictLines,ShareImage,ReceiptView,finalizedReceiptBreakdown} from './common';
 import type {ExitRecord} from './common';
 import {ReportPreview} from './report-preview';
 import recordedFile from './recorded-check.json';
@@ -605,9 +605,9 @@ export default function Workbench(){
     setRecordedScope('small');
     setShowRecorded(true);
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      const result=document.querySelector<HTMLElement>('#example .result');
-      result?.querySelector('h3')?.focus({preventScroll:true});
-      result?.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});
+      const example=document.getElementById('example');
+      example?.querySelector<HTMLElement>('.result h3')?.focus({preventScroll:true});
+      example?.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'start'});
     }));
   }
   function closeExample(){
@@ -770,7 +770,7 @@ export default function Workbench(){
   async function prepareExit(row:Row){
     if(cluster!=='mainnet-beta')return;
     if(needWallet('check this sale'))return;
-    if(busy||saleLock.current||pending)return;
+    if(busy||saleLock.current||pending||burnPending?.source===row.address)return;
     if(saleInFlight(exit,savedExit()?.wallet,wallet)){setReviewNote(finishFirstNote);return;}
     setBusy(true);setError('');setExit(null);setLargeAck(false);
     try{
@@ -834,6 +834,10 @@ export default function Workbench(){
         reviewed=>withWalletTimeout(()=>sign.call(provider,reviewed),WALLET_SIGN_MS),rpc,signature=>{
           if(!active())throw Error('The wallet changed. No burn was sent.');
           const intent={signature,wallet,source:row.address,mint:row.mint,amount:row.amount,evidenceHash:order.evidenceHash,blockhash:order.blockhash};
+          setExit(current=>current&&!current.swapSignature&&current.order.evidence.wallet===wallet&&current.row.address===intent.source?null:current);
+          if(target?.owner===wallet&&target.account===intent.source){
+            setTarget(null);setReviewFocus(null);setReviewOwner('');setReviewRow(null);setReviewNote('');
+          }
           setBurns(current=>({...current,[intent.wallet]:{kind:'pending',intent,status:'Checking the burn on Solana.'}}));
         });
     }catch(e){if(active())setError(isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Burn approval cancelled. Nothing was sent.':fromErrors(e));}
@@ -1290,6 +1294,7 @@ export default function Workbench(){
     const stop=presale?orderStop(exit.order,Date.now(),true,exit.orderAt):null,stale=stop?.code==='stale',blocked=presale&&a.verdict==='failed',override=presale&&['unknown','depends','burn'].includes(a.verdict);
     const gate=presale&&!!exit.changes?.material&&!changesSeen,shown=sold&&sold.signature===exit.receiptSignature?sold:null,name=target?.account===exit.row.address&&target.name?target.name:tokenName(exit.row,exit.order.market)||cut(exit.row.mint);
     const large=presale&&largeSale(e.quote.outLamports);
+    const breakdown=shown?.record?finalizedReceiptBreakdown(shown.record.record):null;
     return <>
                     <SaleSteps recovery={presale?null:next} approving={approvingSale}/>
                     {walletStatus}
@@ -1315,7 +1320,7 @@ export default function Workbench(){
                       <div className="row-actions">{next.action==='sign-receipt'?wallet===e.wallet&&activeProvider?<button type="button" className="primary" disabled={busy} onClick={()=>void runExit()}>{next.label} <Icon name="arrow" size={17}/></button>:wallet?<button type="button" className="secondary" disabled={busy} onClick={()=>void reconnect()}>Reconnect wallet</button>:connectButtons:
                         <button type="button" className="primary" disabled={busy} onClick={()=>void checkExitStatus(exit,e.wallet)}>{next.label} <Icon name="arrow" size={17}/></button>}</div></div>}
                     {complete&&<>
-                      <p role="status"><Icon name="check" size={15}/> {exit.closeStatus==='closed-by-swap'?'Sale confirmed. Token account closed by the swap.':'Sold and closed, confirmed on Mainnet.'} <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a> · <a href={'/receipts?signature='+encodeURIComponent(exit.receiptSignature!)}>Open it in the receipt lookup</a>. The lookup reads finalized transactions, usually about a minute later.</p>
+                      <p role="status"><Icon name="check" size={15}/> {breakdown&&breakdown.received!==null?(breakdown.closedBySwap?'Sale confirmed. Token account closed by the swap.':'Sold and closed, confirmed on Mainnet.'):'Receipt confirmed'} <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a> · <a href={'/receipts?signature='+encodeURIComponent(exit.receiptSignature!)}>Open it in the receipt lookup</a>. The lookup reads finalized transactions, usually about a minute later.</p>
                       {shown?.record?<ReceiptView r={shown.record.record} evidenceOk={shown.record.evidenceOk} name={name} href={format=>reportHref({cluster:'mainnet-beta',signature:exit.receiptSignature!},format)}/>:
                         <div className="sale-state" role="status"><p>{sold?.error||'Reading what actually happened from the finalized transactions. This usually takes about a minute.'}</p><div className="row-actions"><button type="button" className="secondary" disabled={sold?.waiting} onClick={()=>setSoldTick(t=>t+1)}>Check again</button></div></div>}
                     </>}
@@ -1386,7 +1391,7 @@ export default function Workbench(){
           {reviewNote&&<p role="status">{reviewNote}</p>}
           <div className="connect-controls">{wallet?<><span className="wallet-label"><Icon name="wallet"/> {brand} · {cut(wallet)}</span><button type="button" className="secondary" disabled={busy||!!review} onClick={()=>void fetchScan(wallet,cluster==='devnet')}><Icon name="refresh" size={15}/> {cluster==='devnet'?'Check test tokens':'Check holdings'}</button><button type="button" className="text-button on-light" disabled={busy||!!review} onClick={()=>void endWallet()}>Disconnect</button></>:connectButtons}</div>
         </div>}
-        {cluster&&<p className="transaction-note">Completed sales and Last Bid burn+close transactions create on-chain disposal receipts. <a href="/receipts">Look up a receipt or export a year-end packet.</a> Records are not tax advice.</p>}
+        {cluster&&<p className="transaction-note">Last Bid program sales and burn-and-close transactions create on-chain disposal receipts. Jupiter sales require a second approval to create the receipt. <a href="/receipts">Look up a receipt or export a year-end packet.</a> Records are not tax advice.</p>}
         {mode==='mainnet'&&burnDone&&<div className="notice" role="status"><Icon name="check" size={17}/><div><strong>Burn receipt verified</strong>
           <p>{cut(burnDone.mint)} · {sols(burnDone.depositReturnedLamports)} deposit returned · {sols(burnDone.burn.feeLamports)} network fee</p>
           <p>Finalized wallet change after fees {signedSols(burnDone.netSolChangeLamports)}. <a href={'/receipts?signature='+encodeURIComponent(burnDone.signature)}>View disposal receipt &amp; exports</a></p></div></div>}
@@ -1440,7 +1445,7 @@ export default function Workbench(){
                   {order&&exitPanel}
                   {(mode==='address'||mode==='mainnet')&&scan?.mode==='mainnet-readonly'&&<div className="row-actions"><button type="button" className="secondary" disabled={busy||marketBusy} onClick={()=>void readMarket(row)}>{marketBusy&&!marketRead?'Reading…':'Compare the market price and what you paid'}</button></div>}
                   {marketRead?.source===row.address&&<MarketEvidence read={marketRead} row={row} check={checked?.data?{quote:checked.data.terms.quote,market:checked.data.market}:order?.market?{quote:order.evidence.quote,market:order.market}:undefined}/>} {mode!=='example'&&mode!=='devnet'&&row.status==='sellable'&&<div className="row-actions"><a className="secondary" href={'https://jup.ag/swap/'+encodeURIComponent(row.mint)+'-SOL'} target="_blank" rel="noreferrer">Review on Jupiter <Icon name="external" size={14}/></a></div>}
-                  {mode==='mainnet'&&wallet&&isUInt(row.quote.outLamports)&&exit?.row.address!==row.address&&<div className="row-actions"><button type="button" className="primary" disabled={busy||!!review||!!pending||(!!exit?.swapSignature&&!exit.receiptConfirmed)} onClick={()=>void prepareExit(row)}>Check the last bid <Icon name="arrow" size={17}/></button></div>}
+                  {mode==='mainnet'&&wallet&&isUInt(row.quote.outLamports)&&exit?.row.address!==row.address&&<div className="row-actions"><button type="button" className="primary" disabled={busy||!!review||!!pending||burnPending?.source===row.address||(!!exit?.swapSignature&&!exit.receiptConfirmed)} onClick={()=>void prepareExit(row)}>Check the last bid <Icon name="arrow" size={17}/></button></div>}
                   {mode==='mainnet'&&wallet&&<div className="row-actions"><button type="button" className="secondary" disabled={busy||!!review||!!pending||!!burnPending||(!!exit?.swapSignature&&!exit.receiptConfirmed)} onClick={()=>void prepareBurn(row)}>Review burn and close</button></div>}
                   {(mode==='address'||mode==='mainnet')&&<details className="technical-evidence"><summary>Technical scan evidence</summary><Evidence row={row} mode={mode} history={scan?.history?.sources}/></details>}
                   {cluster&&config?.enabled&&row.status==='eligible'&&<div className="row-actions">

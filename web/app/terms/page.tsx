@@ -10,7 +10,7 @@ export default function Terms(){
     <section className="page-section" aria-labelledby="terms-wallet">
       <h2 id="terms-wallet">You control your wallet</h2>
       <p>Last Bid checks Solana token balances, compares selling with burning, and helps prepare transactions and disposal records. Checking a public address, looking up a receipt and downloading a record are read-only. Last Bid does not take custody of your wallet or hold funds on your behalf.</p>
-      <p>You approve and sign every transaction that uses your wallet. Review the token, amount, fees and destination before signing. A sale or burn applies to the entire selected token account balance. A Jupiter sale and its closing receipt require separate approvals. If you decline the receipt, a completed sale still stands. A confirmed sale or burn cannot be undone through Last Bid.</p>
+      <p>You approve and sign every transaction that uses your wallet. Review the token, amount, fees and destination before signing. A sale or burn applies to the entire selected token account balance. A Jupiter sale and its receipt require separate approvals. The second approval records the receipt and closes the token account only if the swap left it open. If you decline the receipt, a completed sale still stands. A confirmed sale or burn cannot be undone through Last Bid.</p>
     </section>
 
     <section className="page-section" aria-labelledby="terms-estimates">

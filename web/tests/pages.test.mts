@@ -43,14 +43,13 @@ test('the landing page carries plain language, three traps/answers, expandable n
   assert.match(landing,/The three answers/);
   assert.match(landing,/Keep and reclaim the extra deposit/);
   assert.match(landing,/<details className="verdict-details"><summary>See the numbers<\/summary>/);
-  assert.match(landing,/−144,115/);assert.match(landing,/1,346,200/);assert.match(landing,/2,758/);assert.match(landing,/5,248/);
+  assert.match(landing,/1,346,200/);assert.match(landing,/2,758/);assert.match(landing,/5,248/);
   assert.match(landing,/<strong>4 of 5<\/strong>/);assert.match(landing,/<strong>1 of 5<\/strong>/);
   assert.match(landing,/Small sample, not proof/);
   assert.match(landing,/kZJXCZHw9ggUb7Zzt26eN34Jnuk1NtpRezvcdDK1AU6oiTHdfBLrmQF4Xjnx5ZTCrnqniWwC5rJ5ZifUHuFYSSf/);
   assert.match(landing,/ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba/);
   assert.match(landing,/\+0\.007291083 SOL/);
   assert.match(landing,/\/receipts\?signature=/);
-  assert.match(landing,/dated, verifiable on-chain disposal records for your tax adviser\. Not tax advice/i);
   assert.match(landing,/Powered by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
   assert.match(landing,/href="\/check">Check a wallet</);
   assert.match(landing,/href="\/check\?example=1">Try a real example</);
@@ -79,10 +78,50 @@ test('a missing offer does not recommend burning and BUAD only describes a hypot
   assert.doesNotMatch(how,/stored only in this browser/);
 });
 
+test('the BUAD explanations distinguish swap loss, total sale cost, and the burn advantage',()=>{
+  const copy='The swap lost 144,115 lamports after removing the separate refund. Including the receipt, selling cost 149,115 lamports. Burning cost 5,000 lamports, leaving burning ahead by 144,115.';
+  for(const [page,count] of [['app/page.tsx',2],['app/how-it-works/page.tsx',1]] as const){
+    const source=read(page);
+    assert.equal(source.split(copy).length-1,count,page);
+    assert.ok(!source.includes('Estimated sale result on BUAD')&&!source.includes('Sale alone')&&!source.includes('sale alone'),page);
+  }
+});
+
+test('the guide names the actual burn review action',()=>{
+  assert.ok(read('app/how-it-works/page.tsx').includes('Review burn and close'));
+});
+
+test('the guide distinguishes the burn memo hash from the optional archived evidence',()=>{
+  const guide=read('app/how-it-works/page.tsx');
+  assert.ok(guide.includes('memo that commits to an evidence hash'));
+  assert.ok(guide.includes('An archived copy of the pre-burn evidence may be available.'));
+});
+
+test('the guide gives the age and direction of historical SOL reference prices',()=>{
+  assert.ok(read('app/how-it-works/page.tsx').includes('historical SOL reference prices at or before settlement, up to 90 minutes old'));
+});
+
+test('the guide limits confirmed purchase priority to qualifying USD evidence with a confirmed purchase',()=>{
+  assert.ok(read('app/how-it-works/page.tsx').includes('For USD reports, a confirmed purchase takes priority when it is recorded in qualifying evidence.'));
+});
+
+test('public disposal records promise dates only when available',()=>{
+  const copy='Verifiable on-chain records with disposal dates when available.';
+  for(const [page,count] of [['app/page.tsx',2],['app/how-it-works/page.tsx',1],['app/receipts/page.tsx',1],['ui/receipt-lookup.tsx',1]] as const){
+    const source=read(page);
+    assert.equal(source.split(copy).length-1,count,page);
+    assert.ok(!/dated, verifiable on-chain disposal records/i.test(source),page);
+    assert.ok(source.includes('Not tax advice.'),page);
+  }
+});
+
+test('the terms distinguish receipt approval from conditional closure',()=>{
+  assert.ok(read('app/terms/page.tsx').includes('The second approval records the receipt and closes the token account only if the swap left it open.'));
+});
+
 test('the long explanation and the evidence live on how-it-works, not on the check page',()=>{
   const how=read('app/how-it-works/page.tsx'),check=read('ui/workbench.tsx');
   assert.match(how,/RecordedCases/);assert.match(how,/id="year-end-records"/);assert.match(how,/Year-end records/);
-  assert.match(how,/Dated, verifiable on-chain disposal records for your tax adviser\. Not tax advice\./);
   assert.match(how,/id="limits"/);assert.match(how,/A simulation is not a fill/);assert.match(how,/Powered by|Token data by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
   assert.doesNotMatch(check,/className="about"|id="method"|<RecordedCases\/>/);
 });
