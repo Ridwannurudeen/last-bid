@@ -79,7 +79,7 @@ test('the receipt lookup is its own page and only reads finalized transactions',
   assert.match(page,/<ReceiptLookup\/>/);
   assert.match(lookup,/Find a completed sale/);
   assert.match(lookup,/id="year-end-packet"/);
-  assert.match(lookup,/All records for a wallet and year/);
+  assert.match(lookup,/Find records for a wallet and year/);
   assert.doesNotMatch(lookup,/signTransaction|signVersioned|sendReviewed|sendRawTransaction|step:'order'|step:'receipt'/);
   assert.doesNotMatch(read('ui/workbench.tsx'),/async function lookupReport|id="report"/);
 });

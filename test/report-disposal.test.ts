@@ -8,7 +8,7 @@ const receipt:DisposalReceipt={kind:'jupiter-exit',cluster:'mainnet-beta',signat
   wallet:'11111111111111111111111111111111',source:SOL,mint:USDC,amount:'1000',evidenceHash:'a'.repeat(64),
   swap:{feeLamports:'5000',solChangeLamports:'95000',at:'2026-12-31T23:59:00Z'},
   close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2027-01-01T00:01:00Z'},netSolChangeLamports:'2129280'};
-const fiat:ExitFiatInput={currency:'usd',amounts:{proceeds:'100000',proceedsWithDeposit:null,otherRefund:'0',saleFee:'5000',receiptFee:'5000',deposit:'2039280',depositAt:'receipt'},
+const fiat:ExitFiatInput={currency:'usd',amounts:{proceeds:'100000',proceedsWithDeposit:null,otherRefund:'0',otherDeposit:'0',unattributed:'0',saleFee:'5000',receiptFee:'5000',deposit:'2039280',depositAt:'receipt'},
   saleRef:{at:'2026-12-31T23:00:00Z',priceMicros:'200000000',url:'https://pro-api.coingecko.com/api/v3/coins/solana/market_chart/range'},
   receiptRef:null,basis:null,userBasis:{micros:'10000',currency:'usd',acquiredAt:'2026-01-01'}};
 const record=(r=receipt,input=fiat)=>exitReportRecord(r,null,'not-archived',input);

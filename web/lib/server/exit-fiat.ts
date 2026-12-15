@@ -1,28 +1,27 @@
 import {raw} from '../../../src/core.ts';
 import {parseIso} from '../../../src/report.ts';
 import type {Currency,DisposalReceipt,EstimateBasisInput,ExitAmounts,ExitFiatInput,UserBasisInput} from '../../../src/report.ts';
-import {evidenceDeposit,receiptBreakdown} from '../../ui/journey.ts';
-import type {ExitRecordData} from '../../ui/journey.ts';
+import {receiptBreakdown} from '../../ui/journey.ts';
 import type {MarketSources} from './report-sources.ts';
 
 // Splits a finalized exit or burn receipt into the lines a disposal record shows. The same function
 // the on-screen receipt uses decides what is sale proceeds, what is the account deposit and what
 // is unknown, so the export can never show a split the receipt does not.
-export function exitAmounts(r:DisposalReceipt,order:Record<string,unknown>|null):ExitAmounts{
+export function exitAmounts(r:DisposalReceipt):ExitAmounts{
   if(r.kind==='last-bid-burn'){
     return {
-      proceeds:'0',proceedsWithDeposit:null,otherRefund:'0',
+      proceeds:'0',proceedsWithDeposit:null,otherRefund:'0',otherDeposit:'0',
+      unattributed:String(BigInt(r.netSolChangeLamports)-BigInt(r.depositReturnedLamports)+BigInt(r.burn.feeLamports)),
       saleFee:'0',receiptFee:r.burn.feeLamports,
       deposit:r.depositReturnedLamports,depositAt:'receipt',
     };
   }
-  const data=r as unknown as ExitRecordData;
-  // The deposit recorded before the sale counts only when the stored order matched this receipt.
-  const b=receiptBreakdown(data,evidenceDeposit({evidence:order},order?true:null));
+  // Older data may omit the independently observed proceeds field entirely.
+  const b=receiptBreakdown(r.swap.proceedsLamports===undefined?{...r,swap:{...r.swap,proceedsLamports:null}}:r);
   const str=(x:bigint|null)=>x===null?null:x.toString();
   return {
     proceeds:str(b.received),proceedsWithDeposit:str(b.saleAndDeposit),
-    otherRefund:b.otherRefund!==null&&b.otherRefund>0n?b.otherRefund.toString():null,
+    otherRefund:str(b.otherRefund),otherDeposit:str(b.otherDeposit),unattributed:str(b.unattributed),
     saleFee:r.swap.feeLamports,receiptFee:r.close.feeLamports,
     deposit:str(b.depositReturned),depositAt:b.closedBySwap?'sale':'receipt',
   };
@@ -86,7 +85,7 @@ export async function exitFiatInput(
     const burnRef=await settle(r.burn.at);
     const estimateBasis=await resolveEstimate();
     return {
-      currency,amounts:exitAmounts(r,order),saleRef:burnRef,receiptRef:burnRef,
+      currency,amounts:exitAmounts(r),saleRef:burnRef,receiptRef:burnRef,
       basis,userBasis,estimateBasis,
     };
   }
@@ -94,7 +93,7 @@ export async function exitFiatInput(
   const receiptRef=r.close.at===r.swap.at?saleRef:await settle(r.close.at);
   const estimateBasis=await resolveEstimate();
   return {
-    currency,amounts:exitAmounts(r,order),saleRef,receiptRef,
+    currency,amounts:exitAmounts(r),saleRef,receiptRef,
     basis,userBasis,estimateBasis,
   };
 }

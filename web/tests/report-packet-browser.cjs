@@ -11,16 +11,20 @@ const a='4'.repeat(88),b='5'.repeat(88);
 const wallet='11111111111111111111111111111111',mint='So11111111111111111111111111111111111111112';
 const exampleMint='DBRiDgJAMsM95moTzJs7M9LnkGErpbv9v6CUR1DXnUu5';
 const at='2026-12-14T12:00:00.000Z';
+const incompleteHistory={wallet,year:2026,signatures:[a],scannedSignatures:174,pagesScanned:1,truncated:true,
+  truncatedReason:'More wallet history was unavailable. Try again to check for additional records.',
+  unresolvedCandidates:[{signature:b,reason:'missing-disposal-time'},{signature:'7'.repeat(88),reason:'unavailable'}]};
 
-async function setup(browser,width,savedDate='2026-01-02',history=null){
+async function setup(browser,width,savedDate='2026-01-02',history=null,{unknownProceeds=false,beforeReport}={}){
   const {reportHandler}=await import('../lib/server/report-handler.ts');
   const {MarketSources}=await import('../lib/server/report-sources.ts');
   const handle=reportHandler({
     getEvidence:async()=>null,
     exits:{read:async signature=>({kind:'jupiter-exit',cluster:'mainnet-beta',signature,swapSignature:signature===example?swap:'6'+signature.slice(1),
       wallet,mint:signature===example?exampleMint:mint,source:wallet,amount:'22308083',decimals:6,evidenceHash:'a'.repeat(64),netSolChangeLamports:'7291083',
-      swap:{at,feeLamports:'81895',solChangeLamports:'5256803',otherRefundLamports:'0',otherRefundPump:false},
-      close:{at,feeLamports:'5000',solChangeLamports:'2034280'}}),durable:()=>false},
+      swap:{at,feeLamports:'81895',solChangeLamports:'5256803',otherRefundLamports:'0',otherRefundPump:false,
+        proceedsLamports:unknownProceeds?null:'5338698',otherDepositLamports:'0'},
+      close:{at,feeLamports:'5000',solChangeLamports:'2034280',sourceDepositLamports:'2039280'}}),durable:()=>false},
     newMarket:()=>Object.assign(new MarketSources(),{settle:async()=>({at,priceMicros:'100000000',url:'https://pro-api.coingecko.com/api/v3/coins/solana/market_chart/range'})}),
   });
   const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true,reducedMotion:'reduce'});
@@ -36,14 +40,109 @@ async function setup(browser,width,savedDate='2026-01-02',history=null){
     const path=new URL(req.url()).pathname;
     const body=req.postDataJSON();
     requests.push({path,body});
-    if(path==='/api/receipts'&&history)return route.fulfill({json:history});
+    if(path==='/api/receipts'&&history)return route.fulfill({json:typeof history==='function'?await history():history});
     if(path!=='/api/report')return route.fulfill({status:503,json:{error:'Fixture history search failed.'}});
+    await beforeReport?.();
     const res=await handle(new Request(req.url(),{method:req.method(),headers:req.headers(),
       ...(body?{body:JSON.stringify(body)}:{})}));
     await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()});
   });
   await page.goto(base+'/receipts');
   return {context,page,requests,errors};
+}
+
+const findYear=packet=>packet.getByRole('button',{name:/^Find.*records.*year$/});
+const downloadJson=packet=>packet.getByRole('button',{name:'Disposal records JSON'});
+
+async function checkIncompleteHistory(browser){
+  const {context,page}=await setup(browser,375,'2026-01-02',incompleteHistory);
+  try{
+    const packet=page.locator('#year-end-packet');
+    const address=packet.getByRole('textbox',{name:'Wallet address'});
+    const year=packet.getByRole('spinbutton',{name:'Year (UTC)'});
+    const signatures=packet.getByRole('textbox',{name:/Receipt signatures/});
+    await address.fill(wallet);
+    await year.fill('2026');
+    await findYear(packet).click();
+    await packet.getByText('1 disposal record · USD',{exact:true}).waitFor();
+    assert.match(await packet.innerText(),/More wallet history was unavailable/);
+    assert.match(await packet.innerText(),new RegExp(b));
+    assert.match(await packet.innerText(),/disposal time.*unavailable/i);
+    assert.match(await packet.innerText(),new RegExp(incompleteHistory.unresolvedCandidates[1].signature));
+    assert.match(await packet.innerText(),/receipt could not be read/i);
+    assert.equal(await packet.getByRole('heading',{name:'Find records for a wallet and year',exact:true}).count(),1);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+    if(process.env.REPORT_SCREENSHOT_DIR){
+      await packet.screenshot({path:require('node:path').join(process.env.REPORT_SCREENSHOT_DIR,'receipt-coverage-375.png')});
+    }
+    await packet.getByRole('combobox',{name:'Currency',exact:true}).selectOption('eur');
+    await packet.getByText('1 disposal record · EUR',{exact:true}).waitFor();
+    assert.match(await packet.innerText(),/More wallet history was unavailable/);
+    assert.match(await packet.innerText(),new RegExp(b));
+    assert.ok(await downloadJson(packet).isEnabled());
+
+    await year.fill('2027');
+    assert.equal(await downloadJson(packet).count(),0);
+    assert.equal(await signatures.inputValue(),'');
+    assert.doesNotMatch(await packet.innerText(),/More wallet history was unavailable/);
+    await year.fill('2026');
+    await findYear(packet).click();
+    await packet.getByText('1 disposal record · EUR',{exact:true}).waitFor();
+    await address.fill(mint);
+    assert.equal(await downloadJson(packet).count(),0);
+    assert.equal(await signatures.inputValue(),'');
+  }finally{await context.close();}
+}
+
+async function checkEditedDuringSearch(browser,stage){
+  const pending=Promise.withResolvers();
+  const path=stage==='history'?'/api/receipts':'/api/report';
+  const {context,page,requests}=await setup(browser,1280,'2026-01-02',async()=>{
+    if(stage==='history')await pending.promise;
+    return incompleteHistory;
+  },{beforeReport:stage==='report'?()=>pending.promise:undefined});
+  try{
+    const packet=page.locator('#year-end-packet');
+    await packet.getByRole('textbox',{name:'Wallet address'}).fill(wallet);
+    const year=packet.getByRole('spinbutton',{name:'Year (UTC)'});
+    await year.fill('2026');
+    const received=page.waitForRequest(req=>new URL(req.url()).pathname===path);
+    await findYear(packet).click();
+    await received;
+    assert.ok(await year.isEnabled(),'changing the year can cancel a pending search');
+    const aborted=page.waitForEvent('requestfailed',{predicate:req=>new URL(req.url()).pathname===path});
+    await year.fill('2027');
+    assert.match((await aborted).failure()?.errorText??'',/ERR_ABORTED/);
+    pending.resolve();
+    await findYear(packet).waitFor();
+    assert.equal(await downloadJson(packet).count(),0);
+    assert.equal(await packet.getByRole('textbox',{name:/Receipt signatures/}).inputValue(),'');
+    assert.doesNotMatch(await packet.innerText(),/More wallet history was unavailable/);
+    assert.equal(requests.filter(r=>r.path==='/api/report').length,stage==='history'?0:1);
+  }finally{pending.resolve();await context.close();}
+}
+
+async function checkUnknownProceeds(browser){
+  const {context,page}=await setup(browser,1280,'2026-01-02',null,{unknownProceeds:true});
+  try{
+    const packet=page.locator('#year-end-packet');
+    await packet.getByRole('textbox',{name:/Receipt signatures/}).fill(a);
+    await packet.getByRole('button',{name:'Build disposal packet'}).click();
+    await packet.getByText('1 disposal record · USD',{exact:true}).waitFor();
+    assert.equal(await packet.locator('td[data-label="Proceeds"]').innerText(),'Unknown');
+    assert.equal(await packet.locator('td[data-label="Kind"]').innerText(),'Swap receipt');
+  }finally{await context.close();}
+}
+
+async function checkUnknownExampleProceeds(browser){
+  const {context,page}=await setup(browser,1280,'2026-01-02',null,{unknownProceeds:true});
+  try{
+    const packet=page.locator('#year-end-packet');
+    await packet.getByRole('button',{name:'Load real 2026 mainnet packet'}).click();
+    const detail=packet.getByRole('region',{name:'Verified mainnet example'});
+    await detail.waitFor();
+    assert.equal(await detail.locator('.receipt-state strong').innerText(),'Finalized Solana mainnet receipt');
+  }finally{await context.close();}
 }
 
 async function checkSavedDateRepair(browser){
@@ -93,7 +192,7 @@ async function checkPacket(browser){
     }
     assert.equal(requests.length,2,'downloads must use the displayed calculation');
     await packet.getByRole('textbox',{name:'Wallet address'}).fill(wallet);
-    await packet.getByRole('button',{name:'Find all records for year'}).click();
+    await findYear(packet).click();
     await packet.getByRole('alert').getByText('Fixture history search failed.').waitFor();
     assert.equal(await packet.getByRole('button',{name:'Disposal records JSON'}).count(),0);
     assert.deepEqual(errors,[]);
@@ -131,7 +230,7 @@ async function checkExample(browser,width){
 }
 
 async function checkYearValidation(browser){
-  const {context,page,requests}=await setup(browser,1280,'2026-01-02',{wallet,year:2027,signatures:[a],scannedSignatures:1,truncated:false});
+  const {context,page,requests}=await setup(browser,1280,'2026-01-02',{wallet,year:2027,signatures:[a],scannedSignatures:1,pagesScanned:1,truncated:false,truncatedReason:null,unresolvedCandidates:[]});
   try{
     const packet=page.locator('#year-end-packet');
     await packet.getByRole('textbox',{name:/Receipt signatures/}).fill(a);
@@ -139,12 +238,12 @@ async function checkYearValidation(browser){
     await packet.getByText('1 disposal record · USD',{exact:true}).waitFor();
     await packet.getByRole('textbox',{name:'Wallet address'}).fill(wallet);
     await packet.getByRole('spinbutton',{name:'Year (UTC)'}).fill('2019');
-    await packet.getByRole('button',{name:'Find all records for year'}).click();
+    await findYear(packet).click();
     await packet.getByRole('alert').getByText(/valid calendar year/).waitFor();
     assert.equal(await packet.getByRole('button',{name:'Disposal records JSON'}).count(),0);
     assert.equal(requests.length,1);
     await packet.getByRole('spinbutton',{name:'Year (UTC)'}).fill('2027');
-    await packet.getByRole('button',{name:'Find all records for year'}).click();
+    await findYear(packet).click();
     await packet.getByRole('alert').getByText(/could not be verified for this wallet and disposal year/).waitFor();
     assert.equal(await packet.getByRole('button',{name:'Disposal records JSON'}).count(),0);
     assert.deepEqual(requests.map(r=>r.path),['/api/report','/api/receipts','/api/report']);
@@ -154,9 +253,14 @@ async function checkYearValidation(browser){
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true});
   const checks=[
+    ['a swap with unknown proceeds uses neutral receipt copy and no combined amount',()=>checkUnknownProceeds(browser)],
+    ['the signed-out example uses neutral receipt copy when its proceeds are unknown',()=>checkUnknownExampleProceeds(browser)],
     ['selected-packet privacy, stale basis, identical downloads and failed wallet search',()=>checkPacket(browser)],
     ['a saved acquisition date can be repaired without downloading a stale packet',()=>checkSavedDateRepair(browser)],
     ['invalid and out-of-period wallet-year results keep downloads unavailable',()=>checkYearValidation(browser)],
+    ['a partial scan keeps coverage and unresolved receipts with the packet until the wallet or year changes',()=>checkIncompleteHistory(browser)],
+    ['editing the year during discovery discards the stale search',()=>checkEditedDuringSearch(browser,'history')],
+    ['editing the year while a discovered packet is built discards the stale report',()=>checkEditedDuringSearch(browser,'report')],
     ['one-action signed-out example at 1280 px',()=>checkExample(browser,1280)],
     ['one-action signed-out example at 375 px',()=>checkExample(browser,375)],
   ];

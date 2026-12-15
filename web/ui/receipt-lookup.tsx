@@ -8,13 +8,14 @@ import {isBurnRecord,isExitRecord} from './journey';
 import {BurnReceiptView,ReceiptView,apiMessage,fromErrors,sig,signedSols,utc} from './common';
 import type {BurnRecord,ExitRecord} from './common';
 import type {ExitReport,FiatValue,UserBasisInput} from '../../src/report.ts';
+import type {discoverWalletYearRecords} from '../lib/server/exit.ts';
 
 type Currency='usd'|'eur'|'gbp';
 type PacketCol=ExitReport['totals']['proceeds'];
 type DownloadFormat='csv'|'pdf'|'8949-csv'|'8949-pdf'|'json';
 type PacketDownloads=Record<Exclude<DownloadFormat,'json'>,string>;
 type UserBasisEntry={amount:string;currency:Currency;acquiredAt:string};
-type WalletYear={wallet:string;year:number};
+type WalletYearCoverage=Omit<Awaited<ReturnType<typeof discoverWalletYearRecords>>,'records'>;
 
 const USER_BASIS_KEY='last-bid:user-basis:v1';
 const BASE58_PUBKEY=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -96,15 +97,17 @@ export default function ReceiptLookup(){
   const [foundBurn,setFoundBurn]=useState<{record:BurnRecord;evidenceOk:boolean|null}|null>(null);
   const [foundReport,setFoundReport]=useState<{signature:string;cluster:Cluster}|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [packetText,setPacketText]=useState(''),[packetBusy,setPacketBusy]=useState(false),[packetError,setPacketError]=useState('');
-  const [packet,setPacket]=useState<{signatures:string[];data:ExitReport;downloads:PacketDownloads;period?:WalletYear}|null>(null);
+  const [packet,setPacket]=useState<{signatures:string[];data:ExitReport;downloads:PacketDownloads;coverage:WalletYearCoverage|null}|null>(null);
   const [packetDirty,setPacketDirty]=useState(false);
   const [yearWallet,setYearWallet]=useState(''),[yearValue,setYearValue]=useState(()=>String(new Date().getUTCFullYear()));
-  const [yearBusy,setYearBusy]=useState(false),[yearNote,setYearNote]=useState('');
+  const [yearBusy,setYearBusy]=useState(false),[yearCoverage,setYearCoverage]=useState<WalletYearCoverage|null>(null);
   const [useEstimate,setUseEstimate]=useState(false);
   const [userBasis,setUserBasis]=useState<Record<string,UserBasisEntry>>({});
   const started=useRef(false);
+  const packetRequest=useRef<AbortController|null>(null);
   const exampleFocus=useRef(false),exampleRegion=useRef<HTMLDivElement>(null);
   const packetFresh=!!packet&&!packetDirty&&!packetBusy&&!yearBusy;
+  const coverage=packet?.coverage??yearCoverage;
   const example=packet?.data.records.length===1&&packet.data.records[0].receipt.signature===MAINNET_EXAMPLE_RECEIPT?
     packet.data.records[0]:null;
   useEffect(()=>{
@@ -112,6 +115,7 @@ export default function ReceiptLookup(){
     exampleFocus.current=false;
     exampleRegion.current?.focus();
   },[example]);
+  useEffect(()=>()=>packetRequest.current?.abort(),[]);
   const network=devnetEnabled?requested:'mainnet-beta';
   const href=(r:{cluster:Cluster;signature:string},format:'csv'|'pdf'|'json'|'8949-csv'|'8949-pdf')=>'/api/report?'+new URLSearchParams({cluster:r.cluster,signature:r.signature,format,...(r.cluster==='mainnet-beta'?{currency}:{})});
 
@@ -167,19 +171,20 @@ export default function ReceiptLookup(){
     finally{setBusy(false);}
   }
 
-  async function buildPacket(targetCurrency=currency,overrideText?:string,overrideEstimate=useEstimate,yearScope?:WalletYear){
+  async function buildPacket(targetCurrency=currency,overrideText?:string,overrideEstimate=useEstimate,scope=yearCoverage,search?:AbortController){
     if(packetBusy)return;
     const parsed=parsePacketSignatures(overrideText??packetText);
     setPacketError('');
     if(!parsed.ok){setPacket(null);setPacketError(parsed.error);return;}
-    const samePacket=!yearScope&&packet?.signatures.join('\n')===parsed.signatures.join('\n');
-    const period=yearScope??(samePacket?packet?.period:undefined);
+    const samePacket=packet?.coverage===scope&&packet.signatures.join('\n')===parsed.signatures.join('\n');
     if(!samePacket)setPacket(null);
     setPacketDirty(true);
     const entries=basisPayload(parsed.signatures);
     const invalidAmount=parsed.signatures.some(s=>userBasis[s]?.amount.trim()&&!entries[s]);
     const amountError='Enter a nonnegative cost basis with up to 12 whole digits and 6 decimal places.';
     if(invalidAmount&&samePacket){exampleFocus.current=false;setPacketError(amountError);return;}
+    const request=search??new AbortController(),{signal}=request;
+    packetRequest.current=request;
     setPacketBusy(true);
     try{
       const post=async (userBasis:Record<string,UserBasisInput>)=>{
@@ -187,6 +192,7 @@ export default function ReceiptLookup(){
           method:'POST',
           headers:{'content-type':'application/json'},
           cache:'no-store',
+          signal,
           body:JSON.stringify({
             cluster:'mainnet-beta',currency:targetCurrency,format:'json',
             signatures:parsed.signatures,useEstimate:overrideEstimate,userBasis,includeDownloads:true,
@@ -196,10 +202,12 @@ export default function ReceiptLookup(){
       };
       let correction=invalidAmount?amountError:'';
       let {response,data}=await post(invalidAmount?{}:entries);
+      if(signal.aborted)return;
       if(!samePacket&&response.status===400&&data?.code==='invalid-acquisition-date'){
         correction=apiMessage(data,'Correct the acquisition date.');
         // A saved draft may predate validation. Open the editors with downloads disabled.
         ({response,data}=await post({}));
+        if(signal.aborted)return;
       }
       if(!response.ok)throw Error(apiMessage(data,'Could not build the disposal packet.'));
       if(data?.schema!=='last-bid-exit-export/1'||data.cluster!=='mainnet-beta'||data.currency!==targetCurrency||
@@ -209,15 +217,19 @@ export default function ReceiptLookup(){
         !(['csv','pdf','8949-csv','8949-pdf'] as const).every(format=>typeof data.downloads?.[format]==='string'&&data.downloads[format]))
         throw Error('The disposal packet did not match the requested receipts.');
       const {downloads,...report}=data as ExitReport&{downloads:PacketDownloads};
-      if(period&&report.records.some(r=>r.wallet!==period.wallet||r.sale.at?.slice(0,4)!==String(period.year))){
-        setYearNote('');
+      if(scope&&report.records.some(r=>r.wallet!==scope.wallet||r.sale.at?.slice(0,4)!==String(scope.year))){
         throw Error('Some receipts could not be verified for this wallet and disposal year. Check individual receipts by signature.');
       }
-      setPacket({signatures:parsed.signatures,data:report,downloads,period});
+      setPacket({signatures:parsed.signatures,data:report,downloads,coverage:scope});
       setPacketDirty(!!correction);
       if(correction)setPacketError(correction);
-    }catch(e){exampleFocus.current=false;setPacketError(fromErrors(e));}
-    finally{setPacketBusy(false);}
+    }catch(e){if(!signal.aborted){exampleFocus.current=false;setPacketError(fromErrors(e));}}
+    finally{
+      if(!signal.aborted){
+        setPacketBusy(false);
+        if(!search)packetRequest.current=null;
+      }
+    }
   }
 
   async function findWalletYear(){
@@ -225,25 +237,41 @@ export default function ReceiptLookup(){
     const w=yearWallet.trim();
     const y=Number(yearValue.trim());
     setPacket(null);setPacketText('');
-    setPacketError('');setYearNote('');
+    setPacketError('');setYearCoverage(null);
     if(!BASE58_PUBKEY.test(w)){setPacketError('Enter a valid Solana wallet address.');return;}
     if(!Number.isInteger(y)||y<2020||y>2100){setPacketError('Enter a valid calendar year (2020 to 2100).');return;}
+    const request=new AbortController(),{signal}=request;
+    packetRequest.current=request;
     setYearBusy(true);
     try{
-      const r=await fetch('/api/receipts?wallet='+encodeURIComponent(w)+'&year='+y,{cache:'no-store'});
+      const r=await fetch('/api/receipts?wallet='+encodeURIComponent(w)+'&year='+y,{cache:'no-store',signal});
       const data=await r.json().catch(()=>null);
+      if(signal.aborted)return;
       if(!r.ok)throw Error(apiMessage(data,'Could not scan wallet history.'));
-      if(data?.wallet!==w||data.year!==y||!Array.isArray(data.signatures)||!data.signatures.every((value:unknown)=>typeof value==='string'&&sig.test(value)))
+      if(data?.wallet!==w||data.year!==y||!Array.isArray(data.signatures)||!data.signatures.every((value:unknown)=>typeof value==='string'&&sig.test(value))||
+        !Number.isSafeInteger(data.scannedSignatures)||data.scannedSignatures<0||!Number.isSafeInteger(data.pagesScanned)||data.pagesScanned<0||
+        typeof data.truncated!=='boolean'||!(data.truncatedReason===null||typeof data.truncatedReason==='string')||
+        !Array.isArray(data.unresolvedCandidates)||!data.unresolvedCandidates.every((value:unknown)=>
+          value!==null&&typeof value==='object'&&'signature' in value&&typeof value.signature==='string'&&sig.test(value.signature)&&
+          'reason' in value&&(value.reason==='unavailable'||value.reason==='missing-disposal-time')))
         throw Error('The history scan did not match the requested wallet and year.');
-      const sigs=data.signatures as string[];
-      const note=`Scanned ${Number(data.scannedSignatures??0).toLocaleString('en-US')} finalized transactions for ${y}: found ${sigs.length} candidate ${sigs.length===1?'receipt':'receipts'}.${data.truncated&&data.truncatedReason?' '+data.truncatedReason:''}`;
-      setYearNote(note);
-      if(!sigs.length)return;
-      const text=sigs.join('\n');
+      const scope=data as WalletYearCoverage;
+      setYearCoverage(scope);
+      if(!scope.signatures.length)return;
+      const text=scope.signatures.join('\n');
       setPacketText(text);
-      await buildPacket(currency,text,useEstimate,{wallet:w,year:y});
-    }catch(e){setPacketError(fromErrors(e));}
-    finally{setYearBusy(false);}
+      await buildPacket(currency,text,useEstimate,scope,request);
+    }catch(e){if(!signal.aborted)setPacketError(fromErrors(e));}
+    finally{if(!signal.aborted){setYearBusy(false);packetRequest.current=null;}}
+  }
+
+  function invalidateWalletYear(){
+    packetRequest.current?.abort();
+    packetRequest.current=null;
+    exampleFocus.current=false;
+    if(coverage)setPacketText('');
+    setYearCoverage(null);setPacket(null);setPacketError('');
+    setYearBusy(false);setPacketBusy(false);
   }
 
   function downloadPacket(format:DownloadFormat){
@@ -296,16 +324,23 @@ export default function ReceiptLookup(){
 
     <section id="year-end-packet" className="report table-card" aria-labelledby="packet-title">
       <style>{PACKET_LAYOUT_CSS}</style>
-      <div className="table-head"><div><p className="micro section-index">YEAR-END PACKET</p><h3 id="packet-title">All records for a wallet and year (up to {MAX_PACKET_SIGNATURES})</h3><p>Find all Last Bid sale and burn receipts for a wallet and calendar year, or paste up to {MAX_PACKET_SIGNATURES} mainnet receipt signatures manually. Enter your own cost basis per record or opt into CoinGecko wallet estimates where available.</p><p>Your entries are saved in this browser. Only entries for this packet are sent to Last Bid when you calculate it. Downloads use that calculation.</p><p>Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</p></div></div>
+      <div className="table-head"><div><p className="micro section-index">YEAR-END PACKET</p><h3 id="packet-title">Find records for a wallet and year</h3><p>Search wallet history for Last Bid sale and burn receipts, or paste up to {MAX_PACKET_SIGNATURES} mainnet receipt signatures manually. Enter your own cost basis per record or opt into CoinGecko wallet estimates where available.</p><p>Your entries are saved in this browser. Only entries for this packet are sent to Last Bid when you calculate it. Downloads use that calculation.</p><p>Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</p></div></div>
       <form className="report-form" noValidate onSubmit={e=>{e.preventDefault();void findWalletYear();}}>
-        <label><span>Wallet address</span><input autoComplete="off" spellCheck={false} maxLength={60} disabled={yearBusy||packetBusy} value={yearWallet} onChange={e=>{setYearWallet(e.target.value);setYearNote('');}} placeholder="Paste a Solana wallet address"/></label>
-        <label><span>Year (UTC)</span><input type="number" min={2020} max={2100} disabled={yearBusy||packetBusy} value={yearValue} onChange={e=>{setYearValue(e.target.value);setYearNote('');}}/></label>
-        <button className="secondary" type="submit" disabled={yearBusy||packetBusy}><Icon name="search" size={17}/>{yearBusy?'Scanning…':'Find all records for year'}</button>
-        <button className="secondary" type="button" disabled={yearBusy||packetBusy} onClick={()=>{exampleFocus.current=true;setYearNote('');setPacketText(MAINNET_EXAMPLE_RECEIPT);void buildPacket(currency,MAINNET_EXAMPLE_RECEIPT);}}>Load real 2026 mainnet packet</button>
+        <label><span>Wallet address</span><input autoComplete="off" spellCheck={false} maxLength={60} value={yearWallet} onChange={e=>{setYearWallet(e.target.value);invalidateWalletYear();}} placeholder="Paste a Solana wallet address"/></label>
+        <label><span>Year (UTC)</span><input type="number" min={2020} max={2100} value={yearValue} onChange={e=>{setYearValue(e.target.value);invalidateWalletYear();}}/></label>
+        <button className="secondary" type="submit" disabled={yearBusy||packetBusy}><Icon name="search" size={17}/>{yearBusy?'Scanning…':'Find records for year'}</button>
+        <button className="secondary" type="button" disabled={yearBusy||packetBusy} onClick={()=>{exampleFocus.current=true;setYearCoverage(null);setPacketText(MAINNET_EXAMPLE_RECEIPT);void buildPacket(currency,MAINNET_EXAMPLE_RECEIPT,useEstimate,null);}}>Load real 2026 mainnet packet</button>
       </form>
-      {yearNote&&<p className="fine" role="status">{yearNote}</p>}
+      {coverage&&<div className="fine">
+        <p role="status">Scanned {coverage.scannedSignatures.toLocaleString('en-US')} finalized transactions for {coverage.year} and found {coverage.signatures.length} {coverage.signatures.length===1?'receipt':'receipts'}. {coverage.truncated&&(coverage.truncatedReason||'Some records may be missing.')}</p>
+        {coverage.unresolvedCandidates.length>0&&<ul aria-label="Unresolved receipt signatures" style={{overflowWrap:'anywhere'}}>
+          {coverage.unresolvedCandidates.map(candidate=><li key={candidate.signature}>
+            <a href={explorer('tx',candidate.signature,'mainnet-beta')} target="_blank" rel="noreferrer">{candidate.signature}</a> · {candidate.reason==='missing-disposal-time'?'Disposal time unavailable.':'The receipt could not be read.'}
+          </li>)}
+        </ul>}
+      </div>}
       <form className="report-form" onSubmit={e=>{e.preventDefault();void buildPacket();}}>
-        <label><span>Receipt signatures (one per line, max {MAX_PACKET_SIGNATURES})</span><textarea rows={4} spellCheck={false} maxLength={5000} disabled={packetBusy||yearBusy} value={packetText} onChange={e=>{setPacketText(e.target.value);setPacket(null);setPacketError('');setYearNote('');}} placeholder={`Paste up to ${MAX_PACKET_SIGNATURES} mainnet receipt signatures,\none per line`}/></label>
+        <label><span>Receipt signatures (one per line, max {MAX_PACKET_SIGNATURES})</span><textarea rows={4} spellCheck={false} maxLength={5000} disabled={packetBusy||yearBusy} value={packetText} onChange={e=>{setPacketText(e.target.value);setPacket(null);setPacketError('');setYearCoverage(null);}} placeholder={`Paste up to ${MAX_PACKET_SIGNATURES} mainnet receipt signatures,\none per line`}/></label>
         <label><span>Currency</span><select disabled={packetBusy||yearBusy} value={currency} onChange={e=>changeCurrency(e.target.value as Currency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>
         <label className="select-row"><input type="checkbox" disabled={packetBusy||yearBusy} checked={useEstimate} onChange={e=>{const next=e.target.checked;setUseEstimate(next);if(packet)void buildPacket(currency,undefined,next);}}/> Use CoinGecko wallet-estimate basis where available (labelled &ldquo;estimate&rdquo;)</label>
         <button className="primary" type="submit" disabled={packetBusy||yearBusy}><Icon name="file" size={17}/>{packetBusy?'Building…':'Build disposal packet'}</button>
@@ -313,7 +348,7 @@ export default function ReceiptLookup(){
       {packetError&&<p className="lookup-alert" role="alert">{packetError}</p>}
       {packet&&<div className="packet-summary" aria-busy={packetBusy}>
         {example&&<div className="receipt-view" ref={exampleRegion} tabIndex={-1} role="region" aria-label="Verified mainnet example">
-          <p className="receipt-state"><Icon name="check" size={18}/> <strong>Finalized Solana mainnet sale</strong></p>
+          <p className="receipt-state"><Icon name="check" size={18}/> <strong>{example.fiat.values.proceeds.lamports===null?'Finalized Solana mainnet receipt':'Finalized Solana mainnet sale'}</strong></p>
           <p className="receipt-token"><strong>{example.tokenAmount?example.tokenAmount+' deBridge':'deBridge ('+example.amount+' raw units)'}</strong> · {utc(example.sale.at)}</p>
           <dl className="receipt-lines">
             <div><dt>Sale proceeds</dt><dd>{example.fiat.values.proceeds.lamports===null?'Unknown':sols(example.fiat.values.proceeds.lamports)}</dd></div>
@@ -342,11 +377,12 @@ export default function ReceiptLookup(){
                 const sigKey=rec.receipt.signature;
                 const entry=userBasis[sigKey]??{amount:'',currency:packet.data.currency,acquiredAt:''};
                 const isConfirmed=rec.fiat.basis.status==='confirmed';
+                const {proceeds,proceedsWithDeposit}=rec.fiat.values;
                 return <tr key={sigKey} role="row">
-                  <td data-label="Kind" role="cell">{rec.kind==='last-bid-burn'?'Burn/close':'Sale'}</td>
+                  <td data-label="Kind" role="cell">{rec.kind==='last-bid-burn'?'Burn/close':proceeds.lamports===null?'Swap receipt':'Sale'}</td>
                   <td data-label="Mint" role="cell">{cut(rec.mint)}</td>
                   <td data-label="Disposed (UTC)" role="cell">{utc(rec.sale.at)}</td>
-                  <td data-label="Proceeds" role="cell">{rec.fiat.values.proceeds.lamports!==null?packetAmount(rec.fiat.values.proceeds,packet.data.currency):packetAmount(rec.fiat.values.proceedsWithDeposit,packet.data.currency)+' (incl. deposit)'}</td>
+                  <td data-label="Proceeds" role="cell">{proceeds.lamports===null&&proceedsWithDeposit.lamports!==null?packetAmount(proceedsWithDeposit,packet.data.currency)+' (incl. deposit)':packetAmount(proceeds,packet.data.currency)}</td>
                   <td data-label="Fees" role="cell">{packetAmount(rec.fiat.values.fees,packet.data.currency)}</td>
                   <td data-label="Deposit" role="cell">{packetAmount(rec.fiat.values.deposit,packet.data.currency)}</td>
                   <td data-label="Cost basis" role="cell">{!packetFresh?'—':previewFiat(rec.fiat.basis.valueMicros,packet.data.currency)}</td>

@@ -21,7 +21,8 @@ export function parseIso(s:unknown):number|null {
 }
 export function validAcquisitionDate(date:unknown,disposedAt:string|null):date is string {
   if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||parseIso(date+'T00:00:00Z')===null)return false;
-  return parseIso(disposedAt)===null||date<=disposedAt!.slice(0,10);
+  const limit=parseIso(disposedAt)??Date.now();
+  return date<=new Date(limit).toISOString().slice(0,10);
 }
 const EVID=/^[a-f\d]{64}$/;
 const SIG=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
@@ -174,10 +175,13 @@ export function reportCsv(report:Report){
 // changes in lamports. Fiat values are added later from time-stamped CoinGecko
 // reference prices and are always labelled as estimates.
 type ExitSide={feeLamports:string;solChangeLamports:string;at:string|null};
-export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;decimals?:number;evidenceHash:string;swap:ExitSide&{otherRefundLamports?:string|null;otherRefundPump?:boolean};close:ExitSide;netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
+export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;decimals?:number;evidenceHash:string;
+  swap:ExitSide&{proceedsLamports?:string|null;routerProgram?:string|null;otherRefundLamports?:string|null;otherRefundPump?:boolean;otherDepositLamports?:string|null;sourceDepositLamports?:string};
+  close:ExitSide&{sourceDepositLamports?:string|null};netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
 export type BurnReceipt={kind:'last-bid-burn';cluster:'mainnet-beta';signature:string;wallet:string;source:string;mint:string;amount:string;decimals?:number;evidenceHash:string;depositReturnedLamports:string;burn:ExitSide;netSolChangeLamports:string};
 export type DisposalReceipt=ExitReceipt|BurnReceipt;
 export type EvidenceState='matched'|'not-found'|'not-archived';
+type OrderMessageState='matched'|'different'|'unbound'|'unavailable';
 const signedInt=(v:unknown)=>typeof v==='string'&&/^-?\d{1,20}$/.test(v);
 const signedOrNull=(v:unknown)=>v===null||signedInt(v);
 export const DISPOSAL_STATEMENT='Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.';
@@ -194,6 +198,8 @@ export type ExitAmounts={
   proceeds:string|null;            // received from the sale, deposit excluded
   proceedsWithDeposit:string|null; // sale and deposit together, only when they cannot be told apart
   otherRefund:string|null;         // other account refund in the sale transaction, not proceeds
+  otherDeposit:string|null;        // deposit paid into a separate account, subtracted from wallet movement
+  unattributed:string|null;        // signed wallet movement unexplained by the verified amounts
   saleFee:string;receiptFee:string;
   deposit:string|null;             // account deposit returned to the wallet
   depositAt:'sale'|'receipt';
@@ -215,13 +221,13 @@ const sumMicros=(a:FiatValue,b:FiatValue):FiatValue=>({
 export function exitFiat(r:DisposalReceipt,input:ExitFiatInput){
   const a=input.amounts,currency=input.currency;
   if(!['usd','eur','gbp'].includes(currency)||![a.saleFee,a.receiptFee].every(raw)||
-    ![a.proceeds,a.proceedsWithDeposit,a.otherRefund,a.deposit].every(signedOrNull))throw Error('Invalid exit amounts');
+    ![a.proceeds,a.proceedsWithDeposit,a.otherRefund,a.otherDeposit,a.unattributed,a.deposit].every(signedOrNull))throw Error('Invalid exit amounts');
   // A reference price is used only when it is the latest eligible point at or before that transaction.
   const pick=(ref:RefPrice|null,at:string|null)=>{const t=parseIso(at);return t!==null&&usableRef(ref,t)?ref:null;};
   const saleAt=r.kind==='jupiter-exit'?r.swap.at:r.burn.at;
   const closeAt=r.kind==='jupiter-exit'?r.close.at:r.burn.at;
   for(const basisInput of [input.userBasis,input.estimateBasis]){
-    if(basisInput?.acquiredAt!=null&&!validAcquisitionDate(basisInput.acquiredAt,saleAt))throw Error('Invalid acquisition date');
+    if(basisInput?.acquiredAt!=null&&!validAcquisitionDate(basisInput.acquiredAt,saleAt??closeAt))throw Error('Invalid acquisition date');
   }
   const refs={sale:pick(input.saleRef,saleAt),receipt:pick(input.receiptRef,closeAt)};
   const value=(lamports:string|null,priceAt:'sale'|'receipt'):FiatValue=>{
@@ -232,6 +238,7 @@ export function exitFiat(r:DisposalReceipt,input:ExitFiatInput){
       {lamports,valueMicros:null,priceAt,status:'price unavailable'};
   };
   const proceeds=value(a.proceeds,'sale'),proceedsWithDeposit=value(a.proceedsWithDeposit,'sale'),otherRefund=value(a.otherRefund,'sale');
+  const otherDeposit=value(a.otherDeposit,'sale'),unattributed=value(a.unattributed,'sale');
   const saleFee=value(a.saleFee,'sale'),receiptFee=value(a.receiptFee,'receipt'),deposit=value(a.deposit,a.depositAt);
   const confirmedOk=input.basis!==null&&currency==='usd'&&raw(input.basis.usdMicros)&&SIG.test(input.basis.signature);
   const userOk=!confirmedOk&&!!input.userBasis&&input.userBasis.currency===currency&&raw(input.userBasis.micros);
@@ -253,7 +260,7 @@ export function exitFiat(r:DisposalReceipt,input:ExitFiatInput){
   const gain=basis.valueMicros!==null&&proceeds.valueMicros!==null?String(BigInt(proceeds.valueMicros)-BigInt(basis.valueMicros)):null;
   return {
     currency,prices:{sale:refs.sale,receipt:refs.receipt},
-    values:{proceeds,proceedsWithDeposit,otherRefund,saleFee,receiptFee,fees:sumMicros(saleFee,receiptFee),deposit},
+    values:{proceeds,proceedsWithDeposit,otherRefund,otherDeposit,unattributed,saleFee,receiptFee,fees:sumMicros(saleFee,receiptFee),deposit},
     basis,
     gainLossBeforeFeesMicros:gain,
     attribution:PRICE_ATTRIBUTION,reference:PRICE_REFERENCE,
@@ -261,7 +268,7 @@ export function exitFiat(r:DisposalReceipt,input:ExitFiatInput){
 }
 export type ExitFiat=ReturnType<typeof exitFiat>;
 
-export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceState:EvidenceState,fiat:ExitFiatInput){
+export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceState:EvidenceState,fiat:ExitFiatInput,orderMessageState:OrderMessageState|null=null){
   const side=(s:ExitSide)=>raw(s?.feeLamports)&&signedInt(s.solChangeLamports)&&(s.at===null||parseIso(s.at)!==null);
   if(r.kind==='last-bid-burn'){
     if(r.cluster!=='mainnet-beta'||!SIG.test(r.signature)||!EVID.test(r.evidenceHash)||
@@ -276,7 +283,7 @@ export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceStat
       ...(r.decimals===undefined?{}:{decimals:r.decimals}),tokenAmount:tokenUnits(r.amount,r.decimals??null),
       sale:{signature:r.signature,at:r.burn.at,solChangeLamports:'0',feeLamports:'0',otherRefundLamports:'0' as string|null|undefined,otherRefundPump:false as boolean|undefined},
       receipt:{signature:r.signature,at:r.burn.at,solChangeLamports:r.burn.solChangeLamports,feeLamports:r.burn.feeLamports},
-      netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,evidence:evidenceState==='matched'?evidence:null,
+      netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,orderMessageState:null,evidence:evidenceState==='matched'?evidence:null,
       explorer:['https://explorer.solana.com/tx/'+r.signature,'https://explorer.solana.com/tx/'+r.signature],
       fiat:priced,
       notes:[DISPOSAL_STATEMENT,'Burn and close in one transaction. Zero sale proceeds; account deposit returned minus network fee.',
@@ -295,14 +302,15 @@ export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceStat
   const cur=fiat.currency.toUpperCase();
   return {
     schema:'last-bid-exit-record/2',kind:r.kind,cluster:r.cluster,
-    label:evidenceState==='matched'?'Jupiter sale (order evidence matched)':'Swap (venue not verified)',
+    label:priced.values.proceeds.lamports===null?'Finalized swap receipt (sale proceeds unverified)':
+      evidenceState==='matched'&&orderMessageState==='matched'?'Jupiter sale (order evidence matched)':'Swap (venue not verified)',
     wallet:r.wallet,mint:r.mint,source:r.source,amount:r.amount,
     ...(r.decimals===undefined?{}:{decimals:r.decimals}),tokenAmount:tokenUnits(r.amount,r.decimals??null),
     sale:{signature:r.swapSignature,at:r.swap.at,solChangeLamports:r.swap.solChangeLamports,feeLamports:r.swap.feeLamports,
       ...(refund===undefined?{}:{otherRefundLamports:refund,otherRefundPump:pump})},
     receipt:{signature:r.signature,at:r.close.at,solChangeLamports:r.close.solChangeLamports,feeLamports:r.close.feeLamports},
     ...(r.closeStatus==='closed-by-swap'?{closeStatus:r.closeStatus,closeDestination:r.closeDestination}:{}),
-    netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,evidence:evidenceState==='matched'?evidence:null,
+    netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,orderMessageState,evidence:evidenceState==='matched'?evidence:null,
     explorer:['https://explorer.solana.com/tx/'+r.swapSignature,'https://explorer.solana.com/tx/'+r.signature],
     fiat:priced,
     notes:[DISPOSAL_STATEMENT,'Observed wallet SOL changes per transaction. Each already includes its fee.',
@@ -316,7 +324,7 @@ export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceStat
 }
 export type ExitReportRecord=ReturnType<typeof exitReportRecord>;
 type Column={lamports:string|null;valueMicros:string|null;complete:boolean};
-export type ExitTotals={records:number;proceeds:Column;fees:Column;deposit:Column;proceedsWithDeposit:Column|null};
+export type ExitTotals={records:number;proceeds:Column;fees:Column;deposit:Column;otherDeposit:Column;unattributed:Column;proceedsWithDeposit:Column|null};
 // A total is given only when every record contributes a known amount and a price. Otherwise it is
 // left blank (complete: false) rather than a partial sum presented as the whole.
 function column(values:FiatValue[]):Column{
@@ -331,6 +339,7 @@ function column(values:FiatValue[]):Column{
 function exitTotals(records:ExitReportRecord[]):ExitTotals{
   const together=records.filter(r=>r.fiat.values.proceedsWithDeposit.lamports!==null);
   return {records:records.length,proceeds:column(records.map(r=>r.fiat.values.proceeds)),fees:column(records.map(r=>r.fiat.values.fees)),
+    otherDeposit:column(records.map(r=>r.fiat.values.otherDeposit)),unattributed:column(records.map(r=>r.fiat.values.unattributed)),
     deposit:column(records.map(r=>r.fiat.values.deposit)),proceedsWithDeposit:together.length?column(together.map(r=>r.fiat.values.proceedsWithDeposit)):null};
 }
 export type ExitReport={schema:'last-bid-exit-export/1';cluster:'mainnet-beta';currency:Currency;statement:string;attribution:string;records:ExitReportRecord[];totals:ExitTotals};
@@ -353,6 +362,7 @@ export function exitReportCsv(report:ExitReport){
   type Col={h:string;num?:boolean;row:(r:ExitReportRecord)=>string;total?:(t:ExitTotals)=>string};
   const v=(pick:(r:ExitReportRecord)=>FiatValue)=>({lamports:(r:ExitReportRecord)=>pick(r).lamports??'',micros:(r:ExitReportRecord)=>decimal(pick(r).valueMicros)});
   const proceeds=v(r=>r.fiat.values.proceeds),together=v(r=>r.fiat.values.proceedsWithDeposit),other=v(r=>r.fiat.values.otherRefund),fees=v(r=>r.fiat.values.fees),deposit=v(r=>r.fiat.values.deposit);
+  const otherDeposit=v(r=>r.fiat.values.otherDeposit),unattributed=v(r=>r.fiat.values.unattributed);
   const tl=(pick:(t:ExitTotals)=>Column|null)=>(t:ExitTotals)=>pick(t)?.lamports??'';
   const tm=(pick:(t:ExitTotals)=>Column|null)=>(t:ExitTotals)=>decimal(pick(t)?.valueMicros??null);
   const cols:Col[]=[
@@ -363,6 +373,7 @@ export function exitReportCsv(report:ExitReport){
     {h:'Receipt signature',row:r=>r.receipt.signature},{h:'Receipt time (UTC)',row:r=>r.receipt.at??''},
     {h:'Receipt SOL change incl. fee (lamports)',num:true,row:r=>r.receipt.solChangeLamports},{h:'Receipt fee (lamports)',num:true,row:r=>r.receipt.feeLamports},
     {h:'Net SOL change (lamports)',num:true,row:r=>r.netSolChangeLamports},{h:'Evidence SHA-256',row:r=>r.evidenceHash},{h:'Stored evidence copy',row:r=>r.evidenceState},
+    {h:'Finalized order message',row:r=>r.orderMessageState??''},
     {h:'Other account refund (lamports)',num:true,row:r=>r.sale.otherRefundLamports??''},
     {h:'Sale explorer',row:r=>r.explorer[0]},{h:'Receipt explorer',row:r=>r.explorer[1]},{h:'Currency',row:()=>cur,total:()=>cur},
     {h:'Sale proceeds (lamports)',num:true,row:proceeds.lamports,total:tl(t=>t.proceeds)},{h:`Sale proceeds (${cur})`,num:true,row:proceeds.micros,total:tm(t=>t.proceeds)},
@@ -371,6 +382,10 @@ export function exitReportCsv(report:ExitReport){
     {h:`Other account refund, not proceeds (${cur})`,num:true,row:other.micros},
     {h:'Transaction fees (lamports)',num:true,row:fees.lamports,total:tl(t=>t.fees)},{h:`Transaction fees (${cur})`,num:true,row:fees.micros,total:tm(t=>t.fees)},
     {h:'Account deposit returned (lamports)',num:true,row:deposit.lamports,total:tl(t=>t.deposit)},{h:`Account deposit returned (${cur})`,num:true,row:deposit.micros,total:tm(t=>t.deposit)},
+    {h:'Deposit paid into another account (lamports)',num:true,row:otherDeposit.lamports,total:tl(t=>t.otherDeposit)},
+    {h:`Deposit paid into another account (${cur})`,num:true,row:otherDeposit.micros,total:tm(t=>t.otherDeposit)},
+    {h:'Unattributed wallet change (lamports)',num:true,row:unattributed.lamports,total:tl(t=>t.unattributed)},
+    {h:`Unattributed wallet change (${cur})`,num:true,row:unattributed.micros,total:tm(t=>t.unattributed)},
     {h:`SOL price at sale (${cur})`,num:true,row:r=>decimal(r.fiat.prices.sale?.priceMicros??null)},{h:'SOL price time at sale (UTC)',row:r=>r.fiat.prices.sale?.at??''},{h:'SOL price source at sale',row:r=>r.fiat.prices.sale?.url??''},
     {h:`SOL price at receipt (${cur})`,num:true,row:r=>decimal(r.fiat.prices.receipt?.priceMicros??null)},{h:'SOL price time at receipt (UTC)',row:r=>r.fiat.prices.receipt?.at??''},{h:'SOL price source at receipt',row:r=>r.fiat.prices.receipt?.url??''},
     {h:'Price data',row:()=>report.attribution,total:()=>report.attribution},
@@ -378,7 +393,7 @@ export function exitReportCsv(report:ExitReport){
     {h:`Cost basis (${cur})`,num:true,row:r=>decimal(r.fiat.basis.valueMicros)},{h:'Cost basis status',row:r=>r.fiat.basis.status},{h:'Cost basis acquisition date (UTC)',row:r=>r.fiat.basis.acquiredAt??''},{h:'Cost basis acquisition signature',row:r=>r.fiat.basis.signature??''},
     {h:`Gain or loss before fees (${cur})`,num:true,row:r=>decimal(r.fiat.gainLossBeforeFeesMicros)},
     {h:'Note',row:r=>r.notes.join(' ')+' Price unavailable or unknown means blank. Blank means unknown.',
-      total:t=>report.statement+' A total is left blank when any record lacks an amount or a price'+(t.proceeds.complete&&t.fees.complete&&t.deposit.complete?'; none was missing here.':'; at least one was missing here.')},
+      total:t=>report.statement+' A total is left blank when any record lacks an amount or a price'+([t.proceeds,t.fees,t.deposit,t.otherDeposit,t.unattributed].every(c=>c.complete)?'; none was missing here.':'; at least one was missing here.')},
   ];
   const line=(f:(c:Col)=>string)=>cols.map(c=>quote(f(c),c.num)).join(',');
   const parts=[line(c=>c.h)];
@@ -417,11 +432,14 @@ export function exitReportPdf(report:ExitReport):Buffer{
     if(f.values.otherRefund.lamports!==null&&f.values.otherRefund.lamports!=='0')put('Other account refund, not proceeds: '+f.values.otherRefund.lamports+' lamports = '+val(f.values.otherRefund));
     put('Transaction fees: '+(f.values.fees.lamports===null?'unknown':f.values.fees.lamports+' lamports = '+val(f.values.fees)));
     put('Account deposit returned: '+(f.values.deposit.lamports===null?'unknown':f.values.deposit.lamports+' lamports = '+val(f.values.deposit)));
+    put('Deposit paid into another account: '+(f.values.otherDeposit.lamports===null?'unknown':f.values.otherDeposit.lamports+' lamports = '+val(f.values.otherDeposit)));
+    put('Unattributed wallet change: '+(f.values.unattributed.lamports===null?'unknown':f.values.unattributed.lamports+' lamports = '+val(f.values.unattributed)));
     put('SOL price at sale: '+priceText(f.prices.sale,cur),9);put('SOL price at receipt: '+priceText(f.prices.receipt,cur),9);
     put('Price source: '+(f.prices.sale?.url??f.prices.receipt?.url??'unavailable'),8);
     put('Cost basis: '+(f.basis.status==='unknown'?'unknown':decimal(f.basis.valueMicros)+' '+cur+' ('+f.basis.status+(f.basis.signature?' '+f.basis.signature:'')+(f.basis.acquiredAt?', acquired '+f.basis.acquiredAt:'')+')'));
     put('Gain or loss before fees: '+(f.gainLossBeforeFeesMicros===null?'unknown':decimal(f.gainLossBeforeFeesMicros)+' '+cur));
     put('Evidence SHA-256: '+r.evidenceHash,9);put('Stored evidence copy: '+r.evidenceState);
+    if(r.orderMessageState!==null)put('Finalized order message: '+r.orderMessageState);
     for(const n of r.notes)put(n,9);
     put('',12);
   }
@@ -432,6 +450,8 @@ export function exitReportPdf(report:ExitReport):Buffer{
   if(t.proceedsWithDeposit)put('Sale and deposit together, not separable: '+colText(t.proceedsWithDeposit,cur),11,true);
   put('Transaction fees: '+colText(t.fees,cur),11,true);
   put('Account deposit returned: '+colText(t.deposit,cur),11,true);
+  put('Deposit paid into another account: '+colText(t.otherDeposit,cur),11,true);
+  put('Unattributed wallet change: '+colText(t.unattributed,cur),11,true);
   put('A total is left blank when any record lacks an amount or a price.',9);
   const pages:string[]=[];let body='',y=0;
   const page=()=>{
@@ -467,10 +487,13 @@ export function exitReportPdf(report:ExitReport):Buffer{
   return Buffer.from(pdf,'ascii');
 }
 
+const worksheetKind=(r:ExitReportRecord)=>r.kind==='last-bid-burn'?'burn/close':
+  r.fiat.values.proceeds.lamports===null?'swap receipt':'sale';
+
 export function exitWorksheetCsv(report:ExitReport){
   const cur=report.currency.toUpperCase();
   const dateOf=(iso:string|null)=>iso?iso.slice(0,10):'unknown';
-  const desc=(r:ExitReportRecord)=>r.amount+' raw units of '+r.mint+(r.kind==='last-bid-burn'?' (burn/close)':' (sale)');
+  const desc=(r:ExitReportRecord)=>r.amount+' raw units of '+r.mint+' ('+worksheetKind(r)+')';
   let totalGain=0n,gainComplete=true,totalBasis=0n,basisComplete=true;
   for(const r of report.records){
     if(r.fiat.basis.valueMicros===null)basisComplete=false;else totalBasis+=BigInt(r.fiat.basis.valueMicros);
@@ -520,7 +543,7 @@ export function exitWorksheetPdf(report:ExitReport):Buffer{
   for(const [i,r] of report.records.entries()){
     if(r.fiat.basis.valueMicros===null)basisComplete=false;else totalBasis+=BigInt(r.fiat.basis.valueMicros);
     if(r.fiat.gainLossBeforeFeesMicros===null)gainComplete=false;else totalGain+=BigInt(r.fiat.gainLossBeforeFeesMicros);
-    const kind=r.kind==='last-bid-burn'?'burn/close':'sale';
+    const kind=worksheetKind(r);
     const proc=r.fiat.values.proceeds.valueMicros!==null?decimal(r.fiat.values.proceeds.valueMicros)+' '+cur:'unknown';
     const bas=r.fiat.basis.valueMicros!==null?decimal(r.fiat.basis.valueMicros)+' '+cur:'unknown';
     const gl=r.fiat.gainLossBeforeFeesMicros!==null?decimal(r.fiat.gainLossBeforeFeesMicros)+' '+cur:'unknown';

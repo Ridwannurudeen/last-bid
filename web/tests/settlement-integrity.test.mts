@@ -4,6 +4,8 @@ import test from 'node:test';
 import {PublicKey} from '@solana/web3.js';
 import {hash,SOL,TOKEN} from '../../src/core.ts';
 import {exitRecord,MEMO_PROGRAM} from '../lib/server/exit.ts';
+import {reportHandler} from '../lib/server/report-handler.ts';
+import {MarketSources} from '../lib/server/report-sources.ts';
 import {receiptBreakdown,receiptFile,receiptLines} from '../ui/journey.ts';
 
 const pk=(label:string)=>new PublicKey(createHash('sha256').update('settlement '+label).digest()).toBase58();
@@ -113,6 +115,50 @@ test('an incidental wallet credit never inflates independently established sale 
   assert.equal(b.received,40_000n);
   assert.equal(b.unattributed,50n);
   assert.equal(b.received+b.depositReturned!-b.fees+b.unattributed,b.total);
+});
+
+for(const [kind,depositLamports,unattributedLamports,total] of [
+  ['a holder-funded deposit','60000','0','2009251'],
+  ['an incidental credit','0','50','2069301'],
+  ['unavailable attribution',null,null,'2069251'],
+] as const)test(`comprehensive exports reconcile ${kind}`,async()=>{
+  const {swap,deps}=fixture({deposit:depositLamports==='60000'});
+  if(unattributedLamports==='50'){
+    swap.transaction.message.instructions.push(transfer(outputVault,wallet,50));
+    swap.meta.postBalances[0]+=50;
+    swap.meta.postBalances[6]-=50;
+  }
+  if(depositLamports===null)swap.meta.innerInstructions=null;
+  const handle=reportHandler({getEvidence:async()=>null,exits:{read:s=>exitRecord(s,deps),durable:()=>false},
+    newMarket:()=>Object.assign(new MarketSources(),{settle:async(at:number)=>({
+      at:new Date(at).toISOString(),priceMicros:'200000000',url:'https://pro-api.coingecko.com/api/v3/coins/solana/market_chart/range',
+    })})});
+  const response=await handle(new Request('https://lastbid.example/api/report',{
+    method:'POST',body:JSON.stringify({cluster:'mainnet-beta',signatures:[receiptSignature],includeDownloads:true}),
+  }));
+  assert.equal(response.status,200);
+  const {records:[record],totals,downloads}=await response.json();
+  const {proceeds,deposit,otherRefund,otherDeposit,fees,unattributed}=record.fiat.values;
+  assert.equal(record.netSolChangeLamports,total);
+  assert.deepEqual([otherDeposit?.lamports,unattributed?.lamports],[depositLamports,unattributedLamports]);
+  assert.equal(totals.otherDeposit.lamports,depositLamports);
+  assert.equal(totals.unattributed.lamports,unattributedLamports);
+  if(depositLamports!==null){
+    assert.equal(proceeds.lamports,'40000');
+    assert.equal(deposit.lamports,'2039280');
+    assert.equal(otherRefund.lamports,'0');
+    assert.equal(fees.lamports,'10029');
+    assert.equal(BigInt(proceeds.lamports)+BigInt(deposit.lamports)+BigInt(otherRefund.lamports)
+      -BigInt(otherDeposit.lamports)-BigInt(fees.lamports)+BigInt(unattributed.lamports),BigInt(total));
+  }
+  const [head,row]=downloads.csv.trimEnd().split('\r\n').map((line:string)=>[...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g)].map(m=>m[1]));
+  assert.equal(row[head.indexOf('Deposit paid into another account (lamports)')],depositLamports??'');
+  assert.equal(row[head.indexOf('Unattributed wallet change (lamports)')],unattributedLamports??'');
+  assert.equal(row[head.indexOf('Deposit paid into another account (USD)')],depositLamports==='60000'?'0.012000':depositLamports===null?'':'0.000000');
+  assert.equal(row[head.indexOf('Unattributed wallet change (USD)')],unattributedLamports==='50'?'0.000010':unattributedLamports===null?'':'0.000000');
+  const pdf=Buffer.from(downloads.pdf,'base64').toString('ascii');
+  assert.ok(pdf.includes('Deposit paid into another account: '+(depositLamports===null?'unknown':depositLamports+' lamports')));
+  assert.ok(pdf.includes('Unattributed wallet change: '+(unattributedLamports===null?'unknown':unattributedLamports+' lamports')));
 });
 
 test('an open source without a finalized post-token row cannot prove sale proceeds',async()=>{

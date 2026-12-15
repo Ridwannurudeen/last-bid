@@ -331,6 +331,7 @@ export function receiptLines(b:Breakdown){
   if(b.otherDeposit!==null&&b.otherDeposit>0n)lines.push({label:'Deposit paid into another account',value:'\u2212'+sols(b.otherDeposit)});
   lines.push({label:'Transaction fees',value:'\u2212'+sols(b.fees)});
   if(b.depositReturned!==null)lines.push({label:b.depositTo==='other'?'Account deposit returned to your wallet':'Account deposit returned',value:b.depositTo==='other'?'0 SOL':sols(b.depositReturned)});
+  else if(b.saleAndDeposit===null)lines.push({label:'Account deposit returned',value:'Unknown'});
   if(b.unattributed!==null&&b.unattributed!==0n)lines.push({label:'Unattributed wallet change',value:signedSol(b.unattributed)});
   lines.push({label:'Total wallet change',value:signedSol(b.total),kind:'total'});
   return lines;

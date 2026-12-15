@@ -639,9 +639,9 @@ async function scanVaultSales(conn:Connection,program:PublicKey,vault:PublicKey,
   }catch(e){if(e instanceof ReviewError)throw e;return unverifiable();}
   return unverifiable();
 }
-export async function confirmedReceipts(signature:string,cluster:Cluster='devnet'){
+export async function confirmedReceipts(signature:string,cluster:Cluster='devnet',signal?:AbortSignal){
   if(!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)||decode58(signature).length!==64)return reject('Invalid Solana transaction signature.',400);
-  const {program,conn}=await configured(cluster);
+  const {program,conn}=await configured(cluster,false,signal);
   const tx=await conn.getParsedTransaction(signature,{commitment:'finalized',maxSupportedTransactionVersion:0});
   if(!tx)return null;
   return decodeConfirmedReceipts(tx,program,signature,cluster);
