@@ -75,9 +75,12 @@ export function ShareImage({label,intro,file,build,signatureOption}:{label:strin
       <button type="button" className="secondary" onClick={()=>void share()}>Share…</button></div>{shared&&<p className="fine" role="status">{shared}</p>}</>}
   </div></details>;
 }
+export function finalizedReceiptBreakdown(r:ExitRecord){
+  return receiptBreakdown(r.swap.proceedsLamports===undefined?{...r,swap:{...r.swap,proceedsLamports:null}}:r);
+}
 // What actually happened, read from the finalized transactions. Opens from a signature alone, with no wallet.
 export function ReceiptView({r,evidenceOk,href,name}:{r:ExitRecord;evidenceOk:boolean|null;href:(format:'csv'|'pdf'|'json')=>string;name?:string|null}){
-  const b=receiptBreakdown(r.swap.proceedsLamports===undefined?{...r,swap:{...r.swap,proceedsLamports:null}}:r);
+  const b=finalizedReceiptBreakdown(r);
   const lines=receiptLines(b),saleKnown=b.received!==null;
   function save(){
     const url=URL.createObjectURL(new Blob([JSON.stringify(receiptFile(r,b),null,2)],{type:'application/json'}));

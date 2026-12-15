@@ -25,7 +25,7 @@ export default function Landing() {
       </div>
       <p className="fine"><Link href="/check?example=1">See the recorded comparisons</Link> · <a href="#real-sale-title">See the completed sale</a></p>
       <p><strong>4.685 SOL</strong> · Gross surplus measured in one example wallet before fees. About $269 at the stored rate across 6,280 surplus accounts in the <Link href="/check?example=1">recorded example wallet</Link>. <a href={REPO+'/blob/main/README.md#verify-the-refund-and-deposits'} target="_blank" rel="noreferrer">See the deposit measurement</a>.</p>
-      <p><strong>−0.000144115 SOL</strong> · Estimated sale result on BUAD (~$0.008 loss at the stored rate) once the separate 0.0013462 SOL (~$0.08) refund is removed. <a href="#buad-title">See why burning was estimated to cost less</a>.</p>
+      <p><strong>Recorded BUAD simulation</strong> · The swap lost 144,115 lamports after removing the separate refund. Including the receipt, selling cost 149,115 lamports. Burning cost 5,000 lamports, leaving burning ahead by 144,115. <a href="#buad-title">See why burning was estimated to cost less</a>.</p>
       <p className="fine"><a className="data-attribution" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data: CoinGecko</a></p>
       <p><strong>50 signatures</strong> · The <Link href="/receipts">2026 disposal packet form</Link> accepts up to 50 signatures for verified mainnet sale and burn records, with Form 8949-style worksheets.</p>
     </section>
@@ -44,7 +44,7 @@ export default function Landing() {
           <div><dt>Keep and reclaim the extra deposit</dt><dd>Withdraw the surplus SOL from older accounts while keeping your tokens intact.</dd></div></dl></div>
       </div>
       <p><strong>No confirmed offer</strong> · We couldn't confirm an offer for this balance. You can keep it or check again.</p>
-      <p className="fine">Approve the separate receipt after selling. An optional Last Bid burn-and-close records the burn in the same transaction. Both provide <Link href="/receipts">dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</Link></p>
+      <p className="fine">Approve the separate receipt after selling. An optional Last Bid burn-and-close records the burn in the same transaction. <Link href="/receipts">Verifiable on-chain records with disposal dates when available.</Link> Share them with your tax adviser. Not tax advice.</p>
     </section>
 
     <section className="shell landing-section" aria-labelledby="buad-title">
@@ -58,8 +58,8 @@ export default function Landing() {
             <div><dt>Swap-only rule</dt><dd>2,758 bid − 5,248 fees = −2,490, better than a −5,000 burn. Says sell.</dd></div>
             <div><dt>Whole-wallet change</dt><dd>+1,202,085. Says sell.</dd></div></dl></div>
           <div className="proof-card proof-burn"><h3>Last Bid (lamports)</h3><dl>
-            <div><dt>Sale alone</dt><dd><strong>−144,115</strong>. Says burn.</dd></div>
-            <div><dt>pump.fun volume-account refund</dt><dd>1,346,200, available without a trade. It was not a bid.</dd></div></dl></div>
+            <div><dt>Sale and burn comparison</dt><dd>The swap lost 144,115 lamports after removing the separate refund. Including the receipt, selling cost 149,115 lamports. Burning cost 5,000 lamports, leaving burning ahead by 144,115.</dd></div>
+            <div><dt>pump.fun volume-account refund</dt><dd>1,346,200 (0.0013462 SOL, about $0.08 at the stored rate), available without a trade. It was not a bid.</dd></div></dl></div>
         </div>
         <p className="fine">Disagreements across the seven recorded balances: 1 of 7 against the swap-only rule, 3 of 7 against the whole-wallet change, 0 of 7 against a strict bid-above-fees rule. This is a seven-row illustration, not a study of typical wallets.</p>
       </details>
@@ -89,7 +89,7 @@ export default function Landing() {
 
     <section className="shell landing-section landing-final">
       <div className="hero-actions landing-actions"><Link className="primary" href="/check">Check a wallet</Link><Link className="secondary" href="/check?example=1">Try a real example</Link></div>
-      <p className="fine">Price data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>. Bids by Jupiter. Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.</p>
+      <p className="fine">Price data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>. Bids by Jupiter. Verifiable on-chain records with disposal dates when available. Share them with your tax adviser. Not tax advice.</p>
     </section>
   </main>;
 }

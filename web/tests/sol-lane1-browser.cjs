@@ -9,7 +9,8 @@ const {EXIT_KEY}=require('../ui/journey.ts');
 const {hash}=require('../../src/core.ts');
 const recording=require('../ui/recorded-check.json');
 
-const origin='http://127.0.0.1';
+const server=process.env.LAST_BID_TEST_URL;
+const origin=server||'http://127.0.0.1';
 const build=resolve(__dirname,'../.next');
 const old=recording.rows[0];
 const owner=new PublicKey(new Uint8Array(32).fill(41));
@@ -27,7 +28,7 @@ let browser;
 before(async()=>{browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});});
 after(async()=>{await browser?.close();});
 
-async function openPage(t,{width=1440,api,storage,fixtureWallet=false}={}){
+async function openPage(t,{width=Number(process.env.LAST_BID_TEST_WIDTH||1440),api,storage,fixtureWallet=false}={}){
   const page=await browser.newPage({viewport:{width,height:1000},reducedMotion:'reduce',serviceWorkers:'block'});
   t.after(()=>page.close());
   const calls=[],errors=[];
@@ -35,8 +36,9 @@ async function openPage(t,{width=1440,api,storage,fixtureWallet=false}={}){
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(url.origin!==origin)return route.abort();
-    if(url.pathname==='/check')return route.fulfill({path:join(build,'server/app/check.html'),contentType:'text/html'});
+    if(url.pathname==='/check')return server?route.continue():route.fulfill({path:join(build,'server/app/check.html'),contentType:'text/html'});
     if(url.pathname.startsWith('/_next/static/')){
+      if(server)return route.continue();
       const path=resolve(build,url.pathname.slice('/_next/'.length));
       assert.ok(path.startsWith(join(build,'static')+sep));
       return route.fulfill({path});
@@ -75,7 +77,13 @@ for(const width of [1440,375])test(`the recorded pair is unsigned, readable and 
   const {page,calls,errors}=await openPage(t,{width});
   await page.goto(origin+'/check?example=1&keep=1');
   const example=page.locator('#example');
-  await example.getByRole('heading',{name:'Same market signals, different decisions'}).waitFor();
+  const resultHeading=example.getByRole('heading',{name:'Same market signals, different decisions'});
+  await page.waitForFunction(()=>document.activeElement?.matches('#example .result h3'));
+  const close=example.getByRole('button',{name:'Close example'});
+  for(const element of [example.getByRole('heading',{name:'What the check found'}),close,resultHeading]){
+    const box=await element.boundingBox();
+    assert.ok(box&&box.y>=0&&box.y+box.height<=page.viewportSize().height,`${await element.innerText()} must be in the entry viewport`);
+  }
   const rows=example.locator('.result-row');
   assert.equal(await rows.count(),2);
   for(const [name,reserve,advantage] of [['Stockcat','$442.04','+0.000807865 SOL'],['people out of resources','$494.64','−0.000005068 SOL']]){
@@ -148,6 +156,72 @@ function burnFixture(row,payer=owner){
     depositReturnedLamports:'1515840',burn:{feeLamports:'5000',solChangeLamports:'1510840',at:null},netSolChangeLamports:'1510840'};
   return {order,packet,receipt};
 }
+
+test('a submitted burn clears the earlier unsigned sale review',async t=>{
+  const row=old.row,source=row.address;
+  const {order:burn,receipt}=burnFixture(row);
+  const at=new Date().toISOString(),evidence={...old.preview.terms,wallet,quote:{...old.preview.terms.quote,at}};
+  const preview={...old.preview,terms:evidence};
+  const sale={evidence,evidenceHash:hash(evidence),market:preview.market,simulation:preview.simulation,transaction:encode(wire([]))};
+  const receiptRequested=Promise.withResolvers(),releaseReceipt=Promise.withResolvers();
+  t.after(()=>releaseReceipt.resolve());
+  const {page}=await openPage(t,{fixtureWallet:true,api:(route,url)=>{
+    switch(url.pathname){
+      case '/api/sell-tx':return route.fulfill({json:{clusters:{'mainnet-beta':{enabled:false}},maxAssets:1}});
+      case '/api/scan':return route.fulfill({json:{wallet,mode:'mainnet-readonly',rows:[row],notes:[],tokenAccounts:1}});
+      case '/api/reclaim':return route.fulfill({status:503});
+      case '/api/exit':{
+        const request=route.request().postDataJSON();
+        assert.deepEqual(request,{step:request.step,wallet,source});
+        assert.ok(['preview','order','burn'].includes(request.step));
+        return route.fulfill({json:{preview,order:sale,burn}[request.step]});
+      }
+      case '/api/receipt':
+        assert.equal(url.searchParams.get('signature'),sig);
+        receiptRequested.resolve();
+        return releaseReceipt.promise.then(()=>route.fulfill({json:receipt}));
+      case '/api/rpc':{
+        const {id,method}=route.request().postDataJSON();
+        const results={simulateTransaction:{context:{slot:1},value:{err:null,logs:[]}},getFeeForMessage:{context:{slot:1},value:5000},
+          sendTransaction:sig,getSignatureStatuses:{context:{slot:1},value:[status()]}};
+        assert.ok(Object.hasOwn(results,method),method);
+        return route.fulfill({json:{jsonrpc:'2.0',id,result:results[method]}});
+      }
+      default:assert.fail(url.pathname);
+    }
+  }});
+  await page.goto(origin+'/check');
+  await page.getByRole('textbox',{name:'Public wallet address'}).fill(wallet);
+  await page.getByRole('button',{name:'Check',exact:true}).click();
+  await page.getByRole('button',{name:'Check 1 balance',exact:true}).click();
+  await page.getByRole('button',{name:'Sell this balance',exact:true}).click();
+  await page.getByRole('button',{name:'Phantom',exact:true}).click();
+  const target=page.getByRole('region',{name:'Your earlier check'});
+  await target.waitFor();
+  const saleReview=page.getByRole('region',{name:'Mainnet sale review'});
+  await saleReview.getByRole('button',{name:'Review sale',exact:true}).click();
+  await saleReview.getByRole('group',{name:'Review this sale'}).waitFor();
+  const openBurn=page.getByRole('button',{name:'Review burn and close',exact:true});
+  const approve=page.getByRole('button',{name:'Approve burn in wallet'});
+  await openBurn.click();
+  await page.evaluate(()=>{window.cancelApproval=true;});
+  await approve.click();
+  await page.getByText('Burn approval cancelled. Nothing was sent.').waitFor();
+  assert.equal(await saleReview.count(),1,'cancelling the burn preserves the unsigned sale review');
+  await page.evaluate(()=>{window.cancelApproval=false;});
+  await openBurn.click();
+  await approve.click();
+  await page.getByRole('link',{name:'View burn signature'}).waitFor();
+  await receiptRequested.promise;
+  const prepare=page.getByRole('button',{name:'Check the last bid',exact:true});
+  const whilePending={sale:await saleReview.count(),target:await target.count(),canPrepare:await prepare.count()>0&&await prepare.isEnabled()};
+  releaseReceipt.resolve();
+  await page.getByText('Burn receipt verified').waitFor();
+  assert.equal(await saleReview.count(),0,'finalized burn leaves no sale panel');
+  assert.equal(await page.getByRole('heading',{name:'Unfinished sale',exact:true}).count(),0);
+  assert.equal(await target.count(),0,'finalized burn leaves no earlier review target');
+  assert.deepEqual(whilePending,{sale:0,target:0,canPrepare:false});
+});
 
 test('burn requires an explicit review and only a verified finalized receipt renders success',async t=>{
   const row=old.row,source=row.address;
@@ -370,4 +444,60 @@ test('saved sale and receipt status checks never ask the wallet to sign',async t
     assert.deepEqual(methods,['getSignatureStatuses','getSignatureStatuses']);
     assert.equal(await page.evaluate(()=>window.approvals),0);
   }
+});
+
+for(const [description,proceeds,closedBySwap,expected] of [
+  ['unknown',null,true,'Receipt confirmed'],
+  ['omitted',undefined,false,'Receipt confirmed'],
+  ['verified','40000',true,'Sale confirmed. Token account closed by the swap.'],
+  ['verified zero','0',false,'Sold and closed, confirmed on Mainnet.'],
+])test(`completed workbench uses finalized evidence for ${description} proceeds`,async t=>{
+  const row=old.row,at='2026-12-14T12:00:00.000Z';
+  const order={evidence:{...old.preview.terms,wallet},evidenceHash:'af'.repeat(32),market:null,transaction:encode(wire([]))};
+  const storage={row,order,swapSignature:sig,wallet,receiptSignature:receiptSig,receiptBlockhash:blockhash};
+  const record={kind:'jupiter-exit',cluster:'mainnet-beta',wallet,source:row.address,mint:row.mint,amount:row.amount,decimals:row.decimals,
+    signature:receiptSig,swapSignature:sig,evidenceHash:order.evidenceHash,netSolChangeLamports:'2069280',
+    ...(closedBySwap?{closeStatus:'closed-by-swap'}:{}),
+    swap:{at,feeLamports:'5000',solChangeLamports:closedBySwap?'2074280':'35000',proceedsLamports:proceeds,
+      otherRefundLamports:'0',otherRefundPump:false,otherDepositLamports:'0',...(closedBySwap?{sourceDepositLamports:'2039280'}:{})},
+    close:{at,feeLamports:'5000',solChangeLamports:closedBySwap?'-5000':'2034280',...(closedBySwap?{}:{sourceDepositLamports:'2039280'})}};
+  const releaseReceipt=Promise.withResolvers();
+  t.after(()=>releaseReceipt.resolve());
+  const {page}=await openPage(t,{storage,fixtureWallet:true,api:(route,url)=>{
+    if(url.pathname==='/api/sell-tx')return route.fulfill({json:{clusters:{'mainnet-beta':{enabled:false}},maxAssets:1}});
+    if(url.pathname==='/api/receipt'){
+      assert.equal(url.searchParams.get('signature'),receiptSig);
+      return releaseReceipt.promise.then(()=>route.fulfill({json:record}));
+    }
+    assert.equal(url.pathname,'/api/rpc');
+    const {id,method,params}=route.request().postDataJSON();
+    assert.equal(method,'getSignatureStatuses');
+    assert.ok(params[0][0]===sig||params[0][0]===receiptSig);
+    return route.fulfill({json:{jsonrpc:'2.0',id,result:{context:{slot:1},value:[status()]}}});
+  }});
+  await page.goto(origin+'/check?resume=1');
+  await page.getByRole('button',{name:'Phantom',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Mainnet sale review'});
+  await panel.getByRole('button',{name:'Check receipt status',exact:true}).click();
+  const banner=panel.getByRole('link',{name:'Open it in the receipt lookup'}).locator('..');
+  await banner.waitFor();
+  const confirmation=()=>banner.evaluate(element=>Array.from(element.childNodes)
+    .filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent.trim()).find(Boolean));
+  const waiting=await confirmation();
+  releaseReceipt.resolve();
+  const detail=panel.getByRole('region',{name:proceeds==null?'Finalized receipt':'Sale receipt'});
+  await detail.waitFor();
+  assert.equal(await confirmation(),expected,'the parent and receipt detail must agree');
+  assert.equal(waiting,'Receipt confirmed','confirmation alone only establishes the receipt');
+  assert.equal(await page.evaluate(()=>window.approvals),0);
+});
+
+test('the workbench explains the separate Jupiter receipt approval',async t=>{
+  const {page}=await openPage(t,{api:(route,url)=>{
+    assert.equal(url.pathname,'/api/sell-tx');
+    return route.fulfill({json:{clusters:{'mainnet-beta':{enabled:false}},maxAssets:1}});
+  }});
+  await page.goto(origin+'/check');
+  await page.getByRole('button',{name:'Connect a wallet to sell'}).click();
+  assert.match(await page.locator('.transaction-note').innerText(),/Jupiter sales require a second approval to create the receipt\./);
 });
