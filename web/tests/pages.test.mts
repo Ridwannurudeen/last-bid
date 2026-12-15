@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {existsSync,readFileSync} from 'node:fs';
-import {EXIT_KEY,LARGE_SALE_LAMPORTS,connectWalletMessage,exitStage,largeSale,largeSaleWarning,saleSteps} from '../ui/journey.ts';
-import {checkItem} from '../ui/model.ts';
+import {EXIT_KEY,LARGE_SALE_LAMPORTS,connectWalletMessage,largeSale,largeSaleWarning,saleSteps} from '../ui/journey.ts';
+import {checkItem,exitRecovery} from '../ui/model.ts';
 
 // The page tests read source files and call pure functions. Nothing here signs, sends or reads the network.
 const read=(path:string)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
@@ -100,18 +100,17 @@ test('a result carries the exact bid so the warning can be shown',()=>{
 });
 
 test('the sale stepper shows real progress and resumes at the right step',()=>{
-  const state=(stage:Parameters<typeof saleSteps>[0],signing=false)=>saleSteps(stage,signing).map(s=>s.state).join(',');
-  assert.deepEqual(saleSteps('review').map(s=>s.label),['Review','Approve sale','Sign receipt','Done']);
-  assert.equal(state('review'),'active,waiting,waiting,waiting');
-  assert.equal(state('review',true),'done,active,waiting,waiting','the wallet is being asked to approve the sale');
-  assert.equal(state('sale-sent'),'done,active,waiting,waiting');
-  assert.equal(state('sale-confirmed'),'done,done,active,waiting');
-  assert.equal(state('receipt-sent'),'done,done,active,waiting');
-  assert.equal(state('complete'),'done,done,done,done');
-  // A reload that restores a saved sale lands on the stage its signatures say.
-  assert.equal(state(exitStage({swapSignature:'5'.repeat(88),saleConfirmed:true})),'done,done,active,waiting');
+  assert.deepEqual(saleSteps(null).map(s=>s.label),['Review','Sale','Receipt','Done']);
+  assert.equal(saleSteps(null).find(s=>s.state==='active')?.label,'Review');
+  assert.equal(saleSteps(null,true).find(s=>s.state==='active')?.label,'Approve sale');
+  const swapSignature='5'.repeat(88),receiptSignature='6'.repeat(88);
+  for(const x of [{swapSignature},{swapSignature,saleConfirmed:true},{swapSignature,receiptSignature},{swapSignature,receiptSignature,saleConfirmed:true}]){
+    const recovery=exitRecovery(x),steps=saleSteps(recovery),i=recovery.action==='check-sale'?1:2;
+    assert.equal(steps[i].label,recovery.label);
+    assert.deepEqual(steps.map(s=>s.state),i===1?['done','active','waiting','waiting']:['done','done','active','waiting']);
+  }
+  assert.ok(saleSteps(exitRecovery({swapSignature,receiptSignature,receiptConfirmed:true})).every(s=>s.state==='done'));
   assert.equal(EXIT_KEY,'last-bid:unfinished-exit');
-  assert.match(read('ui/workbench.tsx'),/<SaleSteps stage=\{stage\} signing=\{presale&&step==='review'&&busy\}\/>/);
   assert.match(read('ui/workbench.tsx'),/params\.get\('resume'\)==='1'/);
 });
 

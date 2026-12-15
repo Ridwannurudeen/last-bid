@@ -367,8 +367,8 @@ export function connectWalletMessage(action:string){
 
 export type SaleStepState='done'|'active'|'waiting';
 // Four visible steps. A step counts as done only after the chain or the user has actually finished it.
-export function saleSteps(stage:ExitStage,signing=false):{id:'review'|'sale'|'receipt'|'done';label:string;state:SaleStepState}[]{
-  const at=stage==='review'?(signing?1:0):stage==='sale-sent'?1:stage==='sale-confirmed'||stage==='receipt-sent'?2:4;
-  const labels=[['review','Review'],['sale','Approve sale'],['receipt','Sign receipt'],['done','Done']] as const;
+export function saleSteps(recovery:ReturnType<typeof import('./model.ts').exitRecovery>|null,approving=false):{id:'review'|'sale'|'receipt'|'done';label:string;state:SaleStepState}[]{
+  const at=recovery===null?(approving?1:0):recovery.action==='open-receipt'?4:recovery.action==='check-sale'?1:2;
+  const labels=[['review','Review'],['sale',at===1?(recovery?.label??'Approve sale'):'Sale'],['receipt',at===2&&recovery?recovery.label:'Receipt'],['done','Done']] as const;
   return labels.map(([id,label],i)=>({id,label,state:i<at?'done':i===at?'active':'waiting'}));
 }

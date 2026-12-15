@@ -87,6 +87,7 @@ test('a marked balance with a definitive no-route result stays prominent and rec
   const item=model.liveCheckItem(row,undefined,true);
   assert.equal(item.verdict,'no_route');
   assert.match(model.checkReason(item),/CoinGecko estimates this balance at \$2\.00.*check again later/i);
+  assert.match(model.checkReason(item),/Earlier scan, .* UTC · CoinGecko/);
   assert.deepEqual(model.summarizeChecks([item]).checkAgain,[item]);
 });
 
@@ -103,6 +104,25 @@ test('a failed provider read, an unchecked balance, failed simulation and absent
   const unavailable=model.checkItem({key:'y',mint:'m'});
   assert.match(model.marketBadge(unpriced,null),/no reported price.*\$442\.04/i);
   assert.match(model.marketBadge(unavailable,null),/market data unavailable/i);
+});
+
+test('Stockcat’s unavailable preview market does not reuse the scan’s absent price or reserves',()=>{
+  const {row,preview}=recording.rows[0];
+  const item=model.liveCheckItem(row as Row,{...preview,market:{...preview.market,available:false}});
+  assert.equal(item.priced,null);
+  assert.equal(item.reserveUsd,null);
+  assert.match(model.marketBadge(item,null),/CoinGecko: market data unavailable/);
+  assert.doesNotMatch(model.marketBadge(item,null),/no reported price|\$442\.04/);
+  assert.match(model.checkReason(item),/market comparison is unknown/);
+  assert.equal(model.summarizeChecks([item]).unpriced,0);
+});
+
+test('burn balance formatting retains exact u64 units and rejects unverified amounts or decimals',()=>{
+  assert.equal(model.burnBalance('100',2),'1');
+  assert.equal(model.burnBalance('100',25),'100 raw units (25 decimals)');
+  assert.equal(model.burnBalance('18446744073709551615',255),'18446744073709551615 raw units (255 decimals)');
+  for(const decimals of [null,-1,1.5,256])assert.equal(model.burnBalance('100',decimals),null);
+  for(const amount of ['0','1.5','18446744073709551616'])assert.equal(model.burnBalance(amount,25),null);
 });
 
 test('recovery exposes distinct read and signing controls backed by saved signatures',()=>{

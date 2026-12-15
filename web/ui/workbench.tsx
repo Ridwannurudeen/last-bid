@@ -9,14 +9,14 @@ import {fromErrors,apiMessage,sig,signedSols,utc,dollars,VerdictLines,ShareImage
 import type {ExitRecord} from './common';
 import {ReportPreview} from './report-preview';
 import recordedFile from './recorded-check.json';
-import {simulationExtras,examples,statusLabel,cut,units,money,net,sols,receiptCsv,clusterName,explorer,isUInt,resaleAvailableTime,exitAnswer,exitComparison,minimumAdvantage,fineMoney,marginDollars,solRateExpires,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView,marketNumbers,marketRule,rankBatchCandidates,scanDecision,summarizeScanDecisions,usdText,summarizeChecks,shareText,plural,checkLabel,checkReason,rateDollars,recordedItems,recordedTeaser,cleanName,providerUrl,marketChips,chipText,boughtKind,comparisonCurrent,resultHeadline,minDifferenceChoices,minDifferenceOptions,minDifferenceLamports,coverageLine,readDiscovery,discoveryNote,recordedChips,rowReasons,marketReasonText,boughtText,marketBadge,liveCheckItem,exitRecovery} from './model';
+import {simulationExtras,examples,statusLabel,cut,units,burnBalance,money,net,sols,receiptCsv,clusterName,explorer,isUInt,resaleAvailableTime,exitAnswer,exitComparison,minimumAdvantage,fineMoney,marginDollars,solRateExpires,simulatedAdvantage,previewGaps,shownVerdict,recoveryRecord,evidenceView,marketNumbers,marketRule,rankBatchCandidates,scanDecision,summarizeScanDecisions,usdText,summarizeChecks,shareText,plural,checkLabel,checkReason,rateDollars,recordedItems,recordedTeaser,cleanName,providerUrl,marketChips,chipText,boughtKind,comparisonCurrent,resultHeadline,minDifferenceChoices,minDifferenceOptions,minDifferenceLamports,coverageLine,readDiscovery,discoveryNote,recordedChips,rowReasons,marketReasonText,boughtText,marketBadge,liveCheckItem,exitRecovery} from './model';
 import type {BoughtInfo,CheckItem,Check,Cluster,Discovery,MarketScope,MinDifference,Config,Draft,ExitMarket as Market,RecordedCheck,ExitTerms,Offer,Receipt,ResaleOffer,Row,Scan,Status,Vault,VaultRow} from './model';
 import type {BurnIntent,Wallet} from './wallet';
 import type {BurnRecordData} from './journey';
 import type {burnOrder} from '../lib/server/exit';
 import type {VersionedTransaction} from '@solana/web3.js';
 import type {WalletBrand} from './wallet-standard';
-import {snapshot,reviewTarget,verifySource,saleInFlight,finishFirstNote,orderMatches,compareSnapshots,orderStop,explainSides,surpriseNote,nextExitStep,exitStage,isWalletCancel,cancelMessage,isExitRecord,EXIT_KEY,largeSale,largeSaleWarning,connectWalletMessage,saleSteps,withWalletTimeout,isWalletTimeout,timeoutMessage,finishState,withDeadline,WALLET_CONNECT_MS,WALLET_SIGN_MS} from './journey';
+import {snapshot,reviewTarget,verifySource,saleInFlight,finishFirstNote,orderMatches,compareSnapshots,orderStop,explainSides,surpriseNote,nextExitStep,isWalletCancel,cancelMessage,isExitRecord,EXIT_KEY,largeSale,largeSaleWarning,connectWalletMessage,saleSteps,withWalletTimeout,isWalletTimeout,timeoutMessage,finishState,withDeadline,WALLET_CONNECT_MS,WALLET_SIGN_MS} from './journey';
 import type {Change,ReviewTarget,ExitRecordData} from './journey';
 import {checkCardModel} from './share-card';
 type Mode='example'|'address'|'mainnet'|'devnet';
@@ -27,6 +27,7 @@ type ExitEvidence=Record<string,unknown>&ExitTerms&{wallet:string;quote:{at:stri
 type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;simulation?:Simulation;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
 type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string;receiptBlockhash?:string;receiptConfirmed?:boolean;closeStatus?:'closed-by-swap';saleConfirmed?:boolean;changes?:{changes:Change[];material:boolean};orderAt?:number};
 type BurnReview={row:Row;wallet:string;order:Awaited<ReturnType<typeof burnOrder>>;tx:VersionedTransaction};
+type BurnState={kind:'pending';intent:BurnIntent;status:string}|{kind:'verified';record:BurnRecordData}|{kind:'failed';error:string};
 type Simulation={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;saleSolChangeLamports?:string|null;otherAccountsRefundLamports?:string|null;otherAccountsDepositLamports?:string|null;otherAccountsRefundPump?:boolean;accountsUnresolved?:boolean;accountsReason?:string;feeLamports?:string|null;unitsConsumed?:number|null;sourceClosed?:boolean;reason?:string;logs?:string[];at:string};
 type MarketRead={source:string;data?:Parameters<typeof evidenceView>[0];error?:string};
 type PreviewData={terms:ExitEvidence;market:Market;simulation:Simulation};
@@ -217,12 +218,12 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,
   </div>;
 }
 
-function ResultRow({item,rate,onReview,paired=false}:{item:CheckItem;rate:string|null;onReview?:(item:CheckItem)=>void;paired?:boolean}){
+function ResultRow({item,rate,onReview,paired=false,belowMinimum}:{item:CheckItem;rate:string|null;onReview?:(item:CheckItem)=>void;paired?:boolean;belowMinimum?:string|null}){
   const dollars=item.lamports!==null?rateDollars(item.lamports,rate):'';
   const comparison=item.lamports===null?'':signedSols(item.lamports);
   const reason=paired&&item.clear?'The simulated offer covered the costs of selling.':checkReason(item);
   return <li className="result-row"><div className="result-line"><span className="result-name"><strong>{item.name??cut(item.mint)}</strong>{item.name&&<small>{cut(item.mint)}</small>}</span>
-    {item.clear?<span className="result-amount"><strong>{dollars||comparison}</strong><small>Selling ahead</small></span>:
+    {item.clear?<span className="result-amount"><strong>{dollars||comparison}</strong><small>{belowMinimum?'Below your '+belowMinimum+' minimum':'Selling ahead'}</small></span>:
       <span className="result-amount muted"><span>{item.cannotSellMark!==null?'Check again before burning':checkLabel[item.verdict]}</span>{comparison&&<small>{dollars||comparison}</small>}</span>}</div>
     <p className="fine result-market">{marketBadge(item,rate)}</p>
     {comparison&&<p className="fine"><strong>Estimated selling advantage</strong> {comparison} vs burning</p>}
@@ -239,15 +240,15 @@ function MarketChips({chips,scope,onSelect,disabled,note}:{chips:{scope:MarketSc
     {chips.length>2&&<p className="fine">These questions overlap. A balance can appear under more than one, so the counts are not a total.</p>}{note}</div>;
 }
 // A personal filter on the estimated difference. It only hides rows from this list; it never changes what can be signed.
-function MinDifferenceControl({rate,rateAt,asOf,value,onChange,hiddenCount}:{rate:string|null;rateAt:string|null;asOf:number;value:MinDifference;onChange:(v:MinDifference)=>void;hiddenCount:number}){
+function MinDifferenceControl({rate,rateAt,asOf,value,onChange,hiddenCount,paired=false}:{rate:string|null;rateAt:string|null;asOf:number;value:MinDifference;onChange:(v:MinDifference)=>void;hiddenCount:number;paired?:boolean}){
   const options=minDifferenceOptions({solUsdMicros:rate,solUsdAt:rateAt},asOf),dollarsOff=options.some(o=>o.disabled);
   // A chosen dollar threshold whose rate has gone stale is not applied, so "Any" shows as the active choice.
   const effective=options.find(o=>o.id===value&&!o.disabled)?.id??'any',active=effective!=='any';
   const id=useId();
-  return <div className="min-difference" role="group" aria-labelledby={id}><p className="micro" id={id}>Only show differences of at least:</p>
+  return <div className="min-difference" role="group" aria-labelledby={id}><p className="micro" id={id}>{paired?'Personal minimum':'Only show differences of at least:'}</p>
     <div className="chip-row">{options.map(o=><button key={o.id} type="button" className="chip" aria-pressed={o.id===effective} data-min={o.id} disabled={o.disabled} title={o.disabled?'Needs a current SOL/USD rate':undefined} onClick={()=>onChange(o.id)}>{o.label}</button>)}</div>
     {dollarsOff&&<p className="fine" role="status">Dollar choices are off because the SOL/USD rate is missing or out of date. SOL amounts are still shown.</p>}
-    {active&&<p className="fine" role="status">{hiddenCount===0?'No clear result is hidden.':plural(hiddenCount,'clear result is','clear results are')+' hidden.'} This only filters this list. It does not change what you can sell or sign.</p>}</div>;
+    {active&&!paired&&<p className="fine" role="status">{hiddenCount===0?'No clear result is hidden.':plural(hiddenCount,'clear result is','clear results are')+' hidden.'} This only filters this list. It does not change what you can sell or sign.</p>}</div>;
 }
 function CheckResult({items,rate,rateAt=null,asOf,scope='all',tag,rateNote,onReview,actions,chips,card}:{items:CheckItem[];rate:string|null;rateAt?:string|null;asOf?:number;scope?:MarketScope;tag:string;rateNote:string;card?:{recorded:boolean;at:string};onReview?:(item:CheckItem)=>void;actions?:ReactNode;chips?:ReactNode}){
   const [minDiff,setMinDiff]=useState<MinDifference>('any'),[uncertainOpen,setUncertainOpen]=useState(false),now=asOf??Date.now();
@@ -266,13 +267,13 @@ function CheckResult({items,rate,rateAt=null,asOf,scope='all',tag,rateNote,onRev
     <div className="result-body">
       <h3 id={titleId} tabIndex={-1}>{paired?'Same market signals, different decisions':resultHeadline(scope,s.checked,n,minLabel,s.belowThreshold.length)}</h3>
       {chips}
-      {paired&&<div className="result-first"><ul className="result-list">{items.filter(item=>!s.belowThreshold.includes(item)).map(item=><ResultRow key={item.key} item={item} rate={rate} paired/>)}</ul></div>}
+      {paired&&<div className="result-first"><ul className="result-list">{items.map(item=><ResultRow key={item.key} item={item} rate={rate} paired belowMinimum={s.belowThreshold.includes(item)?minLabel:null}/>)}</ul></div>}
       {s.checkAgain.length>0&&!paired&&<div className="result-first"><h4>Check again before burning</h4><ul className="result-list">{s.checkAgain.map(item=><ResultRow key={item.key} item={item} rate={rate}/>)}</ul></div>}
       {card?.recorded&&<div className="deposit-line"><p><strong>Wallet-wide deposits, measured 14 Dec 2026.</strong> {depositLine(measured,{solUsdMicros:rate,solUsdAt:rateAt},now)}</p>
         <p className="fine">{measured.accountsWithSurplus.toLocaleString('en-US')} of {measured.accounts.toLocaleString('en-US')} accounts held surplus, before network fees. Separate from the earlier bid check. Nothing was withdrawn.</p></div>}
       {n>0&&<><p className="result-lead">Selling {n===1?'it was':'them was'} estimated to return {totalUsd?'about '+totalUsd+' ':''}more than burning.</p><p className="result-sol"><strong>{sols(s.total)}</strong> estimated difference</p></>}
       <p className="result-counts">{counts}</p>
-      <MinDifferenceControl rate={rate} rateAt={rateAt} asOf={now} value={minDiff} onChange={setMinDiff} hiddenCount={s.belowThreshold.length}/>
+      <MinDifferenceControl rate={rate} rateAt={rateAt} asOf={now} value={minDiff} onChange={setMinDiff} hiddenCount={s.belowThreshold.length} paired={paired}/>
       {!paired&&s.leader&&<div className="result-first"><h4>The one to look at first</h4><ul className="result-list"><ResultRow item={s.leader} rate={rate} onReview={onReview}/></ul>
         {s.shareTenths!==null&&n>1&&<p className="result-share">{shareText(s.shareTenths)} of the estimated total.</p>}</div>}
       {!paired&&s.others.length>0&&<div className="result-also"><h4>Also worth checking</h4><ul className="result-list">{s.others.map(item=><ResultRow key={item.key} item={item} rate={rate} onReview={onReview}/>)}</ul></div>}
@@ -432,8 +433,8 @@ function Evidence({row,mode,history}:{row:Row;mode:Mode;history?:string[]}) {
 }
 
 // The visible path through a sale. Each step is a real milestone: nothing is shown done until it is.
-function SaleSteps({stage,signing}:{stage:Parameters<typeof saleSteps>[0];signing:boolean}){
-  return <ol className="sale-steps" aria-label="Sale progress">{saleSteps(stage,signing).map((x,i)=><li key={x.id} data-state={x.state} aria-current={x.state==='active'?'step':undefined}><span className="step-num">{x.state==='done'?<Icon name="check" size={13}/>:i+1}</span><span>{x.label}</span></li>)}</ol>;
+function SaleSteps({recovery,approving}:{recovery:Parameters<typeof saleSteps>[0];approving:boolean}){
+  return <ol className="sale-steps" aria-label="Sale progress">{saleSteps(recovery,approving).map((x,i)=><li key={x.id} data-state={x.state} aria-current={x.state==='active'?'step':undefined}><span className="step-num">{x.state==='done'?<Icon name="check" size={13}/>:i+1}</span><span>{x.label}</span></li>)}</ol>;
 }
 function ConnectPrompt({message,children}:{message:string;children?:ReactNode}){
   return <div className="connect-prompt" role="alert"><p><strong>Connect your wallet to continue.</strong> {message}</p>{children&&<div className="connect-controls">{children}</div>}</div>;
@@ -444,8 +445,8 @@ export default function Workbench(){
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[wallet,setWallet]=useState(''),[brand,setBrand]=useState('');
   const [review,setReview]=useState<Review|null>(null),[receipt,setReceipt]=useState<Receipt[]>([]),[pending,setPending]=useState<Pending|null>(null);
   const [unreviewed,setUnreviewed]=useState<{wallet:string;cluster:Cluster;rows:Row[]}|null>(null);
-  const [burnReview,setBurnReview]=useState<BurnReview|null>(null),[burnPending,setBurnPending]=useState<BurnIntent|null>(null),[burnDone,setBurnDone]=useState<BurnRecordData|null>(null);
-  const [burnStatus,setBurnStatus]=useState(''),[burnTick,setBurnTick]=useState(0);
+  const [burnReview,setBurnReview]=useState<BurnReview|null>(null),[burns,setBurns]=useState<Record<string,BurnState|undefined>>({});
+  const [burnTick,setBurnTick]=useState(0),[approvingSale,setApprovingSale]=useState(false);
   const [saleConfig,setSaleConfig]=useState<Config|null>(null),[configurationBusy,setConfigurationBusy]=useState(false),[picks,setPicks]=useState<string[]>([]),[resaleDone,setResaleDone]=useState<{signature:string;cluster:Cluster}|null>(null);
   const [reportCurrency,setReportCurrency]=useState<'usd'|'eur'|'gbp'>('usd');
   const [copiedAction,setCopiedAction]=useState<string|null>(null);
@@ -471,6 +472,9 @@ export default function Workbench(){
   // The recorded example makes no requests. A wallet visit or a vault link loads configuration.
   const devnetEnabled=saleConfig?.clusters?.devnet?.enabled===true;
   const mode=requestedMode==='devnet'&&!devnetEnabled?'example':requestedMode;
+  const burn=mode==='mainnet'&&wallet?burns[wallet]:undefined;
+  const burnPending=burn?.kind==='pending'?burn.intent:null,burnDone=burn?.kind==='verified'?burn.record:null;
+  const burnAmount=burnReview&&burnBalance(burnReview.order.amount,burnReview.order.decimals);
   const requestedCluster=modeCluster(requestedMode);
   const registeredProvider=useRef<RegisteredProvider|undefined>(undefined);
   const depositOwner=scan?.mode==='mainnet-readonly'?scan.wallet:'';
@@ -581,6 +585,7 @@ export default function Workbench(){
   function change(m:Mode,scroll=false){
     if(saleLock.current||m===mode){if(scroll)desk.current?.scrollIntoView();return;}
     generation.current++; activeScan.current?.abort();discoveryRun.current?.abort();setDiscoveryBusy(false);
+    setBurnReview(null);
     if(modeCluster(m)!==cluster){walletProvider.current=null;setWallet('');setBrand('');setUnreviewed(null);}
     setConfigurationBusy(Boolean(modeCluster(m)));setConnectPrompt('');setExitNote(null);setMode(m);setExit(null);setHolderChecks({});setScanBatch(null);setBatchOn({});setScope('all');setDiscovery(null);setDiscoveryError('');setReviewFocus(null);setReviewNote('');setTarget(null);setSold(null);setStep('explain');setChangesSeen(false);setMarketRead(null);setScan(null);setPicks([]);setVault(null);setVaultError('');setError('');setOpen(null);setFilter('all');setReview(null);setBusy(false);
     if(scroll)requestAnimationFrame(()=>{desk.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(m==='address')addressBox.current?.focus({preventScroll:true});});
@@ -736,7 +741,7 @@ export default function Workbench(){
   async function endWallet(){
     if(saleLock.current)return;
     const p=walletProvider.current;generation.current++;activeScan.current?.abort();walletProvider.current=null;
-    setWallet('');setBrand('');setUnreviewed(null);setScan(null);setPicks([]);setReview(null);setBusy(false);setError('');
+    setWallet('');setBrand('');setUnreviewed(null);setScan(null);setPicks([]);setReview(null);setBurnReview(null);setBusy(false);setError('');
     await p?.disconnect?.().catch(()=>{});
   }
   // Resets the connection so a stuck or wrong wallet can be chosen again. It never touches a saved sale.
@@ -795,7 +800,7 @@ export default function Workbench(){
     const provider=walletProvider.current;
     if(!provider?.signVersionedTransaction){setError('This wallet cannot sign versioned transactions.');return;}
     const session=generation.current;
-    saleLock.current=true;setBusy(true);setError('');setBurnDone(null);
+    saleLock.current=true;setBusy(true);setError('');setBurns(current=>({...current,[wallet]:undefined}));
     try{
       const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(30000),body:JSON.stringify({step:'burn',wallet,source:row.address})});
       const data=await r.json().catch(()=>null);
@@ -815,7 +820,7 @@ export default function Workbench(){
   }
   async function burnHolding(){
     const provider=walletProvider.current,sign=provider?.signVersionedTransaction;
-    if(!burnReview||cluster!=='mainnet-beta'||busy||saleLock.current||pending||burnPending||!provider||!sign)return;
+    if(!burnReview||!burnAmount||cluster!=='mainnet-beta'||busy||saleLock.current||pending||burnPending||!provider||!sign)return;
     const {row,order,tx}=burnReview;
     const active=()=>walletProvider.current===provider&&wallet===burnReview.wallet&&provider.publicKey?.toString()===wallet;
     if(!active()){setBurnReview(null);setError('The wallet changed. Review the burn again.');return;}
@@ -828,35 +833,42 @@ export default function Workbench(){
       await submitBurn(tx,{wallet,burnFeeLamports:order.burnFeeLamports},
         reviewed=>withWalletTimeout(()=>sign.call(provider,reviewed),WALLET_SIGN_MS),rpc,signature=>{
           if(!active())throw Error('The wallet changed. No burn was sent.');
-          setBurnPending({signature,wallet,source:row.address,mint:row.mint,amount:row.amount,evidenceHash:order.evidenceHash,blockhash:order.blockhash});
-          setBurnStatus('Checking the burn on Solana.');
+          const intent={signature,wallet,source:row.address,mint:row.mint,amount:row.amount,evidenceHash:order.evidenceHash,blockhash:order.blockhash};
+          setBurns(current=>({...current,[intent.wallet]:{kind:'pending',intent,status:'Checking the burn on Solana.'}}));
         });
-    }catch(e){setError(isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Burn approval cancelled. Nothing was sent.':fromErrors(e));}
+    }catch(e){if(active())setError(isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Burn approval cancelled. Nothing was sent.':fromErrors(e));}
     finally{setBurnReview(null);saleLock.current=false;setBusy(false);}
   }
   useEffect(()=>{
     if(!burnPending||busy)return;
+    const intent=burnPending;
     let stopped=false,timer:ReturnType<typeof setTimeout>|undefined;
     let checks=0;
-    async function check(intent:BurnIntent){
+    function update(state:BurnState){
+      setBurns(current=>{
+        const pending=current[intent.wallet];
+        return pending?.kind==='pending'&&pending.intent===intent?{...current,[intent.wallet]:state}:current;
+      });
+    }
+    async function check(){
       try{
         const {connectChain,readBurnReceipt}=await import('./wallet');
         const result=await withDeadline(()=>readBurnReceipt(intent,connectChain('mainnet-beta')),30000,'Solana did not respond. Check the burn status again.');
         if(stopped)return;
         if(result.kind==='pending'){
-          if(++checks<20)timer=setTimeout(()=>void check(intent),6000);
-          else setBurnStatus('Still waiting for a finalized burn receipt. Check again before trying another burn.');
+          if(++checks<20)timer=setTimeout(()=>void check(),6000);
+          else update({kind:'pending',intent,status:'Still waiting for a finalized burn receipt. Check again before trying another burn.'});
           return;
         }
-        setBurnPending(null);setBurnStatus('');
         if(result.kind==='verified'){
-          setBurnDone(result.record);setError('');
-          setScan(current=>current?.wallet===intent.wallet?{...current,rows:current.rows.filter(row=>row.address!==intent.source)}:current);
+          update({kind:'verified',record:result.record});
+          setScan(current=>current?.mode==='mainnet-readonly'&&current.wallet===intent.wallet?{...current,rows:current.rows.filter(row=>row.address!==intent.source)}:current);
           setRefreshDeposits(n=>n+1);
-        }else setError(result.kind==='failed'?'The burn failed on Solana. A network fee may have been charged.':'The burn transaction expired without being found. Check holdings before trying again.');
-      }catch(e){if(!stopped)setBurnStatus(fromErrors(e));}
+        }else update({kind:'failed',error:result.kind==='failed'?'The burn failed on Solana. A network fee may have been charged.':'The burn transaction expired without being found. Check holdings before trying again.'});
+      }catch(e){if(!stopped)update({kind:'pending',intent,status:fromErrors(e)});}
     }
-    void check(burnPending);
+    update({kind:'pending',intent,status:'Checking the burn on Solana.'});
+    void check();
     return ()=>{stopped=true;clearTimeout(timer);};
   },[burnPending,burnTick,busy]);
   // Wallet-free: the server quotes and simulates the holder's exact balance and returns no transaction.
@@ -1018,7 +1030,9 @@ export default function Workbench(){
         const tx=inspectExitSwap(order.transaction,wallet);
         await simulate(rpc,tx);
         const message=tx.message.serialize();
-        asking='sale';const signed=await withWalletTimeout(()=>provider.signVersionedTransaction!(tx),WALLET_SIGN_MS);asking=null;
+        asking='sale';setApprovingSale(true);
+        const signed=await withWalletTimeout(()=>provider.signVersionedTransaction!(tx),WALLET_SIGN_MS).finally(()=>setApprovingSale(false));
+        asking=null;
         await checkSignedV0(message,signed,wallet);
         if(walletProvider.current!==provider||provider.publicKey?.toString()!==wallet)throw Error('The connected account changed. No sale was sent.');
         const signature=signatureId(signed.signatures[0]);
@@ -1272,12 +1286,12 @@ export default function Workbench(){
   </section>;
   const reviewCluster=review&&clusterName(review.draft.cluster);
   const exitPanel=exit&&<div className="review-packet" role="region" aria-label="Mainnet sale review">{(()=>{const e=exit.order.evidence,a=exitAnswer(e,exit.order.simulation,exit.order.market),next=exitRecovery(exit),
-    stage=exitStage(exit.receiptSignature&&!exit.saleConfirmed&&!exit.receiptConfirmed?{swapSignature:exit.swapSignature}:exit),presale=stage==='review';
+    presale=!exit.swapSignature,complete=next.action==='open-receipt';
     const stop=presale?orderStop(exit.order,Date.now(),true,exit.orderAt):null,stale=stop?.code==='stale',blocked=presale&&a.verdict==='failed',override=presale&&['unknown','depends','burn'].includes(a.verdict);
     const gate=presale&&!!exit.changes?.material&&!changesSeen,shown=sold&&sold.signature===exit.receiptSignature?sold:null,name=target?.account===exit.row.address&&target.name?target.name:tokenName(exit.row,exit.order.market)||cut(exit.row.mint);
     const large=presale&&largeSale(e.quote.outLamports);
     return <>
-                    <SaleSteps stage={stage} signing={presale&&step==='review'&&busy}/>
+                    <SaleSteps recovery={presale?null:next} approving={approvingSale}/>
                     {walletStatus}
                     {noteLine(false)}
                     {connectPrompt&&!wallet&&<ConnectPrompt message={connectPrompt}>{connectButtons}</ConnectPrompt>}
@@ -1296,11 +1310,11 @@ export default function Workbench(){
                       <button type="button" className={override?'secondary':'primary'} disabled={busy||gate||(large&&!largeAck)} onClick={()=>setStep('review')}>Review sale <Icon name="arrow" size={17}/></button>}
                       <button type="button" className="text-button on-light" disabled={busy} onClick={()=>target?leaveAlone():setExit(null)}>Leave it alone</button></div>}
                     {presale&&step==='review'&&!blocked&&<ReviewSale e={e} row={exit.row} name={name} override={override} gate={gate} busy={busy} stale={stale} onBack={()=>setStep('explain')} onGo={()=>void runExit()} onRefresh={()=>void prepareExit(exit.row)}/>}
-                    {!presale&&stage!=='complete'&&<div className="sale-state" role="status"><p><strong>{next.title}</strong></p><p>{next.body}</p>
+                    {!presale&&!complete&&<div className="sale-state" role="status"><p><strong>{next.title}</strong></p><p>{next.body}</p>
                       <p>{exit.swapSignature&&<a href={explorer('tx',exit.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a>}{exit.receiptSignature&&<> · <a href={explorer('tx',exit.receiptSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Saved receipt</a></>} Saved in this browser until the receipt is confirmed, so a reload can finish it.</p>
                       <div className="row-actions">{next.action==='sign-receipt'?wallet===e.wallet&&activeProvider?<button type="button" className="primary" disabled={busy} onClick={()=>void runExit()}>{next.label} <Icon name="arrow" size={17}/></button>:wallet?<button type="button" className="secondary" disabled={busy} onClick={()=>void reconnect()}>Reconnect wallet</button>:connectButtons:
                         <button type="button" className="primary" disabled={busy} onClick={()=>void checkExitStatus(exit,e.wallet)}>{next.label} <Icon name="arrow" size={17}/></button>}</div></div>}
-                    {stage==='complete'&&<>
+                    {complete&&<>
                       <p role="status"><Icon name="check" size={15}/> {exit.closeStatus==='closed-by-swap'?'Sale confirmed. Token account closed by the swap.':'Sold and closed, confirmed on Mainnet.'} <a href={explorer('tx',exit.swapSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Sale</a> · <a href={explorer('tx',exit.receiptSignature!,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt</a> · <a href={'/receipts?signature='+encodeURIComponent(exit.receiptSignature!)}>Open it in the receipt lookup</a>. The lookup reads finalized transactions, usually about a minute later.</p>
                       {shown?.record?<ReceiptView r={shown.record.record} evidenceOk={shown.record.evidenceOk} name={name} href={format=>reportHref({cluster:'mainnet-beta',signature:exit.receiptSignature!},format)}/>:
                         <div className="sale-state" role="status"><p>{sold?.error||'Reading what actually happened from the finalized transactions. This usually takes about a minute.'}</p><div className="row-actions"><button type="button" className="secondary" disabled={sold?.waiting} onClick={()=>setSoldTick(t=>t+1)}>Check again</button></div></div>}
@@ -1376,7 +1390,8 @@ export default function Workbench(){
         {mode==='mainnet'&&burnDone&&<div className="notice" role="status"><Icon name="check" size={17}/><div><strong>Burn receipt verified</strong>
           <p>{cut(burnDone.mint)} · {sols(burnDone.depositReturnedLamports)} deposit returned · {sols(burnDone.burn.feeLamports)} network fee</p>
           <p>Finalized wallet change after fees {signedSols(burnDone.netSolChangeLamports)}. <a href={'/receipts?signature='+encodeURIComponent(burnDone.signature)}>View disposal receipt &amp; exports</a></p></div></div>}
-        {mode==='mainnet'&&burnPending&&<div className="notice" role="status"><Icon name="external" size={17}/><span>{burnStatus} <a href={explorer('tx',burnPending.signature,'mainnet-beta')} target="_blank" rel="noreferrer">View burn signature</a>. <button type="button" className="inline-btn" disabled={busy} onClick={()=>{setBurnStatus('Checking the burn on Solana.');setBurnTick(t=>t+1);}}>Check burn status</button></span></div>}
+        {burn?.kind==='pending'&&<div className="notice" role="status"><Icon name="external" size={17}/><span>{burn.status} <a href={explorer('tx',burn.intent.signature,'mainnet-beta')} target="_blank" rel="noreferrer">View burn signature</a>. <button type="button" className="inline-btn" disabled={busy} onClick={()=>setBurnTick(t=>t+1)}>Check burn status</button></span></div>}
+        {burn?.kind==='failed'&&<div className="notice warning" role="alert"><Icon name="info" size={17}/><span>{burn.error}</span></div>}
         {error&&<div className="notice warning" role="alert"><Icon name="info" size={17}/><span>{error}</span></div>}
         {mode==='address'&&reviewNote&&<div className="notice" role="status"><Icon name="check" size={17}/><span>{reviewNote}</span></div>}
         {pending&&<div className="notice" role="status"><Icon name="external" size={17}/><span><a href={explorer('tx',pending.signature,pending.cluster)} target="_blank" rel="noreferrer">Check {clusterName(pending.cluster)} transaction</a>. The remaining holdings were not signed or sent. <button className="inline-btn" type="button" disabled={busy} onClick={()=>void recheck()}>Recheck finalization</button></span></div>}
@@ -1476,14 +1491,14 @@ export default function Workbench(){
         <p className="mainnet-warning"><strong>This is irreversible.</strong> You will permanently destroy the full balance and close its token account on Mainnet.</p>
         <dl>
           <div><dt>Token</dt><dd><TokenLabel row={burnReview.row} market={burnReview.order.market}/></dd></div>
-          <div><dt>Full balance</dt><dd>{units(burnReview.row.amount,burnReview.row.decimals)}</dd></div>
+          <div><dt>Full balance</dt><dd>{burnAmount??'Could not verify the full balance'}</dd></div>
           <div><dt>Expected account deposit returned</dt><dd>{sols(burnReview.order.accountDepositLamports)}</dd></div>
           <div><dt>Estimated network fee</dt><dd>{sols(burnReview.order.burnFeeLamports)}</dd></div>
           <div className="net"><dt>Expected wallet change after fees</dt><dd>{signedSols(BigInt(burnReview.order.accountDepositLamports)-BigInt(burnReview.order.burnFeeLamports))}</dd></div>
         </dl>
         <p className="fine">A network fee can apply even if the burn fails. One wallet approval covers the burn, account closure and receipt.</p>
         <div className="row-actions"><button type="button" className="secondary" autoFocus disabled={busy} onClick={()=>setBurnReview(null)}>Cancel</button>
-          <button type="button" className="primary" disabled={busy} onClick={()=>void burnHolding()}>{busy?'Checking burn…':'Approve burn in wallet'}</button></div>
+          <button type="button" className="primary" disabled={busy||!burnAmount} onClick={()=>void burnHolding()}>{busy?'Checking burn…':'Approve burn in wallet'}</button></div>
       </div>}
     </dialog>
     <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!saleLock.current)setReview(null);}}>
