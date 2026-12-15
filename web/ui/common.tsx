@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import type {ReactNode} from 'react';
 import {Icon} from './icons';
 import {cut,units,sols,explorer} from './model';
-import {isWalletCancel,receiptBreakdown,receiptLines,receiptFile,evidenceDeposit} from './journey';
+import {isWalletCancel,receiptBreakdown,receiptLines,receiptFile} from './journey';
 import type {BurnRecordData,ExitRecordData} from './journey';
 import {receiptCardModel,renderCard,cardStrings} from './share-card';
 import type {CardModel} from './share-card';
@@ -17,8 +17,7 @@ export const sig=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 export const signedSols=(x:bigint|string)=>BigInt(x)>0n?'+'+sols(x):sols(x);
 export const utc=(at:string|null|undefined)=>at?at.slice(0,16).replace('T',' ')+' UTC':'time unknown';
 export const dollars=(x:string|null|undefined)=>{const n=Number(x);return x==null||!Number.isFinite(n)?'unknown':n===0?'$0':n<0.01?'<$0.01':'$'+n.toLocaleString('en-US',{maximumFractionDigits:2});};
-export type ExitRecord={kind:'jupiter-exit';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;evidence:Record<string,unknown>|null;evidenceState:'matched'|'not-found'|'not-archived';closeStatus?:'closed-by-swap';closeDestination?:string;
-  swap:ExitRecordData['swap'];close:{feeLamports:string;solChangeLamports:string;at:string|null};netSolChangeLamports:string};
+export type ExitRecord=ExitRecordData&{evidence:Record<string,unknown>|null;evidenceState:'matched'|'not-found'|'not-archived'};
 export type BurnRecord=BurnRecordData&{evidence:Record<string,unknown>|null;evidenceState:'matched'|'not-found'|'not-archived'};
 export function BurnReceiptView({r,evidenceOk,href}:{r:BurnRecord;evidenceOk:boolean|null;href:(format:'csv'|'pdf'|'json'|'8949-csv'|'8949-pdf')=>string}){
   return <div className="receipt-view" role="region" aria-label="Burn receipt">
@@ -39,16 +38,16 @@ export function VerdictLines({headline,amount,certainty,tone}:{headline:string;a
   return <div className="verdict-lines"><p className={'fee-answer '+tone}>{headline}</p><p><strong>{amount}</strong></p><p>{certainty}</p></div>;
 }
 export function ExitRecordView({r,evidenceOk,href}:{r:ExitRecord;evidenceOk:boolean|null;href:(format:'csv'|'pdf'|'json')=>string}){
-  const refund=BigInt(r.close.solChangeLamports)+BigInt(r.close.feeLamports),closedBySwap=r.closeStatus==='closed-by-swap';
+  const receiptBeforeFee=BigInt(r.close.solChangeLamports)+BigInt(r.close.feeLamports),closedBySwap=r.closeStatus==='closed-by-swap';
   return <div className="exit-record">
-    <p><strong>Sold and closed on Mainnet, finalized</strong> · {units(r.amount,0)} raw units of <a href={explorer('address',r.mint,'mainnet-beta')} target="_blank" rel="noreferrer">{cut(r.mint)}</a> from account {cut(r.source)}</p>
+    <p><strong>Finalized transactions on Mainnet</strong> · {units(r.amount,0)} raw units of <a href={explorer('address',r.mint,'mainnet-beta')} target="_blank" rel="noreferrer">{cut(r.mint)}</a> from account {cut(r.source)}</p>
     {closedBySwap&&<p>Token account closed by the swap.{r.closeDestination&&r.closeDestination!==r.wallet?' The account deposit went to '+cut(r.closeDestination)+'.':''}</p>}
-    <dl><div><dt>Sale, {utc(r.swap.at)}: wallet SOL change, fee included</dt><dd>{signedSols(r.swap.solChangeLamports)}</dd></div><div><dt>Sale fee</dt><dd>{sols(r.swap.feeLamports)}</dd></div>
-      <div><dt>Receipt, {utc(r.close.at)}: {closedBySwap?'wallet SOL change, fee included':'SOL returned before its fee'}</dt><dd>{signedSols(closedBySwap?r.close.solChangeLamports:refund)}</dd></div><div><dt>Receipt fee</dt><dd>{sols(r.close.feeLamports)}</dd></div>
+    <dl><div><dt>Swap, {utc(r.swap.at)}: wallet SOL change, fee included</dt><dd>{signedSols(r.swap.solChangeLamports)}</dd></div><div><dt>Swap fee</dt><dd>{sols(r.swap.feeLamports)}</dd></div>
+      <div><dt>Receipt, {utc(r.close.at)}: {closedBySwap?'wallet SOL change, fee included':'wallet SOL change before its fee'}</dt><dd>{signedSols(closedBySwap?r.close.solChangeLamports:receiptBeforeFee)}</dd></div><div><dt>Receipt fee</dt><dd>{sols(r.close.feeLamports)}</dd></div>
       <div className="net"><dt>Net change in the wallet across both</dt><dd>{signedSols(r.netSolChangeLamports)}</dd></div></dl>
-    <p className="fine">These are the wallet&apos;s observed SOL balance changes in each transaction. {closedBySwap?'The receipt records the sale and its evidence hash. Any deposit returned to this wallet is included in the sale change.':'The returned SOL is mostly the account deposit; anything else that moved in the same transaction is included.'}</p>
+    <p className="fine">These amounts show how the wallet&apos;s SOL balance changed in the swap and receipt.</p>
     <p className="hash">Evidence hash in the memo: {r.evidenceHash}. {evidenceOk===true?<>It matches the <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">stored pre-sale evidence</a>.</>:evidenceOk===false?'The stored evidence does not match this hash.':r.evidenceState==='not-found'?'No stored copy was found, or storage could not be reached. Compare it with the evidence JSON saved before the sale.':'This server does not archive evidence. Compare it with the evidence JSON saved before the sale.'}</p>
-    <p><a href={explorer('tx',r.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction <Icon name="external" size={12}/></a> · <a href={explorer('tx',r.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt transaction <Icon name="external" size={12}/></a></p>
+    <p><a href={explorer('tx',r.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Swap transaction <Icon name="external" size={12}/></a> · <a href={explorer('tx',r.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt transaction <Icon name="external" size={12}/></a></p>
     <div className="report-actions"><a className="secondary" href={href('csv')} download>Exit record CSV</a><a className="secondary" href={href('pdf')} download>Exit record PDF</a><a className="secondary" href={href('json')} target="_blank" rel="noreferrer">Exit record JSON</a></div>
   </div>;
 }
@@ -78,20 +77,21 @@ export function ShareImage({label,intro,file,build,signatureOption}:{label:strin
 }
 // What actually happened, read from the finalized transactions. Opens from a signature alone, with no wallet.
 export function ReceiptView({r,evidenceOk,href,name}:{r:ExitRecord;evidenceOk:boolean|null;href:(format:'csv'|'pdf'|'json')=>string;name?:string|null}){
-  const data=r as unknown as ExitRecordData,b=receiptBreakdown(data,evidenceDeposit(r,evidenceOk)),lines=receiptLines(b);
+  const b=receiptBreakdown(r.swap.proceedsLamports===undefined?{...r,swap:{...r.swap,proceedsLamports:null}}:r);
+  const lines=receiptLines(b),saleKnown=b.received!==null;
   function save(){
-    const url=URL.createObjectURL(new Blob([JSON.stringify(receiptFile(data,b),null,2)],{type:'application/json'}));
+    const url=URL.createObjectURL(new Blob([JSON.stringify(receiptFile(r,b),null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='last-bid-receipt-'+r.signature.slice(0,8)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
   }
-  return <div className="receipt-view" role="region" aria-label="Sale receipt">
-    <p className="receipt-state"><Icon name="check" size={18}/> <strong>Sale confirmed</strong></p>
-    <p className="receipt-token">{name??'Token '+cut(r.mint)} · sold on {utc(r.swap.at)}</p>
+  return <div className="receipt-view" role="region" aria-label={saleKnown?'Sale receipt':'Finalized receipt'}>
+    <p className="receipt-state"><Icon name="check" size={18}/> <strong>{saleKnown?'Sale confirmed':'Finalized receipt'}</strong></p>
+    <p className="receipt-token">{name??'Token '+cut(r.mint)} · {saleKnown?'sold on':'swap'} {utc(r.swap.at)}</p>
     <dl className="receipt-lines">{lines.map(l=><div key={l.label} className={l.kind==='total'?'net':undefined}><dt>{l.label}</dt><dd>{l.value}</dd></div>)}</dl>
-    <p className="fine">{b.note} These are the wallet&apos;s observed SOL changes in the two finalized transactions{b.closedBySwap&&b.depositTo==='wallet'&&b.received!==null?', except the split between sale and deposit, which uses the deposit recorded before the sale.':', not an estimate.'}</p>
+    <p className="fine">{b.note} The total is the wallet&apos;s observed SOL change across both finalized transactions.</p>
     <p>Confirmed on Solana. <a href={explorer('tx',r.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">View transaction <Icon name="external" size={12}/></a> · <a href={explorer('tx',r.signature,'mainnet-beta')} target="_blank" rel="noreferrer">View receipt transaction <Icon name="external" size={12}/></a></p>
     <div className="row-actions"><button type="button" className="secondary" onClick={save}><Icon name="file" size={16}/> Save receipt</button></div>
     <ShareImage label="Share proof" file="last-bid-receipt.png" signatureOption="Include the transaction signature in the image"
-      intro={<p className="fine">The image shows what the sale returned. It has no wallet address, no token account and, unless you tick the box, no signature. Solana transactions are public: anyone with a signature can look up the wallet behind it. Nothing is uploaded, and the image is only made when you press Create image.</p>}
+      intro={<p className="fine">The image shows the wallet change and verified amounts. It has no wallet address, no token account and, unless you tick the box, no signature. Solana transactions are public: anyone with a signature can look up the wallet behind it. Nothing is uploaded, and the image is only made when you press Create image.</p>}
       build={withSignature=>receiptCardModel(b,{at:r.swap.at,signature:withSignature?r.swapSignature:null})}/>
     <details className="verdict-details"><summary>Exact records and exports</summary><ExitRecordView r={r} evidenceOk={evidenceOk} href={href}/></details>
   </div>;

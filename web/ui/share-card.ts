@@ -22,17 +22,21 @@ export function checkCardModel(x:{unpriced:number;clear:number;uncertain:number;
     dateLine:(x.recorded?'Recorded ':'Checked ')+checkDate(x.at),attribution:'Powered by CoinGecko API',
     note:'A simulation is not a sale. Nothing was signed or sent.'};
 }
-// A confirmed sale. The signature is added only when the user ticks the box, and never the wallet address.
+// A finalized receipt. The signature is added only when the user ticks the box, and never the wallet address.
 export function receiptCardModel(b:Breakdown,x:{at:string|null;signature?:string|null}):CardModel{
+  const saleKnown=b.received!==null;
   const received=b.received!==null?'Received from the sale '+sols(b.received):
-    b.saleAndDeposit!==null?'Received from the sale and deposit '+sols(b.saleAndDeposit):'Sale proceeds unknown: other refunds could not be verified';
-  const detail=[received,'Transaction fees '+sols(b.fees),
-    b.depositReturned!==null?'Account deposit returned '+(b.depositTo==='other'?'elsewhere':sols(b.depositReturned)):'Account deposit returned inside the swap'];
+    b.saleAndDeposit!==null?'Received from the sale and deposit '+sols(b.saleAndDeposit):'Sale proceeds unknown';
+  const detail=[received,'Transaction fees \u2212'+sols(b.fees)];
+  if(b.depositReturned!==null)detail.push('Account deposit returned '+(b.depositTo==='other'?'elsewhere':sols(b.depositReturned)));
+  else if(b.saleAndDeposit===null)detail.push('Account deposit return unknown');
   if(b.otherRefund!==null&&b.otherRefund>0n)detail.push((b.otherRefundPump?'pump.fun volume account refund ':'Other account refund ')+sols(b.otherRefund));
+  if(b.otherDeposit!==null&&b.otherDeposit>0n)detail.push('Deposit paid into another account \u2212'+sols(b.otherDeposit));
+  if(b.unattributed!==null&&b.unattributed!==0n)detail.push('Unattributed wallet change '+(b.unattributed>0n?'+':'')+sols(b.unattributed));
   if(x.signature)detail.push('Transaction '+x.signature);
-  return {kind:'receipt',eyebrow:'LAST BID \u00b7 SALE CONFIRMED',headline:['A real sale, confirmed on Solana.'],figureLabel:'Total wallet change',
+  return {kind:'receipt',eyebrow:'LAST BID \u00b7 RECEIPT',headline:[saleKnown?'A real sale, confirmed on Solana.':'Finalized receipt on Solana.'],figureLabel:'Total wallet change',
     figure:(b.total>0n?'+':'')+sols(b.total),detail,dateLine:'Confirmed '+day(x.at),attribution:null,
-    note:'Observed from the transaction. No wallet address is shown.'};
+    note:'Observed from finalized transactions. No wallet address is shown.'};
 }
 // Every string the card will draw, so privacy can be checked without a canvas.
 export const cardStrings=(m:CardModel)=>[m.eyebrow,...m.headline,m.figureLabel,m.figure,...m.detail,m.dateLine,...(m.attribution?[m.attribution]:[]),m.note];
@@ -77,6 +81,10 @@ export function drawCard(ctx:Ctx,m:CardModel){
     fontSize=f;step=s;ctx.font='500 '+f+'px '+FONT;
     lines=m.detail.flatMap(d=>wrap(ctx,d,inner));
     if(y+step*(lines.length-1)<=limit)break;
+  }
+  if(y+step*(lines.length-1)>limit){
+    step=22;
+    y=limit-step*(lines.length-1);
   }
   ctx.font='500 '+fontSize+'px '+FONT;
   for(const l of lines){ctx.fillText(l,pad,y);y+=step;}

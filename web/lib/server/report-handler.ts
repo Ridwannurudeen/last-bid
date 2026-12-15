@@ -1,9 +1,9 @@
 import {MarketSources,referenceInputs} from './report-sources.ts';
 import {exitFiatInput} from './exit-fiat.ts';
-import {createRecord,exitReport,exitReportCsv,exitReportPdf,exitReportRecord,exitWorksheetCsv,exitWorksheetPdf,reportCsv,validAcquisitionDate} from '../../../src/report.ts';
+import {createRecord,exitReport,exitReportCsv,exitReportPdf,exitReportRecord,exitWorksheetCsv,exitWorksheetPdf,parseIso,reportCsv,validAcquisitionDate} from '../../../src/report.ts';
 import type {ChainReceipt,Currency,DisposalReceipt,Report,ReportCluster,UserBasisInput} from '../../../src/report.ts';
-import {hash,pubkey,raw} from '../../../src/core.ts';
-import {ExitLookupError} from './exit.ts';
+import {pubkey,raw} from '../../../src/core.ts';
+import {ExitLookupError,verifyReceiptEvidence} from './exit.ts';
 import {reportPdf} from '../../../src/report-pdf.ts';
 import {boundedBody} from './market.ts';
 
@@ -12,6 +12,9 @@ const SIG=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 export const MAX_PACKET_SIGNATURES=50;
 // Includes 50 88-character signatures and their 50 basis entries with 20-digit amounts.
 const REPORT_BODY_BYTES=16*1024;
+const REPORT_TIMEOUT_MS=50_000;
+const EVIDENCE_TIMEOUT_MS=14_000;
+const EVIDENCE_CONCURRENCY=8;
 const err=(error:string,status:number,code?:string)=>Response.json({error,code},{status,headers});
 const invalidDate=(error:string)=>err(error,400,'invalid-acquisition-date');
 
@@ -24,26 +27,53 @@ function parseUserBasisMap(input:unknown,signatures:string[]):Record<string,User
     const item=v as Record<string,unknown>;
     if((item.currency!=='usd'&&item.currency!=='eur'&&item.currency!=='gbp')||!raw(item.micros))continue;
     const acquiredAt=item.acquiredAt??null;
-    if(acquiredAt!==null&&!validAcquisitionDate(acquiredAt,null))return null;
+    if(acquiredAt!==null&&(typeof acquiredAt!=='string'||parseIso(acquiredAt+'T00:00:00Z')===null))return null;
     out[k]={micros:item.micros,currency:item.currency,acquiredAt};
   }
   return out;
 }
 
 type ReportDeps={
-  confirmedReceipts?:(signature:string,cluster:ReportCluster)=>Promise<ChainReceipt[]|null>;
-  confirmedReceipt?:(signature:string,cluster:ReportCluster)=>Promise<ChainReceipt|null>;
-  getEvidence:(id:string)=>Promise<unknown>;
-  newMarket?:()=>MarketSources;
-  exits?:{read:(signature:string)=>Promise<DisposalReceipt>;durable:()=>boolean};
+  confirmedReceipts?:(signature:string,cluster:ReportCluster,signal:AbortSignal)=>Promise<ChainReceipt[]|null>;
+  confirmedReceipt?:(signature:string,cluster:ReportCluster,signal:AbortSignal)=>Promise<ChainReceipt|null>;
+  getEvidence:(id:string,signal:AbortSignal)=>Promise<unknown>;
+  newMarket?:(signal:AbortSignal)=>MarketSources;
+  exits?:{
+    read:(signature:string,signal:AbortSignal)=>Promise<DisposalReceipt>;
+    rpc?:(method:string,params:unknown[],signal:AbortSignal)=>Promise<unknown>;
+    durable:()=>boolean;
+  };
 };
+
+async function mapEvidence<T,U>(items:T[],read:(item:T)=>Promise<U>){
+  const pending=items.entries();
+  const results:U[]=[];
+  await Promise.all(Array.from({length:Math.min(EVIDENCE_CONCURRENCY,items.length)},async()=>{
+    for(const [index,item] of pending)results[index]=await read(item);
+  }));
+  return results;
+}
+
+async function loadEvidence(ids:string[],read:ReportDeps['getEvidence'],signal:AbortSignal){
+  const results=await mapEvidence([...new Set(ids)],async id=>{
+    let stored:unknown=null;
+    if(!signal.aborted){
+      try{stored=await read(id,signal);}
+      catch{/* Optional archive data is unavailable for this record. */}
+    }
+    return [id,signal.aborted?null:stored] as const;
+  });
+  return new Map(results);
+}
+
 export function reportHandler(deps:ReportDeps){
 let active=0;
 return async function HANDLE(req:Request){
+  const signal=AbortSignal.any([req.signal,AbortSignal.timeout(REPORT_TIMEOUT_MS)]);
   let signatures:string[]=[],source:string|null=null,givenCluster:string|null=null,currency='usd',format='json';
   let useEstimate=false,includeDownloads=false,basisInput:unknown;
   if(req.method==='POST'){
-    const body=await boundedBody(req,REPORT_BODY_BYTES);
+    const body=await boundedBody(req,REPORT_BODY_BYTES,signal);
     if(!body||typeof body!=='object')return err('Invalid report request body.',400);
     signatures=Array.isArray(body.signatures)&&body.signatures.every((s:unknown):s is string=>typeof s==='string')?body.signatures:[];
     source=typeof body.source==='string'?body.source:null;
@@ -82,7 +112,7 @@ return async function HANDLE(req:Request){
       const exits=deps.exits;
       let found:(DisposalReceipt|null)[];
       try {
-        found=await Promise.all(signatures.map(s=>exits.read(s).catch(e=>{if(e instanceof ExitLookupError&&e.code!=='invalid')return null;throw e;})));
+        found=await Promise.all(signatures.map(s=>exits.read(s,signal).catch(e=>{if(e instanceof ExitLookupError&&e.code!=='invalid')return null;throw e;})));
       } catch(e){return e instanceof ExitLookupError?err(e.message,409):err('Solana could not be reached to read this receipt. Try again shortly.',503);}
       const disposals=found.filter(r=>r!==null);
       if(disposals.length){
@@ -93,27 +123,32 @@ return async function HANDLE(req:Request){
         if(new Set(identities).size!==identities.length)return err('Multiple receipts refer to the same disposal. Include one receipt for each disposal.',409);
         for(const r of disposals){
           const date=userBasisMap[r.signature]?.acquiredAt;
-          if(date&&!validAcquisitionDate(date,r.kind==='jupiter-exit'?r.swap.at:r.burn.at))
-            return invalidDate('The acquisition date must be on or before the disposal date.');
+          const saleAt=r.kind==='jupiter-exit'?r.swap.at:r.burn.at;
+          const receiptAt=r.kind==='jupiter-exit'?r.close.at:r.burn.at;
+          if(date&&!validAcquisitionDate(date,saleAt??receiptAt))
+            return invalidDate(saleAt?'The acquisition date must be on or before the disposal date.':
+              receiptAt?'The acquisition date must be on or before the receipt date.':'The acquisition date cannot be in the future.');
         }
-        const market=deps.newMarket?.()??new MarketSources();
+        const evidenceSignal=AbortSignal.any([signal,AbortSignal.timeout(EVIDENCE_TIMEOUT_MS)]);
+        const archive=await loadEvidence(disposals.map(r=>r.evidenceHash),deps.getEvidence,evidenceSignal);
+        const verified=await mapEvidence(disposals,r=>verifyReceiptEvidence(r,archive.get(r.evidenceHash),{
+          rpc:async(method,params)=>{
+            evidenceSignal.throwIfAborted();
+            return exits.rpc?.(method,params,evidenceSignal);
+          },
+        }));
+        let missingArchive:'not-found'|'not-archived'='not-found';
+        try{if(!exits.durable())missingArchive='not-archived';}
+        catch{/* The archive could not be reached. */}
+        const market=deps.newMarket?.(signal)??new MarketSources(undefined,undefined,undefined,signal);
         const records=[];
-        for(const r of disposals){
-          const stored=await deps.getEvidence(r.evidenceHash).catch(()=>null);
-          const order=stored&&typeof stored==='object'?stored as Record<string,unknown>:null;
-          const quote=order?.quote;
-          const isExitOrder=r.kind==='jupiter-exit'&&order?.schema==='last-bid-exit/1'&&order.mode==='mainnet-readonly'&&
-            order.wallet===r.wallet&&order.source===r.source&&order.mint===r.mint&&order.amount===r.amount&&
-            !!quote&&typeof quote==='object'&&'venue' in quote&&quote.venue==='jupiter'&&hash(order)===r.evidenceHash;
-          const isBurnOrder=r.kind==='last-bid-burn'&&order?.schema==='last-bid-burn/1'&&order.mode==='mainnet-readonly'&&
-            order.wallet===r.wallet&&order.source===r.source&&order.mint===r.mint&&order.amount===r.amount&&
-            hash(order)===r.evidenceHash;
-          const matched=isExitOrder||isBurnOrder;
-          const fiat=await exitFiatInput(r,matched?order:null,market,currency as Currency,{
+        for(const [i,r] of disposals.entries()){
+          const {evidence,orderMessageState}=verified[i];
+          const fiat=await exitFiatInput(r,evidence,market,currency as Currency,{
             userBasis:userBasisMap[r.signature]??null,
             useEstimate,
           });
-          records.push(exitReportRecord(r,stored,matched?'matched':exits.durable()?'not-found':'not-archived',fiat));
+          records.push(exitReportRecord(r,evidence,evidence?'matched':missingArchive,fiat,orderMessageState));
         }
         const report=exitReport(records,currency as Currency);
         const ext=format.endsWith('csv')?'csv':format.endsWith('pdf')?'pdf':'json';
@@ -137,8 +172,8 @@ return async function HANDLE(req:Request){
     let settlements:(ChainReceipt[]|null)[];
     try {
       settlements=await Promise.all(signatures.map(async s=>{
-        if(deps.confirmedReceipts)return deps.confirmedReceipts(s,cluster);
-        const row=await deps.confirmedReceipt?.(s,cluster);
+        if(deps.confirmedReceipts)return deps.confirmedReceipts(s,cluster,signal);
+        const row=await deps.confirmedReceipt?.(s,cluster,signal);
         return row?[row]:null;
       }));
     } catch { return err('Unable to verify the requested Last Bid settlement on the selected cluster.',409); }
@@ -147,11 +182,13 @@ return async function HANDLE(req:Request){
     if(!results.length)return err('No finalized sale for the requested source.',404);
     if(new Set(results.map(r=>r.signature+':'+r.source)).size!==results.length)return err('Duplicate source receipt.',409);
     if(new Set(results.map(r=>r.wallet)).size!==1)return err('A combined report must contain one wallet only.',400);
-    const market=deps.newMarket?.()??new MarketSources();
+    const evidenceSignal=AbortSignal.any([signal,AbortSignal.timeout(EVIDENCE_TIMEOUT_MS)]);
+    const archive=await loadEvidence(results.map(r=>r.evidenceHash),deps.getEvidence,evidenceSignal);
+    const market=deps.newMarket?.(signal)??new MarketSources(undefined,undefined,undefined,signal);
     const records=[];
     // Deterministic allocation of the bounded data call budget; do not race rows against one another.
     for(const receipt of results){
-      const rawEv=await deps.getEvidence(receipt.evidenceHash).catch(()=>null);
+      const rawEv=archive.get(receipt.evidenceHash);
       const {evidence,price,fx,marketContext}=await referenceInputs(receipt,rawEv,market,currency as Currency);
       records.push(createRecord(receipt,evidence,price,currency as Currency,fx,marketContext));
     }

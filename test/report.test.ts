@@ -202,11 +202,14 @@ test('grouped report keeps both sales and attributes the packet fee only once',a
 // A Jupiter exit read from its closing receipt (exitRecord output). Synthetic values only.
 const exitSig='4'.repeat(88),swapSig='5'.repeat(88),laterSig='6'.repeat(88),laterSwap='7'.repeat(88);
 const exitEvidence={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet:signer,source:SOL,mint:USDC,amount:'1000',quote:{venue:'jupiter'}};
+const exitSwap={feeLamports:'5029',solChangeLamports:'34971',at:'2026-12-11T11:59:50.000Z',
+  proceedsLamports:'40000',otherRefundLamports:'0',otherRefundPump:false,otherDepositLamports:'0'};
+const exitClose={feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z',sourceDepositLamports:'2039280'};
 const exitRead=(over:Record<string,unknown>={})=>({kind:'jupiter-exit' as const,cluster:'mainnet-beta' as const,signature:exitSig,swapSignature:swapSig,wallet:signer,source:SOL,mint:USDC,amount:'1000',
-  evidenceHash:hash(exitEvidence),swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2026-12-11T11:59:50.000Z'},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2069251',...over});
+  evidenceHash:hash(exitEvidence),swap:exitSwap,close:exitClose,netSolChangeLamports:'2069251',...over});
 const csvRows=(text:string)=>text.trim().split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"/g)].map(m=>m[1].replaceAll('""','"')));
 
-test('exit receipts export as a Jupiter sale with the same numbers in JSON, CSV and PDF, and the program reader is untouched',async()=>{
+test('exit receipts keep archive evidence and unsupported proceeds separate across JSON, CSV and PDF',async()=>{
   const {reportHandler}=await import('../web/lib/server/report-handler.ts');
   const {ExitLookupError}=await import('../web/lib/server/exit.ts');
   const later=exitRead({signature:laterSig,swapSignature:laterSwap,evidenceHash:'e'.repeat(64),swap:{feeLamports:'6000',solChangeLamports:'-12000',at:null},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-12T08:00:00.000Z'},netSolChangeLamports:'2022280'});
@@ -224,11 +227,12 @@ test('exit receipts export as a Jupiter sale with the same numbers in JSON, CSV 
   assert.equal(j.records.length,2);
   const [a,b]=j.records;
   assert.equal(a.kind,'jupiter-exit');
-  assert.equal(a.label,'Jupiter sale (order evidence matched)');
-  assert.equal(b.label,'Swap (venue not verified)');
+  assert.equal(a.label,'Swap (venue not verified)');
+  assert.equal(b.label,'Finalized swap receipt (sale proceeds unverified)');
+  assert.equal(a.orderMessageState,'unbound');
   assert.deepEqual([a.evidenceState,b.evidenceState],['matched','not-found']);
   assert.deepEqual(a.evidence,exitEvidence);assert.equal(b.evidence,null);
-  assert.deepEqual({sale:a.sale,receipt:a.receipt,net:a.netSolChangeLamports},{sale:{signature:swapSig,at:'2026-12-11T11:59:50.000Z',solChangeLamports:'34971',feeLamports:'5029'},
+  assert.deepEqual({sale:a.sale,receipt:a.receipt,net:a.netSolChangeLamports},{sale:{signature:swapSig,at:'2026-12-11T11:59:50.000Z',solChangeLamports:'34971',feeLamports:'5029',otherRefundLamports:'0',otherRefundPump:false},
     receipt:{signature:exitSig,at:'2026-12-11T12:00:00.000Z',solChangeLamports:'2034280',feeLamports:'5000'},net:'2069251'});
   const csv=await get(new Request(url+'&format=csv'));
   assert.match(csv.headers.get('content-disposition')!,/exit-record\.csv/);
@@ -297,8 +301,9 @@ test('mainnet disposal exports compute CoinGecko fiat lines, packet totals, unav
   const sig2='8'.repeat(88),swap2='9'.repeat(88);
   const evWithBasis={...exitEvidence,accountDepositLamports:'2039280',costBasis:{confirmedPurchase:{source:'rpc_derived',sourceAccount:SOL,signature,amount:'1000',usdMicros:'50000'}}};
   const evNoBasis={...exitEvidence,accountDepositLamports:'2039280',costBasis:{walletEstimate:{amount:'1000',costMicros:'40000',lots:[{amount:'1000'}]}}};
-  const r1=exitRead({evidenceHash:hash(evWithBasis),swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2026-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false}});
-  const r2=exitRead({signature:sig2,swapSignature:swap2,evidenceHash:hash(evNoBasis),swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'});
+  const r1=exitRead({evidenceHash:hash(evWithBasis)});
+  const r2=exitRead({signature:sig2,swapSignature:swap2,evidenceHash:hash(evNoBasis),
+    swap:{...exitSwap,feeLamports:'5000',solChangeLamports:'100000',proceedsLamports:'105000'},netSolChangeLamports:'2134280'});
   const reads=new Map([[exitSig,r1],[sig2,r2]]);
   const evStore=new Map([[hash(evWithBasis),evWithBasis],[hash(evNoBasis),evNoBasis]]);
   const cgSale=Date.parse('2026-12-11T11:55:00.000Z'),cgClose=Date.parse('2026-12-11T12:00:00.000Z');
@@ -373,8 +378,7 @@ test('burn disposal records, user-entered/estimate cost basis, and Form 8949-sty
     costBasis:{walletEstimate:{amount:'1000',costMicros:'40000',acquisitionDate:'2026-01-15',lots:[{amount:'1000'}]}}};
   const sig2='6'.repeat(88);
   const saleRec=exitRead({signature:sig2,swapSignature:'7'.repeat(88),evidenceHash:hash(evWithEstimate),
-    swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false},
-    close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'});
+    swap:{...exitSwap,feeLamports:'5000',solChangeLamports:'100000',proceedsLamports:'105000'},netSolChangeLamports:'2134280'});
   const reads=new Map<string,any>([[burnSig,burnRec],[sig2,saleRec]]);
   const evStore=new Map<string,any>([[hash(burnEvidence),burnEvidence],[hash(evWithEstimate),evWithEstimate]]);
   const cgTime=Date.parse('2026-12-11T11:55:00.000Z');
@@ -421,11 +425,11 @@ test('export-time CoinGecko walletEstimate populates estimate basis without over
   const evA={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet,source,mint,amount:'1000',quote:{venue:'jupiter'}};
   const evB={...evA,accountDepositLamports:'2039280',costBasis:{confirmedPurchase:{sourceAccount:source,amount:'1000',usdMicros:'120000',signature:buySig}}};
   const recA={...exitRead({signature:sigA,evidenceHash:hash(evA),
-    swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T12:00:00.000Z',otherRefundLamports:'0',otherRefundPump:false},
-    close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'}),decimals:3};
+    swap:{...exitSwap,feeLamports:'5000',solChangeLamports:'100000',proceedsLamports:'105000',at:exitClose.at},
+    netSolChangeLamports:'2134280'}),decimals:3};
   const recB={...exitRead({signature:sigB,swapSignature:'d'.repeat(88),evidenceHash:hash(evB),
-    swap:{feeLamports:'5000',solChangeLamports:'100000',at:'2026-12-11T12:00:00.000Z',otherRefundLamports:'0',otherRefundPump:false},
-    close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2134280'}),decimals:3};
+    swap:{...exitSwap,feeLamports:'5000',solChangeLamports:'100000',proceedsLamports:'105000',at:exitClose.at},
+    netSolChangeLamports:'2134280'}),decimals:3};
   const cgTime=Date.parse('2026-12-11T11:55:00.000Z');
   const buyTime='2026-12-01T10:00:00.000Z';
   const fxTime=Date.parse('2026-12-01T00:00:00.000Z');

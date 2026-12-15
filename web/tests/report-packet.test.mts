@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {PublicKey,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
+import {hash} from '../../src/core.ts';
 import {reportHandler} from '../lib/server/report-handler.ts';
 import {MarketSources} from '../lib/server/report-sources.ts';
 import {boundedBody} from '../lib/server/market.ts';
@@ -18,8 +22,9 @@ const specs={cluster:'mainnet-beta',signatures,currency:'usd',useEstimate:true,u
 function receipt(value:string):ExitReceipt{
   return {kind:'jupiter-exit',cluster:'mainnet-beta',signature:value,swapSignature:'3'+value.slice(1),wallet,source:wallet,
     mint,amount:'22308083',decimals:6,evidenceHash:'b'.repeat(64),netSolChangeLamports:'7291083',
-    swap:{at,feeLamports:'81895',solChangeLamports:'5256803',otherRefundLamports:'0',otherRefundPump:false},
-    close:{at:'2027-01-01T00:01:00.000Z',feeLamports:'5000',solChangeLamports:'2034280'}};
+    swap:{at,feeLamports:'81895',solChangeLamports:'5256803',proceedsLamports:'5338698',
+      otherRefundLamports:'0',otherRefundPump:false,otherDepositLamports:'0'},
+    close:{at:'2027-01-01T00:01:00.000Z',feeLamports:'5000',solChangeLamports:'2034280',sourceDepositLamports:'2039280'}};
 }
 
 function handler(read=async (s:string)=>receipt(s)){
@@ -121,4 +126,140 @@ test('comprehensive CSV credits CoinGecko even if both reference prices are unkn
   const response=await handle(request({...specs,signatures:[signatures[0]],userBasis:{},format:'csv'}));
   assert.equal(response.status,200);
   assert.match(await response.text(),/Price data by CoinGecko API[^\r\n]*https:\/\/www\.coingecko\.com\/en\/api/);
+});
+
+test('reports distinguish a matching archive from finalized Jupiter message evidence and sale proceeds',async()=>{
+  const message=(recentBlockhash:string)=>new TransactionMessage({
+    payerKey:new PublicKey(wallet),recentBlockhash,instructions:[],
+  }).compileToV0Message();
+  const expected=message(wallet),different=message(mint);
+  const messageHash=createHash('sha256').update(expected.serialize()).digest('hex');
+  const order={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet,source:wallet,mint,
+    amount:'22308083',quote:{venue:'jupiter',messageHash}};
+  const record=receipt(signatures[0]);
+  for(const [binding,proceedsLamports] of [
+    ['different','5338698'],['unbound','5338698'],['matched','5338698'],['matched',null],['matched',undefined],
+    ['unavailable','5338698'],
+  ] as const){
+    const archive=binding==='unbound'?{...order,quote:{venue:'jupiter'}}:order;
+    let comparisons=0;
+    const handle=reportHandler({
+      getEvidence:async()=>archive,
+      exits:{
+        read:async()=>({...record,evidenceHash:hash(archive),swap:{...record.swap,proceedsLamports,
+          otherDepositLamports:'0'},close:{...record.close,sourceDepositLamports:'2039280'}}),
+        durable:()=>true,
+        rpc:async(method:string,params:unknown[],signal:AbortSignal)=>{
+          comparisons++;
+          assert.equal(method,'getTransaction');
+          assert.deepEqual(params,[record.swapSignature,{commitment:'finalized',maxSupportedTransactionVersion:0,encoding:'base64'}]);
+          assert.ok(signal instanceof AbortSignal);
+          if(binding==='unavailable')return null;
+          const bytes=new VersionedTransaction(binding==='different'?different:expected).serialize();
+          return {meta:{err:null},transaction:[Buffer.from(bytes).toString('base64'),'base64']};
+        },
+      },
+      newMarket:()=>Object.assign(new MarketSources(),{settle:async()=>ref}),
+    });
+    const response=await handle(request({cluster:'mainnet-beta',signatures:[record.signature],includeDownloads:true}));
+    assert.equal(response.status,200,binding);
+    const {records:[row],downloads}=await response.json();
+    assert.equal(row.evidenceState,'matched',binding);
+    assert.deepEqual(row.evidence,archive,binding);
+    assert.equal(row.orderMessageState,binding);
+    assert.equal(comparisons,binding==='unbound'?0:1);
+    const supported=typeof proceedsLamports==='string';
+    assert.equal(row.fiat.values.proceeds.lamports,supported?proceedsLamports:null);
+    assert.equal(row.fiat.values.proceeds.valueMicros,supported?'533869':null);
+    assert.equal(row.label==='Jupiter sale (order evidence matched)',binding==='matched'&&supported);
+    assert.match(downloads.csv,/Finalized order message/);
+    assert.match(downloads.csv,new RegExp('"'+binding+'"'));
+    assert.match(Buffer.from(downloads.pdf,'base64').toString(),new RegExp('Finalized order message: '+binding));
+    assert.ok(downloads['8949-csv'].includes(supported?' (sale)':' (swap receipt)'));
+    assert.ok(Buffer.from(downloads['8949-pdf'],'base64').toString().includes(supported?' \\(sale\\)':' \\(swap receipt\\)'));
+  }
+});
+
+test('50 delayed archive reads use bounded parallelism and optional archive outages preserve receipts',async()=>{
+  const evidenceIds=signatures.map((_,i)=>i.toString(16).padStart(64,'0'));
+  let active=0,peak=0,reads=0;
+  const transactionSignals:AbortSignal[]=[];
+  const evidenceSignals:AbortSignal[]=[];
+  const handle=reportHandler({
+    exits:{
+      read:async(s,signal:AbortSignal)=>{
+        transactionSignals.push(signal);
+        return {...receipt(s),evidenceHash:evidenceIds[signatures.indexOf(s)]};
+      },
+      durable:()=>true,
+    },
+    getEvidence:async(id,signal:AbortSignal)=>{
+      reads++;
+      evidenceSignals.push(signal);
+      peak=Math.max(peak,++active);
+      try{
+        await delay(5);
+        if(id===evidenceIds[0])throw Error('Archive unavailable.');
+        return null;
+      }finally{active--;}
+    },
+    newMarket:()=>Object.assign(new MarketSources(),{settle:async()=>null}),
+  });
+  const response=await handle(request({...specs,userBasis:{}}));
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(reads,50);
+  assert.ok(peak>1&&peak<=8,`Maximum archive concurrency was ${peak}.`);
+  assert.equal(new Set(transactionSignals).size,1);
+  assert.ok(transactionSignals[0] instanceof AbortSignal);
+  assert.equal(new Set(evidenceSignals).size,1);
+  assert.ok(evidenceSignals[0] instanceof AbortSignal);
+  assert.deepEqual(body.records.map((row:{receipt:{signature:string}})=>row.receipt.signature),signatures);
+  assert.ok(body.records.every((row:{evidenceState:string})=>row.evidenceState==='not-found'));
+});
+
+test('the request budget cancels optional archive reads and leaves the verified record downloadable',async t=>{
+  const timeout=AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal,'timeout',(ms:number)=>timeout(ms===14_000?20:ms));
+  const signature=signatures[0];
+  let cancelled=false;
+  const handle=reportHandler({
+    exits:{read:async s=>receipt(s),durable:()=>true},
+    getEvidence:async(_id,signal:AbortSignal)=>{
+      try { await delay(200,undefined,{signal}); }
+      finally { cancelled=signal?.aborted===true; }
+      return null;
+    },
+    newMarket:()=>Object.assign(new MarketSources(),{settle:async()=>null}),
+  });
+  const response=await handle(request({cluster:'mainnet-beta',signatures:[signature],includeDownloads:true}));
+  assert.equal(response.status,200);
+  assert.equal(cancelled,true);
+  const body=await response.json();
+  assert.equal(body.records[0].receipt.signature,signature);
+  assert.equal(body.records[0].evidenceState,'not-found');
+  assert.ok(body.downloads.csv.includes(signature));
+});
+
+test('unknown disposal times constrain acquisitions by the receipt date, then by today',async()=>{
+  const signature=signatures[0],knownReceipt='2025-12-11T12:00:00.000Z';
+  for(const receiptAt of [knownReceipt,null]){
+    const handle=handler(async s=>{
+      const record=receipt(s);
+      return {...record,swap:{...record.swap,at:null},close:{...record.close,at:receiptAt}};
+    });
+    const acceptedDate=receiptAt?.slice(0,10)??new Date().toISOString().slice(0,10);
+    for(const [acquiredAt,status] of [['2099-01-01',400],...(receiptAt?[['2025-12-12',400]] as const:[]),[acceptedDate,200]] as const){
+      const response=await handle(request({cluster:'mainnet-beta',signatures:[signature],
+        userBasis:{[signature]:{micros:'1000',currency:'usd',acquiredAt}}}));
+      assert.equal(response.status,status,`${receiptAt}: ${acquiredAt}`);
+      const data=await response.json();
+      if(status===400)assert.equal(data.code,'invalid-acquisition-date');
+      else{
+        assert.equal(data.records[0].sale.at,null);
+        assert.equal(data.records[0].receipt.at,receiptAt);
+        assert.equal(data.records[0].fiat.basis.acquiredAt,acquiredAt);
+      }
+    }
+  }
 });

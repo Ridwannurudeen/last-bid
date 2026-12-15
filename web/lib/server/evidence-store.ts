@@ -77,7 +77,7 @@ export async function getEvidence(id:string,env:Env=process.env,transport=fetch,
   }
   const dir=local(env);if(!dir)return null;
   try{
-    const j=decode(await readFile(join(dir,id+'.json'),'utf8'),id);
-    return j?.mode==='devnet-fixture'?j:null;
+    const j=decode(await readFile(join(dir,id+'.json'),{encoding:'utf8',signal:deadline}),id);
+    return !deadline?.aborted&&j?.mode==='devnet-fixture'?j:null;
   }catch{return null;}
 }

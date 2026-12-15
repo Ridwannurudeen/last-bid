@@ -14,14 +14,18 @@ const upstream=upstreamBudget('mainnet-beta','preview');
 export const unavailable=(message:string,status=503)=>Response.json({error:message},{status,headers:{'cache-control':'no-store'}});
 export function walletFrom(req:Request) {const w=new URL(req.url).searchParams.get('wallet');return pubkey(w)?w:null;}
 export function limitedInput(x:unknown) {return typeof x==='object'&&x!==null&&!Array.isArray(x)?x as Record<string,unknown>:null;}
-export async function boundedBody(req:Request,limit=4096) {
+export async function boundedBody(req:Request,limit=4096,signal?:AbortSignal) {
   const size=Number(req.headers.get('content-length')??0);
-  if(size>limit||!req.body)return null;
+  if(size>limit||!req.body||req.body.locked||signal?.aborted)return null;
+  const reader=req.body.getReader();
+  const cancel=()=>{void reader.cancel().catch(()=>null);};
+  signal?.addEventListener('abort',cancel,{once:true});
   try {
-    const reader=req.body.getReader(), chunks:Uint8Array[]=[];let total=0;
-    for(;;){const r=await reader.read();if(r.done)break;if((total+=r.value.length)>limit){await reader.cancel();return null;}chunks.push(r.value);}
-    return limitedInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    const chunks:Uint8Array[]=[];let total=0;
+    for(;;){const r=await reader.read();if(r.done)break;if((total+=r.value.length)>limit){cancel();return null;}chunks.push(r.value);}
+    return signal?.aborted?null:limitedInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
   } catch{return null;}
+  finally{signal?.removeEventListener('abort',cancel);reader.releaseLock();}
 }
 export async function mainnet(wallet:string,cursor?:string,source?:string,discover?:'purchased'){
   if(cursor&&source)throw new Error('Choose a page or a source account.');
