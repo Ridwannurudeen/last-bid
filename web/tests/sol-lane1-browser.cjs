@@ -3,7 +3,8 @@ const assert=require('node:assert/strict');
 const {after,before,test}=require('node:test');
 const {join,resolve,sep}=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const {PublicKey,TransactionInstruction,TransactionMessage,VersionedTransaction}=require('@solana/web3.js');
+const {ComputeBudgetProgram,PublicKey,TransactionInstruction,TransactionMessage,VersionedTransaction}=require('@solana/web3.js');
+const {LIGHTHOUSE}=require('../lib/wallet-overhead.ts');
 const {signatureId}=require('../ui/wallet.ts');
 const {EXIT_KEY}=require('../ui/journey.ts');
 const {hash}=require('../../src/core.ts');
@@ -67,6 +68,7 @@ async function openPage(t,{width=Number(process.env.LAST_BID_TEST_WIDTH||1440),a
         window.approvals++;
         window.approvalBlockhash=tx.message.recentBlockhash;
         if(window.cancelApproval)throw Object.assign(new Error('User rejected the request'),{code:4001});
+        if(window.adjustedBurn)tx=tx.constructor.deserialize(Uint8Array.from(atob(window.adjustedBurn),c=>c.charCodeAt(0)));
         tx.signatures[0].fill(7);return tx;
       }}};
     }
@@ -286,6 +288,61 @@ test('native sale recovery survives reload and rechecks only the saved devnet si
   assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),EXIT_KEY),storage);
 });
 
+for(const variant of ['limit and price','price only','with Lighthouse','fee mismatch','relay error'])test('Phantom burn: '+variant,async t=>{
+  const row={...old.row,amount:'1000',decimals:0,mint:'AdehkZm6uMeCFuKyL7HNGfXh3oN3BQ1VuwF3B4A6f2Rg',address:'4Q2TrSkgREa2fderM7z5EkyQZyACRsf24AX2QDGg5pWX'};
+  const {order,packet}=burnFixture(row,owner,'754475');
+  const {instructions}=TransactionMessage.decompile(packet.message);
+  instructions.unshift(ComputeBudgetProgram.setComputeUnitPrice({microLamports:50000}));
+  if(variant!=='price only')instructions.unshift(ComputeBudgetProgram.setComputeUnitLimit({units:200000}));
+  if(variant==='with Lighthouse')instructions.push(new TransactionInstruction({programId:new PublicKey(LIGHTHOUSE),keys:[],data:Buffer.from([1])}));
+  const adjusted=wire(instructions),signedMessage=Buffer.from(adjusted.message.serialize()).toString('base64');
+  const fee=variant==='price only'?35000:variant==='fee mismatch'?15001:15000;
+  let sends=0;
+  const {page}=await openPage(t,{fixtureWallet:true,api:(route,url)=>{
+    if(url.pathname==='/api/sell-tx')return route.fulfill({json:{clusters:{'mainnet-beta':{enabled:false}},maxAssets:1}});
+    if(url.pathname==='/api/scan')return route.fulfill({json:{wallet,mode:'mainnet-readonly',rows:[row],notes:[],tokenAccounts:1}});
+    if(url.pathname==='/api/reclaim')return route.fulfill({status:503});
+    if(url.pathname==='/api/exit')return route.fulfill({json:order});
+    assert.equal(url.pathname,'/api/rpc');
+    const {id,method,params}=route.request().postDataJSON();
+    if(method==='sendTransaction'){
+      sends++;
+      adjusted.signatures[0].fill(7);
+      assert.equal(params[0],encode(adjusted));
+      if(variant==='relay error')return route.fulfill({status:503,json:{error:'RPC response unavailable.'}});
+      return route.fulfill({json:{jsonrpc:'2.0',id,result:sig}});
+    }
+    const values={isBlockhashValid:true,simulateTransaction:{err:null,logs:[]},getFeeForMessage:params[0]===signedMessage?fee:5000,getSignatureStatuses:[null]};
+    assert.ok(Object.hasOwn(values,method),method);
+    return route.fulfill({json:{jsonrpc:'2.0',id,result:{context:{slot:1},value:values[method]}}});
+  }});
+  await page.goto(origin+'/check');
+  await page.evaluate(bytes=>{window.adjustedBurn=bytes;},encode(adjusted));
+  await page.locator('.hero-actions').getByRole('button',{name:/Connect wallet|Check my wallet/}).click();
+  await page.getByRole('button',{name:'Phantom',exact:true}).click();
+  await page.locator('.holding-row').click();
+  await page.getByRole('button',{name:'Review burn and close',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Review burn and close'});
+  await dialog.getByRole('button',{name:'Approve burn in wallet'}).click();
+  if(variant==='fee mismatch'){
+    await dialog.getByRole('alert').filter({hasText:'network fee differs from the signed burn'}).waitFor();
+    assert.equal(sends,0);
+    assert.equal(await dialog.getByRole('button',{name:'Try again'}).isEnabled(),true);
+  }else{
+    if(variant==='relay error'){
+      await dialog.getByRole('alert').filter({hasText:'RPC response unavailable'}).waitFor();
+      assert.equal(await dialog.getByRole('button',{name:/Approve|Try again/}).count(),0);
+      await dialog.getByRole('button',{name:'Check burn status'}).click();
+    }else{
+      await page.getByRole('link',{name:'View burn signature'}).waitFor();
+      const net=variant==='price only'?'0.000719475':'0.000739475';
+      await page.getByText('Expected after fees +'+net+' SOL').waitFor();
+    }
+    assert.equal(sends,1);
+  }
+  assert.equal(await page.evaluate(()=>window.approvals),1);
+});
+
 for(const expired of [false,true])test(expired?'an invalid burn blockhash refreshes the transaction before wallet approval':'a submitted burn clears the earlier unsigned sale review',async t=>{
   const row=old.row,source=row.address;
   const {order:burn,receipt}=burnFixture(row);
@@ -341,7 +398,9 @@ for(const expired of [false,true])test(expired?'an invalid burn blockhash refres
   await openBurn.click();
   await page.evaluate(()=>{window.cancelApproval=true;});
   await approve.click();
-  await page.getByText('Burn approval cancelled. Nothing was sent.').waitFor();
+  const burnDialog=page.getByRole('dialog',{name:'Review burn and close'});
+  await burnDialog.getByText('Burn approval cancelled. Nothing was sent.').waitFor();
+  await burnDialog.getByRole('button',{name:'Cancel',exact:true}).click();
   assert.equal(burnRequests,expired?2:1);
   assert.equal(await page.evaluate(()=>window.approvalBlockhash),expected.blockhash);
   assert.equal(await saleReview.count(),1,'cancelling the burn preserves the unsigned sale review');
@@ -428,10 +487,10 @@ test('burn requires an explicit review and only a verified finalized receipt ren
   assert.equal(await page.evaluate(()=>window.approvals),0);
   assert.equal(sends,0);
   await page.evaluate(()=>{window.cancelApproval=true;});
-  await approve.click();await page.getByText('Burn approval cancelled. Nothing was sent.').waitFor();
+  await approve.click();await dialog.getByText('Burn approval cancelled. Nothing was sent.').waitFor();
   assert.equal(sends,0);assert.equal(receiptReads,0);
   await page.evaluate(()=>{window.cancelApproval=false;});
-  await review.click();await approve.click();
+  await dialog.getByRole('button',{name:'Try again'}).click();
   await page.getByText(/The burn failed on Solana/).waitFor();
   assert.equal(sends,1);assert.equal(receiptReads,0);
   assert.equal(await page.getByText('Burn receipt verified').count(),0);

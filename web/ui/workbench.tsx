@@ -27,7 +27,7 @@ type ExitEvidence=Record<string,unknown>&ExitTerms&{wallet:string;quote:{at:stri
 type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;simulation?:Simulation;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
 type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string;receiptBlockhash?:string;receiptConfirmed?:boolean;closeStatus?:'closed-by-swap';saleConfirmed?:boolean;changes?:{changes:Change[];material:boolean};orderAt?:number;retry?:boolean};
 type BurnOrder=Awaited<ReturnType<typeof burnOrder>>;
-type BurnReview={row:Row;wallet:string;order:BurnOrder;previous?:BurnOrder;retry?:string};
+type BurnReview={row:Row;wallet:string;order:BurnOrder;previous?:BurnOrder;retry?:string;sendError?:string};
 type BurnState={kind:'pending';intent:BurnIntent&{expectedNet:string};status:string}|{kind:'verified';record:BurnRecordData}|{kind:'failed';error:string};
 type Simulation=SimulationView&{unitsConsumed?:number|null;logs?:string[];at:string};
 type MarketRead={source:string;data?:Parameters<typeof evidenceView>[0];error?:string};
@@ -940,7 +940,7 @@ export default function Workbench(){
     const {row,order:previous}=burnReview,session=generation.current;
     const active=()=>generation.current===session&&walletProvider.current===provider&&wallet===burnReview.wallet&&provider.publicKey?.toString()===wallet;
     if(!active()){setBurnReview(null);setError('The wallet changed. Review the burn again.');return;}
-    let signing=false;
+    let signing=false,attempted=false;
     saleLock.current=true;setBusy(true);setCheckingBurn(true);setError('');
     try{
       const {connectChain,simulate,submitBurn,reviewCurrent}=await import('./wallet');
@@ -966,14 +966,15 @@ export default function Workbench(){
           if(target?.owner===wallet&&target.account===intent.source){
             setTarget(null);setReviewFocus(null);setReviewOwner('');setReviewRow(null);setReviewNote('');
           }
+          attempted=true;
           setBurns(current=>({...current,[intent.wallet]:{kind:'pending',intent,status:'Checking the burn on Solana.'}}));
         });
+      if(active())setBurnReview(null);
     }catch(e){
       if(!active())return;
-      if(!signing)setBurnReview({...burnReview,retry:refreshError(e)});
-      else setError(isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Burn approval cancelled. Nothing was sent.':fromErrors(e));
+      if(attempted)setBurnReview({...burnReview,sendError:fromErrors(e)});
+      else setBurnReview({...burnReview,retry:!signing?refreshError(e):isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Burn approval cancelled. Nothing was sent.':fromErrors(e)});
     }finally{
-      if(signing)setBurnReview(null);
       setCheckingBurn(false);saleLock.current=false;setBusy(false);
     }
   }
@@ -1719,9 +1720,15 @@ export default function Workbench(){
           <div className="net"><dt>Expected wallet change after fees</dt><dd>{signedSols(BigInt(burnReview.order.accountDepositLamports)-BigInt(burnReview.order.burnFeeLamports))}</dd></div>
         </dl>
         <p className="fine">A network fee can apply even if the burn fails. One wallet approval covers the burn, account closure and receipt.</p>
-        {burnReview.retry&&!busy&&<p role="alert">{burnReview.retry}</p>}
-        <div className="row-actions"><button type="button" className="secondary" autoFocus disabled={busy} onClick={()=>setBurnReview(null)}>Cancel</button>
-          <button type="button" className="primary" disabled={busy||!burnAmount} onClick={()=>void burnHolding()}>{checkingBurn?'Checking the latest amounts…':busy?'Checking burn…':burnReview.retry?'Try again':'Approve burn in wallet'}</button></div>
+        {burnReview.sendError?<><p role="alert">The relay did not confirm submission. {burnReview.sendError}</p>
+          {burn&&<p role="status">{burn.kind==='pending'?burn.status:burn.kind==='failed'?burn.error:'Burn receipt verified'}</p>}
+          <div className="row-actions"><button type="button" className="secondary" onClick={()=>setBurnReview(null)}>Close</button>
+            {burnPending&&<button type="button" className="primary" onClick={()=>setBurnTick(t=>t+1)}>Check burn status</button>}</div>
+        </>:<>
+          {burnReview.retry&&!busy&&<p role="alert">{burnReview.retry}</p>}
+          <div className="row-actions"><button type="button" className="secondary" autoFocus disabled={busy} onClick={()=>setBurnReview(null)}>Cancel</button>
+            <button type="button" className="primary" disabled={busy||!burnAmount} onClick={()=>void burnHolding()}>{checkingBurn?'Checking the latest amounts…':busy?'Checking burn…':burnReview.retry?'Try again':'Approve burn in wallet'}</button></div>
+        </>}
       </div>}
     </dialog>
     <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!saleLock.current)setReview(null);}}>
