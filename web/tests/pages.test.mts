@@ -128,8 +128,11 @@ test('the long explanation and the evidence live on how-it-works, not on the che
 
 test('the receipt lookup is its own page and only reads finalized transactions',()=>{
   const page=read('app/receipts/page.tsx'),lookup=read('ui/receipt-lookup.tsx');
-  assert.match(page,/<ReceiptLookup\/>/);
-  assert.match(lookup,/Find a completed sale/);
+  assert.match(between(page,'<ReceiptLookup>','</ReceiptLookup>'),/After a Jupiter sale/);
+  const primary=between(lookup,'Find a receipt','Tax records and downloads');
+  assert.match(primary,/Transaction signature/);
+  assert.match(primary,/View a real receipt/);
+  assert.doesNotMatch(primary,/Evidence package|Receipt signatures \(one per line|id="year-end-packet"/);
   assert.match(lookup,/id="year-end-packet"/);
   assert.match(lookup,/Find records for a wallet and year/);
   assert.doesNotMatch(lookup,/signTransaction|signVersioned|sendReviewed|sendRawTransaction|step:'order'|step:'receipt'/);
