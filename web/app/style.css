@@ -421,6 +421,7 @@ summary:focus-visible{outline:2px solid #d45e3b;outline-offset:3px}
 .landing-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:26px}
 .landing-actions a{text-decoration:none;min-height:48px;padding-inline:24px;font-size:.92rem}
 .landing-actions .secondary{border-color:#495047;color:var(--cream)}
+.hero .secondary:hover:not(:disabled),.about .secondary:hover:not(:disabled){background:#27302a;border-color:#a5a89a;color:var(--cream)}
 .landing-section{padding-block:44px 10px;max-width:960px}
 .landing-section p{font-size:.97rem;line-height:1.55;max-width:720px}
 .landing-final{text-align:center;padding-bottom:56px}
@@ -476,3 +477,64 @@ summary:focus-visible{outline:2px solid #d45e3b;outline-offset:3px}
 .finish-note{margin:12px 0;padding:10px 14px;border:1px solid var(--line,#d9d2c4);border-radius:10px;font-weight:600}
 .finish-note.error{border-color:#ebd0bc;background:#faeee1;color:#772f21}
 .finish-note.progress{background:#f3f1ea}
+
+.data-attribution{font-size:max(12px,.75rem);color:var(--muted)}
+.landing-section p.data-attribution{font-size:max(12px,.75rem)}
+.stakes-evidence strong{font-size:1.4rem;line-height:1.16}
+.proof-signatures,.proof-signature,.proof-copy,.footer nav{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.proof-signatures{gap:8px 24px}
+.proof-signature,.proof-copy{max-width:100%;min-width:0}
+.proof-copy button{min-height:32px}
+.proof-copy-value{width:min(100%,24rem);min-width:0}
+.proof-copy-status:empty{position:absolute}
+.footer nav{font-size:.75rem}
+.legal-page{max-width:72ch}
+.legal-page p,.legal-page li{line-height:1.55}
+#example .result h3{scroll-margin-top:16rem}
+
+@media (max-width:720px){
+  #example .result h3{scroll-margin-top:24rem}
+  .proof-signatures{flex-direction:column;align-items:flex-start}
+  .proof-copy button,.receipts-page .report-actions .secondary,.receipts-page .report-preview button{min-height:44px}
+  .receipts-page .report-form label{min-width:0}
+  .receipts-page .report-form :is(input,select,textarea){max-width:100%}
+  .receipts-page .report-form .select-row{flex-direction:row;align-items:center;min-height:44px}
+  .receipts-page .report-form .select-row input{flex:none;min-height:0;margin:0}
+  .receipts-page .report-actions .secondary{white-space:normal;text-align:center}
+  .receipts-page .report-overflow{position:relative;overflow:visible}
+  .receipts-page .lot-table,.receipts-page .lot-table tbody{display:block;width:100%}
+  .receipts-page .lot-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .receipts-page .lot-table tr{display:grid;padding:4px 10px}
+  .receipts-page .lot-table tbody tr+tr{border-top:1px solid var(--rim)}
+  .receipts-page .lot-table td{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);align-items:start;gap:8px;padding:8px 0;border:0;white-space:normal;overflow-wrap:anywhere;font-size:.77rem}
+  .receipts-page .lot-table td+td{border-top:1px solid #eeeee4}
+  .receipts-page .lot-table td::before{content:var(--record-label) / "";color:var(--muted);font:700 .77rem/1.35 Arial,Helvetica,sans-serif}
+  #year-end-packet td:nth-child(1){--record-label:"Kind"}
+  #year-end-packet td:nth-child(2){--record-label:"Mint"}
+  #year-end-packet td:nth-child(3){--record-label:"Disposed (UTC)"}
+  #year-end-packet td:nth-child(4){--record-label:"Proceeds"}
+  #year-end-packet td:nth-child(5){--record-label:"Fees"}
+  #year-end-packet td:nth-child(6){--record-label:"Deposit"}
+  #year-end-packet td:nth-child(7){--record-label:"Cost basis"}
+  #year-end-packet td:nth-child(8){--record-label:"Basis source"}
+  #year-end-packet td:nth-child(9){--record-label:"Gain / loss"}
+  #year-end-packet td:nth-child(10){--record-label:"Your basis"}
+  #report .lot-table td:nth-child(1){--record-label:"Units (raw)"}
+  #report .lot-table td:nth-child(2){--record-label:"Acquired"}
+  #report .lot-table td:nth-child(3){--record-label:"Sold"}
+  #report .lot-table td:nth-child(4){--record-label:"Holding period"}
+  #report .lot-table td:nth-child(5){--record-label:"Gross proceeds"}
+  #report .lot-table td:nth-child(6){--record-label:"Recorded cost"}
+  #report .lot-table td:nth-child(7){--record-label:"Gain / loss before fees"}
+  .receipts-page .basis-inputs{display:grid;gap:6px;min-width:0}
+  .receipts-page .basis-inputs :is(input,select){width:100%;min-width:0;min-height:44px}
+}
+@media (max-width:470px){
+  .market-evidence dl div,.recorded-case dl div{display:grid;gap:4px}
+  .market-evidence dd,.recorded-case dd{text-align:left}
+  .result-amount{min-width:0;max-width:50%}
+  .result-amount strong,.result-amount small{white-space:normal;overflow-wrap:anywhere}
+  .deposit-line p:first-child{display:block}
+  .deposit-line p:first-child>strong{display:block;margin-bottom:4px}
+  .receipts-page .report-form>label{flex:1 1 100%}
+}
