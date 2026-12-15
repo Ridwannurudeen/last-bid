@@ -704,16 +704,29 @@ export async function observedReclaim(signature:string,wire:Uint8Array,transport
     return String(BigInt(post)-BigInt(pre));
   }catch{return null;}
 }
+function reclaimTerms(batch:ReclaimBatch,deposits:ReclaimSummary){
+  const programs=new Map(deposits.positions.map(p=>[p.address,p.program]));
+  return JSON.stringify(batch.transactions.map(t=>[t.kind,t.feeLamports,t.expectedChangeLamports,
+    t.accounts.map(address=>[address,programs.get(address)])]));
+}
 export async function runReclaim(args:{
   batch:ReclaimBatch;deposits:ReclaimSummary;owner:string;cursor:number;completed:ReadonlySet<string>;
+  refresh:()=>Promise<{batch:ReclaimBatch;deposits:ReclaimSummary}>;onSigning?:()=>void;
   rpc:ReclaimRpc;signer:{signTransaction?:(tx:VersionedTransaction)=>Promise<VersionedTransaction>;signAllTransactions?:(txs:VersionedTransaction[])=>Promise<VersionedTransaction[]>};
   active:()=>boolean;record:(r:ReclaimRecord,accounts:string[])=>void;transport?:typeof fetch;
 }){
-  const {batch,deposits,owner,cursor,completed,rpc,signer,active,record}=args;
+  const {owner,cursor,completed,rpc,signer,active,record}=args;
   const {signatureId,checkSignedV0}=await import('./wallet.ts');
-  const packets=await inspectReclaim(batch,deposits,owner,cursor,completed);
-  const originals=packets.map(tx=>tx.message.serialize());
   const check=()=>requireReclaim(active(),'Wallet changed. Stopped this batch.');
+  check();
+  await inspectReclaim(args.batch,args.deposits,owner,cursor,completed);
+  const {batch,deposits}=await args.refresh();
+  check();
+  checkDeposits(deposits);
+  const packets=await inspectReclaim(batch,deposits,owner,cursor,completed);
+  requireReclaim(packets.length>0,'No positive simulated return for this batch.');
+  if(reclaimTerms(batch,deposits)!==reclaimTerms(args.batch,args.deposits))return {changed:true,batch,deposits};
+  const originals=packets.map(tx=>tx.message.serialize());
   const fresh=async()=>{
     check();
     requireReclaim((await rpc.isBlockhashValid(batch.blockhash,{commitment:'confirmed'})).value,
@@ -735,13 +748,17 @@ export async function runReclaim(args:{
   let approved:Awaited<ReturnType<typeof validate>>[]|undefined;
   if(signer.signAllTransactions){
     await fresh();
+    args.onSigning?.();
     const signed=await signer.signAllTransactions(packets);
     check();
     requireReclaim(signed.length===packets.length);
     approved=await Promise.all(signed.map(validate));
   }
   for(const [i,tx] of packets.entries()){
-    if(!approved)await fresh();
+    if(!approved){
+      await fresh();
+      if(i===0)args.onSigning?.();
+    }
     const {wire,signature}=approved?approved[i]:await validate(await signer.signTransaction!(tx),i);
     await fresh();
     const accounts=batch.transactions[i].accounts;
@@ -760,4 +777,5 @@ export async function runReclaim(args:{
     requireReclaim(status==='confirmed','This transaction failed. The rest of the batch was stopped.');
     requireReclaim(net!==null&&BigInt(net)>0n,'The latest confirmed return could not be verified as positive. The batch stopped.');
   }
+  return {changed:false,batch,deposits};
 }

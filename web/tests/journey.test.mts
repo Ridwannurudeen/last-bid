@@ -481,7 +481,7 @@ test('a prompt answer passes through, a rejection stays a rejection, and a late 
   await new Promise(r=>setTimeout(r,90));
 });
 test('every wallet call in the page is raced against a deadline',()=>{
-  const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');
+  const page=['workbench','wallet-provider'].map(file=>readFileSync(new URL('../ui/'+file+'.tsx',import.meta.url),'utf8')).join('\n');
   assert.equal(page.match(/await provider\.sign\w+\(/g)?.length??0,0,'no direct wallet signing call is left');
   assert.equal(page.match(/withWalletTimeout\(/g)!.length>=7,true);
   assert.match(page,/withWalletTimeout\(\(\)=>Promise\.resolve\(p\.connect\(\)\),WALLET_CONNECT_MS\)/);

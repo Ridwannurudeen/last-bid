@@ -141,10 +141,42 @@ function rehearsal(){
     return Response.json({result:{transaction:[Buffer.from(sent.at(-1)!).toString('base64'),'base64'],meta:{err:null,preBalances:[10000],postBalances:[15000]}}});
   };
   const signer={signAllTransactions:async(txs:VersionedTransaction[])=>{approvals.push(txs.length);return txs.map(fake);}};
-  const options={batch,deposits:summary,owner,cursor:0,completed:new Set<string>(),rpc:rpc as never,signer,
+  const options={batch,deposits:summary,refresh:async()=>({batch,deposits:summary}),owner,cursor:0,completed:new Set<string>(),rpc:rpc as never,signer,
     active:()=>true,record:(r:unknown)=>records.push(r),transport:transport as never};
   return {options,rpc,sent,records,approvals,fake};
 }
+test('approval inspects new packets and only presents their fresh blockhash to the wallet',async t=>{
+  t.mock.method(crypto.subtle,'verify',async()=>true);
+  const {options,sent}=rehearsal();
+  const batch=structuredClone(options.batch),fresh=pub(47).toBase58();
+  batch.blockhash=fresh;
+  for(const item of batch.transactions){
+    const tx=VersionedTransaction.deserialize(Buffer.from(item.transaction,'base64'));
+    tx.message.recentBlockhash=fresh;
+    item.transaction=Buffer.from(tx.serialize()).toString('base64');
+  }
+  await runReclaim({...options,refresh:async()=>({batch,deposits:options.deposits})});
+  assert.deepEqual(sent.map(bytes=>VersionedTransaction.deserialize(bytes).message.recentBlockhash),[fresh,fresh,fresh]);
+});
+test('a changed reclaim account or fee requires a new review, and a failed refresh never signs',async()=>{
+  const {options,sent,approvals}=rehearsal();
+  const changed=fixture(3);
+  changed.batch.transactions.reverse();
+  const repriced=fixture(3);
+  Object.assign(repriced.batch.transactions[0],{feeLamports:'5001',expectedChangeLamports:'4999'});
+  Object.assign(repriced.batch,{feeLamports:'15001',expectedChangeLamports:'14999'});
+  for(const {batch,summary} of [changed,repriced]){
+    const result=await runReclaim({...options,refresh:async()=>({batch,deposits:summary})});
+    assert.equal(result.changed,true);
+    assert.equal(result.batch,batch);
+  }
+  const forged=fixture(3);
+  forged.batch.transactions[0].transaction+='AA==';
+  await assert.rejects(runReclaim({...options,refresh:async()=>({batch:forged.batch,deposits:forged.summary})}));
+  await assert.rejects(runReclaim({...options,refresh:async()=>{throw Error('unavailable');}}),/unavailable/);
+  assert.deepEqual(approvals,[]);
+  assert.deepEqual(sent,[]);
+});
 test('one approval, three confirmations, actual changes read through the same-origin relay',async t=>{
   t.mock.method(crypto.subtle,'verify',async()=>true);
   const {options,sent,records,approvals}=rehearsal();

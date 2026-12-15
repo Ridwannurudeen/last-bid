@@ -13,7 +13,7 @@ type ConnectedAccount=Awaited<ReturnType<StandardConnectFeature[typeof StandardC
 export type WalletBrand='Phantom'|'Solflare'|'Backpack';
 export const chainFor=(cluster:Cluster):'solana:devnet'|'solana:mainnet'=>cluster==='devnet'?'solana:devnet':'solana:mainnet';
 
-export function adaptRegistered(wallet:RegisteredWallet,cluster:Cluster):Wallet|undefined{
+export function adaptRegistered(wallet:RegisteredWallet,cluster:Cluster,restore=false):Wallet|undefined{
   const chain=chainFor(cluster);
   const capabilities=()=>wallet.features as Partial<StandardConnectFeature&StandardDisconnectFeature&StandardEventsFeature&SolanaSignTransactionFeature>;
   const initial=capabilities();
@@ -22,6 +22,10 @@ export function adaptRegistered(wallet:RegisteredWallet,cluster:Cluster):Wallet|
   let active:ConnectedAccount|undefined;
   const listeners=new Map<()=>void,()=>void>();
   const eligible=(a:ConnectedAccount)=>a.chains.includes(chain)&&a.features.includes(SolanaSignTransaction);
+  if(restore){
+    active=wallet.accounts.find(eligible);
+    if(!active||active.publicKey.length!==32||new PublicKey(active.publicKey).toBase58()!==active.address)return;
+  }
   const connected=(accounts=wallet.accounts)=>active&&wallet.chains.includes(chain)&&accounts.find(eligible)?.address===active.address;
   async function signAllTransactions(txs:Transaction[]){
     const feature=capabilities()[SolanaSignTransaction];

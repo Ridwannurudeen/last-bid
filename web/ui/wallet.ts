@@ -81,11 +81,26 @@ async function inspectPair(signature:TransactionInstruction,sale:TransactionInst
   ensure(eq(d.subarray(112),digest));
   const configVersion=sale.data.readBigUInt64LE(72);
   ensure(offered.configVersion===configVersion.toString());
-  return {sale,evidenceHash,offered,configVersion};
+  return {sale,evidenceHash,offered,configVersion,expiresAt:Number(expiry)*1000};
+}
+export async function refreshSaleDraft(draft:Draft,rpc:Pick<Connection,'getLatestBlockhash'|'getFeeForMessage'>):Promise<Draft>{
+  const latest=await rpc.getLatestBlockhash('confirmed');
+  const packet=draft.packet;
+  const items=packet?.items??draft.transactions;
+  const tx=VersionedTransaction.deserialize(Buffer.from((packet??items[0]).base64,'base64'));
+  ensure(tx.signatures.length===1&&tx.signatures[0].every(byte=>byte===0));
+  tx.message.recentBlockhash=latest.blockhash;
+  const {value}=await rpc.getFeeForMessage(tx.message,'confirmed');
+  ensure(value!==null&&Number.isSafeInteger(value)&&value>=0);
+  const fees=allocatePacketFee(BigInt(value),items.length);
+  const updated=items.map((item,i)=>({...item,summary:{...item.summary,networkFeeLamports:String(fees[i])}}));
+  const wire={...latest,base64:Buffer.from(tx.serialize()).toString('base64')};
+  return packet?{...draft,packet:{...packet,...wire,items:updated,networkFeeLamports:String(value)}}:
+    {...draft,transactions:[{...updated[0],...wire}]};
 }
 type Pair=Awaited<ReturnType<typeof inspectPair>>;
 type NetworkOffer={blockhash:string;lastValidBlockHeight:number;summary:{networkFeeLamports:string}};
-export type ReviewedSale={kind:'legacy';tx:Transaction;terms:NetworkOffer;pairs:Pair[];included:Row[];remaining:Row[]}|{kind:'v0';tx:VersionedTransaction;terms:NetworkOffer;pairs:Pair[];included:Row[];remaining:Row[]};
+export type ReviewedSale={expiresAt:number}&({kind:'legacy';tx:Transaction;terms:NetworkOffer;pairs:Pair[];included:Row[];remaining:Row[]}|{kind:'v0';tx:VersionedTransaction;terms:NetworkOffer;pairs:Pair[];included:Row[];remaining:Row[]});
 export async function inspectSaleDraft(draft:Draft,rows:Row[],wallet:string,cluster:Cluster,rpc:Connection,allowV0:boolean,expectedProgram=pinnedProgram(cluster)):Promise<ReviewedSale>{
   ensure(expectedProgram,'Sales for this network are not configured in this build.');
   ensure(draft?.cluster===cluster&&draft.programId===expectedProgram&&draft.wallet===wallet&&Array.isArray(draft.transactions));
@@ -97,12 +112,12 @@ export async function inspectSaleDraft(draft:Draft,rows:Row[],wallet:string,clus
   if(!draft.packet){
     ensure(draft.transactions.length===1,'Only one freshly reviewed transaction may be signed.');
     const leg=await inspectOffer(draft.transactions[0],included[0],wallet,expectedProgram);
-    return {kind:'legacy',tx:leg.tx,terms:leg.offered,pairs:[leg],included,remaining};
+    return {kind:'legacy',expiresAt:leg.expiresAt,tx:leg.tx,terms:leg.offered,pairs:[leg],included,remaining};
   }
   ensure(allowV0&&draft.transactions.length===0&&Array.isArray(draft.packet.items)&&count>=2,'The wallet does not advertise support for this grouped review.');
   const packet=draft.packet;
   const {tx,pairs}=await inspectPacket(packet,included,wallet,expectedProgram,rpc,cluster);
-  return {kind:'v0',tx,pairs,terms:{blockhash:packet.blockhash,lastValidBlockHeight:packet.lastValidBlockHeight,summary:{networkFeeLamports:packet.networkFeeLamports}},included,remaining};
+  return {kind:'v0',expiresAt:Math.min(...pairs.map(p=>p.expiresAt)),tx,pairs,terms:{blockhash:packet.blockhash,lastValidBlockHeight:packet.lastValidBlockHeight,summary:{networkFeeLamports:packet.networkFeeLamports}},included,remaining};
 }
 async function inspectPacket(packet:SalePacket,rows:Row[],wallet:string,expectedProgram:string,rpc:Connection,cluster:Cluster){
   ensure(validAddress(packet.lookupTable)&&isUInt(packet.networkFeeLamports)&&Number.isSafeInteger(packet.lastValidBlockHeight)&&packet.lastValidBlockHeight>0&&typeof packet.base64==='string'&&packet.base64.length<=1644);
@@ -356,6 +371,9 @@ export type BurnIntent={signature:string;wallet:string;source:string;mint:string
 export async function submitBurn(tx:VersionedTransaction,review:{wallet:string;burnFeeLamports:string},sign:(tx:VersionedTransaction)=>Promise<VersionedTransaction>,
   rpc:Pick<Connection,'getFeeForMessage'|'sendRawTransaction'>,beforeSend:(signature:string)=>void){
   const message=tx.message.serialize();
+  const current=await rpc.getFeeForMessage(tx.message,'confirmed');
+  ensure(current.value!==null&&isUInt(String(current.value))&&String(current.value)===review.burnFeeLamports,
+    'The burn network fee changed or is unavailable. Nothing was sent.');
   const signed=await sign(tx);
   await checkSignedReceipt(message,signed,review.wallet);
   const fee=await rpc.getFeeForMessage(signed.message,'confirmed');

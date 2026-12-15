@@ -81,6 +81,15 @@ export function compareSnapshots(before:Snapshot,after:Snapshot):{changes:Change
   return {changes,material:changes.some(c=>c.material)};
 }
 
+export function approvalChanges(before:Snapshot,after:Snapshot,prior?:SimulationView,next?:SimulationView){
+  const {changes}=compareSnapshots(before,after);
+  for(const [key,label] of [['otherAccountsRefundLamports','Separate account refund'],['otherAccountsDepositLamports','New account deposit'],['solChangeLamports','Simulated wallet change']] as const){
+    const a=prior?.[key]??null,b=next?.[key]??null;
+    if(a!==b)changes.push({label,before:lam(a),after:lam(b),material:true});
+  }
+  return {changes,material:changes.length>0};
+}
+
 // ---------------------------------------------------------------------------------------------
 // 3. Whether a fresh order may be shown as a signable step at all.
 // ---------------------------------------------------------------------------------------------

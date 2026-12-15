@@ -34,6 +34,82 @@ function contrast(foreground,background){
   return (values[0]+.05)/(values[1]+.05);
 }
 
+async function checkHeaderWallet(page,base,capture){
+  const address='1'.repeat(32),scans=[];
+  await page.addInitScript(address=>{
+    const account={address,publicKey:new Uint8Array(32),chains:['solana:mainnet'],features:['solana:signTransaction']};
+    const wallet={name:'Phantom',version:'1.0.0',icon:'data:image/svg+xml;base64,',chains:account.chains,
+      get accounts(){return sessionStorage.getItem('authorized')?[account]:[];},
+      features:{
+        'standard:connect':{connect:async()=>{sessionStorage.setItem('authorized','yes');return {accounts:wallet.accounts};}},
+        'standard:disconnect':{disconnect:async()=>sessionStorage.removeItem('authorized')},
+        'standard:events':{on:()=>()=>{}},
+        'solana:signTransaction':{supportedTransactionVersions:['legacy'],signTransaction:()=>{throw Error('No signing in the header.');}},
+      }};
+    window.addEventListener('wallet-standard:app-ready',event=>event.detail.register(wallet));
+  },address);
+  await page.route(base+'/api/scan?*',route=>{
+    const wallet=new URL(route.request().url()).searchParams.get('wallet');
+    scans.push(wallet);
+    return route.fulfill({json:{wallet,mode:'mainnet-readonly',rows:[],notes:[],tokenAccounts:0}});
+  });
+  await page.route(base+'/api/sell-tx',route=>route.fulfill({json:{clusters:{},maxAssets:1}}));
+  await page.route(base+'/api/reclaim?*',route=>route.fulfill({status:503,json:{}}));
+  await page.goto(base);
+  const header=page.getByRole('banner');
+  const connect=header.getByRole('button',{name:/^Connect( wallet)?$/});
+  const chip=header.getByRole('button',{name:'1111…1111'});
+  await connect.click();
+  await header.getByRole('button',{name:'Phantom'}).click();
+  await chip.click();
+  assert.equal(new URL(page.url()).pathname,'/');
+  await header.getByText(address,{exact:true}).waitFor();
+  await header.getByRole('button',{name:'Copy address'}).click();
+  await page.waitForFunction(async value=>await navigator.clipboard.readText()===value,address);
+  await capture('wallet-menu');
+  await page.keyboard.press('Escape');
+  await header.getByRole('link',{name:'Receipts'}).click();
+  await page.waitForURL('**/receipts');
+  await chip.waitFor();
+  assert.deepEqual(scans,[]);
+  await page.reload();
+  await chip.click();
+  await header.getByRole('link',{name:'Check my wallet'}).click();
+  await page.locator('.wallet-panel .wallet-label').waitFor();
+  await page.getByText('No positive-balance holdings were returned.').waitFor();
+  assert.deepEqual(scans,[address]);
+  await page.getByLabel('Public wallet address').fill(mint);
+  await page.locator('.hero-form button').click();
+  await page.getByText('No positive-balance holdings were returned.').waitFor();
+  await chip.click();
+  await header.getByRole('button',{name:'Disconnect'}).click();
+  await connect.click();
+  await header.getByRole('button',{name:'Phantom'}).click();
+  await chip.waitFor();
+  assert.equal(await page.getByLabel('Public wallet address').inputValue(),mint);
+  assert.deepEqual(scans,[address,mint],'connecting preserves the other public address');
+  await chip.click();
+  await header.getByRole('link',{name:'Check my wallet'}).click();
+  await page.locator('.wallet-panel .wallet-label').waitFor();
+  await page.getByText('No positive-balance holdings were returned.').waitFor();
+  assert.deepEqual(scans,[address,mint,address]);
+  await chip.click();
+  await header.getByRole('button',{name:'Disconnect'}).click();
+  await connect.waitFor();
+  await page.goto(base+'/check');
+  await connect.click();
+  await header.getByRole('button',{name:'Phantom'}).click();
+  await page.locator('.wallet-panel .wallet-label').waitFor();
+  await page.getByText('No positive-balance holdings were returned.').waitFor();
+  assert.deepEqual(scans,[address,mint,address,address],'connecting on Check loads holdings directly');
+  await page.evaluate(()=>sessionStorage.removeItem('authorized'));
+  await page.reload();
+  await connect.waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await chip.count(),0,'a stored brand cannot restore a revoked account');
+  assert.equal(scans.length,4);
+}
+
 async function checkCurrentRoutes(browser,base,output){
   for(const width of [1440,375]){
     const context=await browser.newContext({viewport:{width,height:width===375?812:1000},
@@ -133,7 +209,15 @@ async function checkCurrentRoutes(browser,base,output){
       }
       const rows=example.locator('.result-row');
       assert.equal(await rows.count(),2);
+      assert.equal(await rows.locator('details[open]').count(),0);
+      await rows.getByText(/^Selling could earn you .* more than burning\.$/).waitFor();
+      await rows.getByText(/^Selling could return .* less than burning\.$/).waitFor();
+      await example.getByRole('link',{name:'CoinGecko API'}).first().waitFor();
       await capture('example');
+      const why=example.locator('.result-body > details.verdict-details > summary');
+      assert.equal(await why.innerText(),'Why this result?');
+      await tabTo(page,why);
+      await page.keyboard.press('Enter');
       const all=example.getByRole('button',{name:/^All with a buyer/});
       await tabTo(page,all);
       await page.keyboard.press('Enter');
@@ -226,6 +310,7 @@ async function checkCurrentRoutes(browser,base,output){
         assert.match(await page.content(),/<!--\s*DRAFT-FOR-OWNER-REVIEW\s*-->/);
         await capture(path);
       }
+      await checkHeaderWallet(page,base,capture);
       assert.deepEqual(errors,[]);
       console.log('Current routes passed at '+width+'px (landing, check, example, small markets, methodology, populated receipts, privacy, terms).');
     }finally{await context.close();}

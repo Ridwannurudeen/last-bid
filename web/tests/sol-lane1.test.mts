@@ -28,9 +28,17 @@ test('burn binds the transaction ID to the signature slot and sends the complete
   assert.deepEqual(submitted,[signature]);
 });
 
+test('a stale or repriced burn never opens the wallet',async()=>{
+  for(const value of [null,4999,5001]){
+    await assert.rejects(wallet.submitBurn(tx(),burn,async()=>assert.fail('must refresh before signing'),{
+      getFeeForMessage:async()=>({value,context:{slot:1}}),
+      sendRawTransaction:async()=>assert.fail('nothing to send'),
+    },()=>assert.fail('no pending burn')),/network fee/);
+  }
+});
 test('wallet cancellation never submits a burn or leaves a success state',async()=>{
   await assert.rejects(wallet.submitBurn(tx(),burn,async()=>{throw Error('Approval cancelled');},{
-    getFeeForMessage:async()=>{assert.fail('a cancelled approval must stop');},
+    getFeeForMessage:async()=>({value:5000,context:{slot:1}}),
     sendRawTransaction:async()=>{assert.fail('a cancelled approval must not send');},
   },()=>assert.fail('a cancelled approval has no submitted signature')), /Approval cancelled/);
 });

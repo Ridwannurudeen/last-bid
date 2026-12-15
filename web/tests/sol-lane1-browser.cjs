@@ -89,12 +89,14 @@ for(const width of [1440,375])test(`the recorded pair is unsigned, readable and 
   for(const [name,reserve,advantage] of [['Stockcat','$442.04','+0.000807865 SOL'],['people out of resources','$494.64','−0.000005068 SOL']]){
     const row=rows.filter({hasText:name});
     assert.equal(await row.isVisible(),true);
+    await row.getByText('Why this result?',{exact:true}).click();
     const text=await row.innerText();
     for(const fact of [reserve,advantage,'no reported price','Gross Jupiter offer','0.000682375 SOL','separate account','0.00074649 SOL'])assert.ok(text.includes(fact),fact);
   }
   assert.match(await example.locator('.result-tag').innerText(),/13 December 2026.*accounts loaded.*Unsigned/i);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.SCREENSHOT_OUT)await example.screenshot({path:join(process.env.SCREENSHOT_OUT,`sol-lane1-example-${width}.png`)});
+  await example.locator('.result-body > details').getByText('Why this result?',{exact:true}).click();
   await example.getByRole('button',{name:/All with a buyer/}).click();
   assert.equal(await rows.count(),7);
   await example.getByRole('button',{name:'$0.10',exact:true}).click();
@@ -102,6 +104,7 @@ for(const width of [1440,375])test(`the recorded pair is unsigned, readable and 
   await example.getByRole('button',{name:/Small markets/}).click();
   assert.equal(await rows.count(),2);
   const stockcat=rows.filter({hasText:'Stockcat'});
+  if(!await stockcat.locator('details[open]').count())await stockcat.getByText('Why this result?',{exact:true}).click();
   await stockcat.getByText(/Below your \$0\.10 minimum/i).waitFor();
   assert.match(await stockcat.innerText(),/\+0\.000807865 SOL/);
   assert.equal(await rows.filter({hasText:'people out of resources'}).isVisible(),true);
@@ -118,7 +121,7 @@ for(const width of [1440,375])test(`the recorded pair is unsigned, readable and 
   assert.deepEqual(errors,[]);
 });
 
-test('a live no-route fixture shows the CoinGecko estimate above the details',async t=>{
+test('a live no-route fixture leads with a warning and explains the CoinGecko estimate',async t=>{
   const address=old.row.address;
   const row={...old.row,quote:{kind:'no_route'},marketComparison:{...old.row.marketComparison,markUsd:'2',market:{...old.row.marketComparison.market,priceUsd:'1'}}};
   const {page}=await openPage(t,{api:(route,url)=>{
@@ -131,16 +134,17 @@ test('a live no-route fixture shows the CoinGecko estimate above the details',as
   await page.goto(origin+'/check');
   await page.getByRole('textbox',{name:'Public wallet address'}).fill(wallet);
   await page.getByRole('button',{name:'Check',exact:true}).click();
-  await page.getByRole('button',{name:'Check 1 balance',exact:true}).click();
   const rowResult=page.locator('.result-row').filter({hasText:'Check again before burning'});
+  await rowResult.getByText('Check again before burning',{exact:true}).waitFor();
+  await rowResult.getByText('Why this result?',{exact:true}).click();
   await rowResult.getByText(/CoinGecko estimates this balance at \$2\.00/).waitFor();
   assert.match(await rowResult.innerText(),/keep it and check again later/);
 });
 
-function burnFixture(row,payer=owner){
+function burnFixture(row,payer=owner,accountDepositLamports='1513840',recentBlockhash=blockhash){
   const source=row.address,wallet=payer.toBase58();
   const amount=row.amount,mint=row.mint,decimals=row.decimals;
-  const accountDepositLamports='1513840',burnFeeLamports='5000';
+  const burnFeeLamports='5000';
   const evidence={schema:'last-bid-burn/1',mode:'mainnet-readonly',wallet,source,amount,mint,decimals,tokenProgram:token.toBase58(),accountDepositLamports,burnFeeLamports};
   const evidenceHash=hash(evidence);
   const meta=(key,isSigner,isWritable)=>({pubkey:new PublicKey(key),isSigner,isWritable});
@@ -150,8 +154,8 @@ function burnFixture(row,payer=owner){
     new TransactionInstruction({programId:token,data:Buffer.from([9]),keys:[meta(source,false,true),meta(payer,false,true),meta(payer,true,false)]}),
     new TransactionInstruction({programId:memo,data:Buffer.from(`last-bid:burn:v1:${evidenceHash}:${source}`),keys:[meta(payer,true,false)]}),
   ];
-  const packet=new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash:blockhash,instructions}).compileToV0Message());
-  const order={...evidence,evidence,evidenceHash,blockhash,base64:encode(packet),lastValidBlockHeight:50,market:null};
+  const packet=new VersionedTransaction(new TransactionMessage({payerKey:payer,recentBlockhash,instructions}).compileToV0Message());
+  const order={...evidence,evidence,evidenceHash,blockhash:recentBlockhash,base64:encode(packet),lastValidBlockHeight:50,market:null};
   const receipt={kind:'last-bid-burn',cluster:'mainnet-beta',signature:sig,wallet,source,mint,amount,evidenceHash,
     depositReturnedLamports:'1515840',burn:{feeLamports:'5000',solChangeLamports:'1510840',at:null},netSolChangeLamports:'1510840'};
   return {order,packet,receipt};
@@ -160,7 +164,7 @@ function burnFixture(row,payer=owner){
 test('a submitted burn clears the earlier unsigned sale review',async t=>{
   const row=old.row,source=row.address;
   const {order:burn,receipt}=burnFixture(row);
-  const at=new Date().toISOString(),evidence={...old.preview.terms,wallet,quote:{...old.preview.terms.quote,at}};
+  const at=new Date().toISOString(),evidence={...old.preview.terms,wallet,quote:{...old.preview.terms.quote,at,messageHash:require("node:crypto").createHash("sha256").update(wire([]).message.serialize()).digest("hex")}};
   const preview={...old.preview,terms:evidence};
   const sale={evidence,evidenceHash:hash(evidence),market:preview.market,simulation:preview.simulation,transaction:encode(wire([]))};
   const receiptRequested=Promise.withResolvers(),releaseReceipt=Promise.withResolvers();
@@ -193,7 +197,6 @@ test('a submitted burn clears the earlier unsigned sale review',async t=>{
   await page.goto(origin+'/check');
   await page.getByRole('textbox',{name:'Public wallet address'}).fill(wallet);
   await page.getByRole('button',{name:'Check',exact:true}).click();
-  await page.getByRole('button',{name:'Check 1 balance',exact:true}).click();
   await page.getByRole('button',{name:'Sell this balance',exact:true}).click();
   await page.getByRole('button',{name:'Phantom',exact:true}).click();
   const target=page.getByRole('region',{name:'Your earlier check'});
@@ -225,8 +228,10 @@ test('a submitted burn clears the earlier unsigned sale review',async t=>{
 
 test('burn requires an explicit review and only a verified finalized receipt renders success',async t=>{
   const row=old.row,source=row.address;
-  const {order,packet,receipt}=burnFixture(row);
-  let sends=0,receiptReads=0,failed=true;
+  const original=burnFixture(row),updated=burnFixture(row,owner,'1515840');
+  const fresh=new PublicKey(new Uint8Array(32).fill(49)).toBase58();
+  const {order,packet,receipt}=burnFixture(row,owner,'1515840',fresh);
+  let sends=0,receiptReads=0,failed=true,requests=0;
   const {page}=await openPage(t,{fixtureWallet:true,api:(route,url)=>{
     switch(url.pathname){
       case '/api/sell-tx':return route.fulfill({json:{clusters:{'mainnet-beta':{enabled:false}},maxAssets:1}});
@@ -234,6 +239,11 @@ test('burn requires an explicit review and only a verified finalized receipt ren
       case '/api/reclaim':return route.fulfill({status:503});
       case '/api/exit':
         assert.deepEqual(route.request().postDataJSON(),{step:'burn',wallet,source});
+        requests++;
+        if(requests===1)return route.fulfill({json:original.order});
+        if(requests===2)return route.fulfill({status:503});
+        if(requests===3)return route.fulfill({json:burnFixture({...row,amount:'2000000'}).order});
+        if(requests===4)return route.fulfill({json:updated.order});
         return route.fulfill({json:order});
       case '/api/receipt':
         receiptReads++;
@@ -242,7 +252,10 @@ test('burn requires an explicit review and only a verified finalized receipt ren
       case '/api/rpc':{
         const {id,method,params}=route.request().postDataJSON();
         let result;
-        if(method==='simulateTransaction')result={context:{slot:1},value:{err:null,logs:[]}};
+        if(method==='simulateTransaction'){
+          assert.equal(params[0],requests===4?updated.order.base64:order.base64);
+          result={context:{slot:1},value:{err:null,logs:[]}};
+        }
         else if(method==='getFeeForMessage')result={context:{slot:1},value:5000};
         else if(method==='sendTransaction'){
           const actual=VersionedTransaction.deserialize(Buffer.from(params[0],'base64'));
@@ -259,7 +272,7 @@ test('burn requires an explicit review and only a verified finalized receipt ren
     }
   }});
   await page.goto(origin+'/check');
-  await page.getByRole('button',{name:'Connect a wallet to sell'}).click();
+  await page.locator('.hero-actions').getByRole('button',{name:/Connect wallet|Check my wallet/}).click();
   await page.getByRole('button',{name:'Phantom',exact:true}).click();
   await page.locator('.holding-row').click();
   const review=page.getByRole('button',{name:'Review burn and close',exact:true});
@@ -270,6 +283,16 @@ test('burn requires an explicit review and only a verified finalized receipt ren
   assert.match(await dialog.innerText(),/0\.00151384 SOL.*0\.000005 SOL/s);
   assert.equal(await page.evaluate(()=>window.approvals),0);
   if(process.env.SCREENSHOT_OUT)await dialog.screenshot({path:join(process.env.SCREENSHOT_OUT,'sol-lane1-burn-review.png')});
+  await approve.click();
+  await dialog.getByText('Couldn’t refresh this transaction. Nothing was sent.',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'Try again'}).click();
+  await dialog.getByText(/The full balance changed from 10968\.659163 to 2\./).waitFor();
+  assert.equal(await page.evaluate(()=>window.approvals),0);
+  await dialog.getByRole('button',{name:'Try again'}).click();
+  await dialog.getByText(/The amounts changed/).waitFor();
+  assert.match(await dialog.innerText(),/0\.00151384 SOL.*0\.00151584 SOL/s);
+  assert.equal(await page.evaluate(()=>window.approvals),0);
+  assert.equal(sends,0);
   await page.evaluate(()=>{window.cancelApproval=true;});
   await approve.click();await page.getByText('Burn approval cancelled. Nothing was sent.').waitFor();
   assert.equal(sends,0);assert.equal(receiptReads,0);
@@ -329,7 +352,7 @@ test('a pending burn stays with its wallet when another wallet connects',async t
     }
   }});
   await page.goto(origin+'/check');
-  await page.getByRole('button',{name:'Connect a wallet to sell'}).click();
+  await page.locator('.hero-actions').getByRole('button',{name:/Connect wallet|Check my wallet/}).click();
   const phantom=page.getByRole('button',{name:'Phantom',exact:true});
   const pending=page.getByRole('link',{name:'View burn signature'});
   const verified=page.getByText('Burn receipt verified');
@@ -376,7 +399,7 @@ for(const decimals of [25,256])test(`burn review at ${decimals} decimals require
     }
   }});
   await page.goto(origin+'/check');
-  await page.getByRole('button',{name:'Connect a wallet to sell'}).click();
+  await page.locator('.hero-actions').getByRole('button',{name:/Connect wallet|Check my wallet/}).click();
   await page.getByRole('button',{name:'Phantom',exact:true}).click();
   await page.locator('.holding-row').click();
   await page.getByRole('button',{name:'Review burn and close',exact:true}).click();
@@ -504,6 +527,6 @@ test('the workbench explains the separate Jupiter receipt approval',async t=>{
     return route.fulfill({json:{clusters:{'mainnet-beta':{enabled:false}},maxAssets:1}});
   }});
   await page.goto(origin+'/check');
-  await page.getByRole('button',{name:'Connect a wallet to sell'}).click();
+  await page.locator('.hero-actions').getByRole('button',{name:/Connect wallet|Check my wallet/}).click();
   assert.match(await page.locator('.transaction-note').innerText(),/Jupiter sales require a second approval to create the receipt\./);
 });
