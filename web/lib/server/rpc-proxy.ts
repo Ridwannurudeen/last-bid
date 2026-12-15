@@ -1,5 +1,10 @@
 import { isIP } from "node:net";
-import { PACKET_DATA_SIZE, PublicKey, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import {
+  PACKET_DATA_SIZE,
+  PublicKey,
+  TransactionMessage,
+  VersionedTransaction,
+} from "@solana/web3.js";
 import { base58Width, TOKEN, TOKEN22 } from "../../../src/core.ts";
 import { PUMP } from "../../../src/pump-acquisition.ts";
 import { walletPriorityFee } from "../wallet-overhead.ts";
@@ -85,41 +90,79 @@ function permittedReclaim(tx: VersionedTransaction): boolean | null {
   const { staticAccountKeys, compiledInstructions, header } = tx.message;
   const reclaim = compiledInstructions.some((ix) => {
     const program = staticAccountKeys[ix.programIdIndex]?.toBase58();
-    return ((program === TOKEN || program === TOKEN22) && ix.data[0] === 38) ||
-      (program === PUMP && Buffer.from(ix.data).equals(PUMP_CLOSE_ACCUMULATOR));
+    return (
+      ((program === TOKEN || program === TOKEN22) && ix.data[0] === 38) ||
+      (program === PUMP && Buffer.from(ix.data).equals(PUMP_CLOSE_ACCUMULATOR))
+    );
   });
   if (!reclaim) return null;
-  if (tx.version !== 0 || header.numRequiredSignatures !== 1 || tx.message.addressTableLookups.length)
+  if (
+    tx.version !== 0 ||
+    header.numRequiredSignatures !== 1 ||
+    tx.message.addressTableLookups.length
+  )
     return false;
   const { payerKey, instructions } = TransactionMessage.decompile(tx.message);
   walletPriorityFee(instructions);
   const [limit, ...actions] = instructions.filter((ix) => {
     const program = ix.programId.toBase58();
-    return program !== LIGHTHOUSE_PROGRAM && (program !== COMPUTE_BUDGET_PROGRAM || ix.data[0] === 2);
+    return (
+      program !== LIGHTHOUSE_PROGRAM &&
+      (program !== COMPUTE_BUDGET_PROGRAM || ix.data[0] === 2)
+    );
   });
-  if (!actions.length || actions.length > 19 || limit.programId.toBase58() !== COMPUTE_BUDGET_PROGRAM)
+  if (
+    !actions.length ||
+    actions.length > 19 ||
+    limit.programId.toBase58() !== COMPUTE_BUDGET_PROGRAM
+  )
     return false;
   const units = limit.data.readUInt32LE(1);
   const { programId, data, keys } = actions[0];
   if (programId.toBase58() === PUMP) {
-    const [event] = PublicKey.findProgramAddressSync([Buffer.from("__event_authority")], programId);
-    return actions.length === 1 && units === 100_000 && data.equals(PUMP_CLOSE_ACCUMULATOR) &&
-      keys.length === 4 && keys[0].pubkey.equals(payerKey) && keys[0].isSigner &&
-      keys[1].pubkey.toBase58() === pumpAccumulator(payerKey.toBase58()) && keys[1].isWritable &&
-      keys[2].pubkey.equals(event) && !keys[2].isWritable &&
-      keys[3].pubkey.equals(programId) && !keys[3].isWritable;
+    const [event] = PublicKey.findProgramAddressSync(
+      [Buffer.from("__event_authority")],
+      programId,
+    );
+    return (
+      actions.length === 1 &&
+      units === 100_000 &&
+      data.equals(PUMP_CLOSE_ACCUMULATOR) &&
+      keys.length === 4 &&
+      keys[0].pubkey.equals(payerKey) &&
+      keys[0].isSigner &&
+      keys[1].pubkey.toBase58() === pumpAccumulator(payerKey.toBase58()) &&
+      keys[1].isWritable &&
+      keys[2].pubkey.equals(event) &&
+      !keys[2].isWritable &&
+      keys[3].pubkey.equals(programId) &&
+      !keys[3].isWritable
+    );
   }
   const sources = new Set<string>();
-  return units === 10_000 + 3_000 * actions.length && actions.every(({ programId, data, keys }) => {
-    const program = programId.toBase58();
-    if ((program !== TOKEN && program !== TOKEN22) || data.length !== 1 || data[0] !== 38 || keys.length !== 3)
-      return false;
-    const source = keys[0].pubkey.toBase58();
-    if (sources.has(source)) return false;
-    sources.add(source);
-    return keys[0].isWritable && !keys[0].pubkey.equals(payerKey) &&
-      keys[1].pubkey.equals(payerKey) && keys[2].pubkey.equals(payerKey) && keys[2].isSigner;
-  });
+  return (
+    units === 10_000 + 3_000 * actions.length &&
+    actions.every(({ programId, data, keys }) => {
+      const program = programId.toBase58();
+      if (
+        (program !== TOKEN && program !== TOKEN22) ||
+        data.length !== 1 ||
+        data[0] !== 38 ||
+        keys.length !== 3
+      )
+        return false;
+      const source = keys[0].pubkey.toBase58();
+      if (sources.has(source)) return false;
+      sources.add(source);
+      return (
+        keys[0].isWritable &&
+        !keys[0].pubkey.equals(payerKey) &&
+        keys[1].pubkey.equals(payerKey) &&
+        keys[2].pubkey.equals(payerKey) &&
+        keys[2].isSigner
+      );
+    })
+  );
 }
 
 function permittedTransaction(params: unknown) {
@@ -139,10 +182,11 @@ function permittedTransaction(params: unknown) {
       return false;
     const tx = VersionedTransaction.deserialize(bytes);
     if (!bytes.equals(tx.serialize())) return false;
-    return permittedReclaim(tx) ?? (
-      allowedSendPrograms(tx) ||
-      allowedReceiptSendPrograms(tx) ||
-      allowedBurnSendPrograms(tx)
+    return (
+      permittedReclaim(tx) ??
+      (allowedSendPrograms(tx) ||
+        allowedReceiptSendPrograms(tx) ||
+        allowedBurnSendPrograms(tx))
     );
   } catch {
     return false;
@@ -245,7 +289,17 @@ export async function rpcProxy(
       }
       chunks.push(value);
     }
-    return new Response(Buffer.concat(chunks), {
+    let body = Buffer.concat(chunks);
+    if (j.method === "sendTransaction") {
+      // web3.js keeps only error.message, so carry the preflight error code into it.
+      const reply = JSON.parse(body.toString("utf8"));
+      const err = reply?.error?.data?.err;
+      if (err != null && typeof reply.error.message === "string") {
+        reply.error.message += ": " + JSON.stringify(err);
+        body = Buffer.from(JSON.stringify(reply));
+      }
+    }
+    return new Response(body, {
       status: r.status,
       headers: {
         "content-type": "application/json",

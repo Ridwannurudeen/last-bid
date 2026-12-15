@@ -234,3 +234,10 @@ test('relay caps actual provider response bytes and preserves a complete result 
   const declared=new Response('{}',{headers:{'content-length':String(limit+1)}});
   assert.equal((await relay(declared)).status,502);
 });
+
+test('a rejected send carries the preflight error code into the message web3.js keeps',async()=>{
+  const upstream:typeof fetch=async ()=>Response.json({jsonrpc:'2.0',id:1,error:{code:-32002,message:'Transaction simulation failed',data:{err:{InstructionError:[0,'InvalidInstructionData']},logs:[]}}});
+  const r=await rpcProxy(new Request('http://127.0.0.1/api/rpc',{method:'POST',headers:{'content-type':'application/json',host:'last-bid.test',origin:site,'x-real-ip':'192.0.2.77'},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,...send(order())})}),'https://rpc.example',upstream,site);
+  assert.equal((await r.json()).error.message,'Transaction simulation failed: {"InstructionError":[0,"InvalidInstructionData"]}');
+});
