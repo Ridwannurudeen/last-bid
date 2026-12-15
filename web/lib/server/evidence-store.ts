@@ -37,15 +37,20 @@ function decode(data:unknown,id:string) {
     return stable(j)===data&&hash(j)===id&&(j.mode==='devnet-fixture'||j.mode==='mainnet-readonly')?j:null;
   }catch{return null;}
 }
-export async function archiveEvidence(evidence:any,cluster:Cluster,env:Env=process.env,transport=fetch){
-  if(!['last-bid-evidence/1','last-bid-exit/1','last-bid-burn/1'].includes(evidence?.schema)||evidence.mode!==mode(cluster))throw Error('Evidence belongs to another cluster');
+export async function archiveEvidence(evidence:unknown,cluster:Cluster,env:Env=process.env,transport=fetch,deadline?:AbortSignal){
+  deadline?.throwIfAborted();
+  if(!evidence||typeof evidence!=='object'||!('schema' in evidence)||typeof evidence.schema!=='string'||
+    !['last-bid-evidence/1','last-bid-exit/1','last-bid-burn/1'].includes(evidence.schema)||!('mode' in evidence)||evidence.mode!==mode(cluster))
+    throw Error('Evidence belongs to another cluster');
   const data=stable(evidence);
   if(Buffer.byteLength(data)>MAX_BYTES)throw Error('Evidence exceeds persistence limit');
   const id=hash(evidence);
   if(remote(env)){
-    const result=await redisCommand(env,['SET',key(id),data,'NX'],transport);
+    const result=await redisCommand(env,['SET',key(id),data,'NX'],transport,deadline);
+    deadline?.throwIfAborted();
     if(result!=='OK'&&result!==null)throw Error('Evidence persistence was not acknowledged');
-    if(await redisCommand(env,['GET',key(id)],transport)!==data)throw Error('Evidence persistence could not be verified');
+    if(await redisCommand(env,['GET',key(id)],transport,deadline)!==data)throw Error('Evidence persistence could not be verified');
+    deadline?.throwIfAborted();
     return id;
   }
   if(cluster!=='devnet')throw Error('Durable evidence required for a real sale');
@@ -60,11 +65,14 @@ export async function archiveEvidence(evidence:any,cluster:Cluster,env:Env=proce
   }finally{await unlink(temp).catch(()=>{});}
   return id;
 }
-export async function getEvidence(id:string,env:Env=process.env,transport=fetch) {
-  if(!validHash(id))return null;
+export async function getEvidence(id:string,env:Env=process.env,transport=fetch,deadline?:AbortSignal) {
+  if(deadline?.aborted||!validHash(id))return null;
   // Do not substitute a local record during a production storage outage.
   if(remote(env)){
-    try{return decode(await redisCommand(env,['GET',key(id)],transport),id);}
+    try{
+      const data=await redisCommand(env,['GET',key(id)],transport,deadline);
+      return deadline?.aborted?null:decode(data,id);
+    }
     catch{return null;}
   }
   const dir=local(env);if(!dir)return null;

@@ -109,3 +109,81 @@ test('reclaim can read one confirmed base64 transaction only with the exact vers
   assert.equal((await call({method:'getTransaction',params:[signature,options]})).status,200);
   assert.deepEqual(sent,['getTransaction']);
 });
+
+const hosted={NODE_ENV:'production',LAST_BID_KV_REST_URL:'https://rpc-fixture.upstash.io',LAST_BID_KV_REST_TOKEN:'mock',
+  LAST_BID_MAINNET_RPC_PREVIEW_RPM:'12',LAST_BID_MAINNET_RPC_SALE_RPM:'3',LAST_BID_JUPITER_PREVIEW_RPM:'2',LAST_BID_JUPITER_SALE_RPM:'1'};
+const request=(body:unknown,signal?:AbortSignal)=>new Request(site+'/api/rpc',{method:'POST',signal,
+  headers:{origin:site,'x-real-ip':'192.0.2.10'},body:JSON.stringify(body)});
+
+test('hosted relay checks shared RPC capacity before fetch and keeps reads out of the sale allowance',async()=>{
+  const calls:string[]=[];
+  let admission='limited';
+  const transport:typeof fetch=async(url,init)=>{
+    const body=JSON.parse(String(init?.body));
+    if(url===hosted.LAST_BID_KV_REST_URL){
+      calls.push(body[3]+':'+body[4]);
+      return Response.json({result:admission});
+    }
+    calls.push(body.method);
+    return Response.json({result:'ok'});
+  };
+  const call=(body:unknown)=>rpcProxy(request(body),'https://rpc.example',transport,site,hosted);
+  assert.equal((await call(read)).status,429);
+  assert.equal((await call(send(order()))).status,429);
+  admission='allowed';
+  assert.equal((await call(read)).status,200);
+  assert.equal((await call({method:'simulateTransaction',params:[order(),{encoding:'base64',sigVerify:false}]})).status,200);
+  assert.equal((await call(send(order()))).status,200);
+  const preview='last-bid:v1:upstream:mainnet-beta:rpc:preview:12',sale='last-bid:v1:upstream:mainnet-beta:rpc:sale:3';
+  assert.deepEqual(calls,[preview,sale,preview,'getGenesisHash',preview,'simulateTransaction',sale,'sendTransaction']);
+});
+
+test('cancellation during admission or transport stops the relay without a late success',async()=>{
+  for(const stage of ['admission','transport']){
+    const controller=new AbortController();
+    const calls:string[]=[];
+    let interrupted=false;
+    const transport:typeof fetch=async(url,init)=>{
+      const here=url===hosted.LAST_BID_KV_REST_URL?'admission':'transport';
+      calls.push(here);
+      if(here===stage){
+        controller.abort();
+        interrupted=init?.signal?.aborted===true;
+      }
+      return Response.json({result:'allowed'});
+    };
+    const reply=await rpcProxy(request(read,controller.signal),'https://rpc.example',transport,site,hosted);
+    assert.equal(reply.status,504);
+    assert.equal(interrupted,true);
+    assert.deepEqual(calls,stage==='admission'?['admission']:['admission','transport']);
+  }
+});
+
+test('the relay deadline also ends a stalled request body before any provider work',{timeout:2000},async t=>{
+  const controller=new AbortController();
+  const timeouts:number[]=[];
+  t.mock.method(AbortSignal,'timeout',(ms:number)=>{timeouts.push(ms);return controller.signal;});
+  const init={method:'POST',headers:{origin:site},body:new ReadableStream<Uint8Array>(),duplex:'half'};
+  const reply=rpcProxy(new Request(site+'/api/rpc',init),'https://rpc.example',async()=>assert.fail('unexpected RPC'),site,{});
+  controller.abort();
+  assert.equal((await reply).status,504);
+  assert.deepEqual(timeouts,[9000]);
+});
+
+test('relay caps actual provider response bytes and preserves a complete result at the limit',async()=>{
+  const limit=1024*1024;
+  const body=Buffer.from(JSON.stringify({result:'x'.repeat(limit-13)}));
+  assert.equal(body.length,limit);
+  const relay=(response:Response)=>rpcProxy(request(read),'https://rpc.example',async()=>response,site,{});
+  const complete=await relay(new Response(body));
+  assert.equal(complete.status,200);
+  assert.equal((await complete.arrayBuffer()).byteLength,limit);
+  const large=new Response(new ReadableStream<Uint8Array>({
+    start(controller){controller.enqueue(body);controller.enqueue(Buffer.from(' '));controller.close();}
+  }));
+  const rejected=await relay(large);
+  assert.equal(rejected.status,502);
+  assert.equal(rejected.headers.get('cache-control'),'no-store');
+  const declared=new Response('{}',{headers:{'content-length':String(limit+1)}});
+  assert.equal((await relay(declared)).status,502);
+});

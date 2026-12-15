@@ -240,16 +240,19 @@ export function isBurnRecord(data:unknown,signature:string):data is BurnRecordDa
 }
 export type ExitRecordData={kind:'jupiter-exit';signature:string;swapSignature:string;wallet:string;source:string;mint:string;amount:string;evidenceHash:string;
   closeStatus?:'closed-by-swap';closeDestination?:string;
-  swap:{feeLamports:string;solChangeLamports:string;at:string|null;otherRefundLamports?:string|null;otherRefundPump?:boolean;sourceDepositLamports?:string};
-  close:{feeLamports:string;solChangeLamports:string;at:string|null};netSolChangeLamports:string;
-  evidence?:Record<string,unknown>|null};
+  swap:{feeLamports:string;solChangeLamports:string;at:string|null;otherRefundLamports?:string|null;otherRefundPump?:boolean;sourceDepositLamports?:string;
+    proceedsLamports?:string|null;routerProgram?:string|null;otherDepositLamports?:string|null};
+  close:{feeLamports:string;solChangeLamports:string;at:string|null;sourceDepositLamports?:string|null};netSolChangeLamports:string;
+  evidence?:Record<string,unknown>|null;orderMessageState?:'matched'|'different'|'unavailable'|'unbound'};
 // A reply from the receipt lookup is trusted only if it has this exact shape and belongs to the signature asked about.
 export function isExitRecord(data:unknown,signature:string):data is ExitRecordData{
   const d=data as ExitRecordData|null;
   return !!d&&typeof d==='object'&&d.kind==='jupiter-exit'&&d.signature===signature&&SIGNATURE.test(d.swapSignature)&&HASH.test(d.evidenceHash)&&
     [d.netSolChangeLamports,d.swap?.solChangeLamports,d.close?.solChangeLamports].every(x=>typeof x==='string'&&SIGNED_INT.test(x))&&
     [d.swap?.feeLamports,d.close?.feeLamports].every(isUInt)&&
+    BigInt(d.swap.solChangeLamports)+BigInt(d.close.solChangeLamports)===BigInt(d.netSolChangeLamports)&&
     (d.swap.sourceDepositLamports===undefined||isUInt(d.swap.sourceDepositLamports))&&
+    [d.swap.proceedsLamports,d.swap.otherDepositLamports,d.close.sourceDepositLamports].every(x=>x==null||isUInt(x))&&
     ((d.swap.otherRefundLamports===undefined&&d.swap.otherRefundPump===undefined)||
       (d.swap.otherRefundLamports===null&&d.swap.otherRefundPump===false)||
       (isUInt(d.swap.otherRefundLamports)&&typeof d.swap.otherRefundPump==='boolean'&&(!d.swap.otherRefundPump||d.swap.otherRefundLamports!=='0')));
@@ -257,6 +260,7 @@ export function isExitRecord(data:unknown,signature:string):data is ExitRecordDa
 export type Breakdown={
   // Missing attribution is not proof of a zero refund. Never label an unverified balance change as proceeds.
   received:bigint|null;fees:bigint;otherRefund:bigint|null;otherRefundPump:boolean;
+  otherDeposit:bigint|null;unattributed:bigint|null;
   // What reached the holder's wallet as the account deposit. 0 when the deposit went to another address.
   depositReturned:bigint|null;depositTo:'wallet'|'other';depositAddress:string|null;
   // Sale proceeds and the deposit together, only when they cannot be told apart.
@@ -265,27 +269,50 @@ export function receiptBreakdown(r:ExitRecordData,evidenceDeposit?:string|null):
   const swapChange=BigInt(r.swap.solChangeLamports),swapFee=BigInt(r.swap.feeLamports),closeChange=BigInt(r.close.solChangeLamports),closeFee=BigInt(r.close.feeLamports);
   const fees=swapFee+closeFee,total=BigInt(r.netSolChangeLamports),closedBySwap=r.closeStatus==='closed-by-swap';
   const otherRefund=isUInt(r.swap.otherRefundLamports)?BigInt(r.swap.otherRefundLamports):null;
-  const common={fees,total,closedBySwap,otherRefund,otherRefundPump:r.swap.otherRefundPump===true};
+  const otherDeposit=isUInt(r.swap.otherDepositLamports)?BigInt(r.swap.otherDepositLamports):null;
+  const common={fees,total,closedBySwap,otherRefund,otherRefundPump:r.swap.otherRefundPump===true,otherDeposit};
   const destination=closedBySwap?r.closeDestination??r.wallet:r.wallet;
+  if(r.swap.proceedsLamports!==undefined){
+    const received=isUInt(r.swap.proceedsLamports)?BigInt(r.swap.proceedsLamports):null;
+    const deposit=closedBySwap?r.swap.sourceDepositLamports:r.close.sourceDepositLamports;
+    const depositReturned=destination!==r.wallet?0n:isUInt(deposit)?BigInt(deposit):null;
+    const unattributed=received===null||depositReturned===null||otherRefund===null||otherDeposit===null?null:
+      total-(received+depositReturned+otherRefund-otherDeposit-fees);
+    const notes:string[]=[];
+    if(received===null)notes.push('Sale proceeds could not be verified from the finalized swap.');
+    if(depositReturned===null)notes.push('The returned deposit could not be verified.');
+    else if(closedBySwap&&destination!==r.wallet)notes.push('The swap sent the account deposit to '+cut(destination)+'.');
+    else if(closedBySwap)notes.push('The swap returned the account deposit to your wallet. It is counted once.');
+    else notes.push('The receipt returned the account deposit to your wallet.');
+    if(otherRefund===null||otherDeposit===null)notes.push('The finalized swap did not establish all other refunds and deposits.');
+    if(unattributed!==null&&unattributed!==0n)notes.push('The remaining wallet change could not be attributed to these amounts.');
+    if(r.orderMessageState==='matched')notes.push('The archived order matches the finalized swap message.');
+    if(r.orderMessageState==='different')notes.push('The finalized swap message differs from the archived order.');
+    if(r.orderMessageState==='unavailable')notes.push('The archived order could not be compared with the finalized swap message.');
+    if(r.orderMessageState==='unbound'&&r.evidence)notes.push('The archived quote has no transaction-message binding.');
+    return {...common,received,depositReturned,depositAddress:destination,depositTo:destination===r.wallet?'wallet':'other',
+      saleAndDeposit:null,unattributed,note:notes.join(' ')};
+  }
+  const legacy={...common,unattributed:null};
   if(otherRefund===null)
-    return {...common,received:null,saleAndDeposit:null,depositAddress:destination,depositTo:destination===r.wallet?'wallet':'other',
+    return {...legacy,received:null,saleAndDeposit:null,depositAddress:destination,depositTo:destination===r.wallet?'wallet':'other',
       depositReturned:!closedBySwap?closeChange+closeFee:destination!==r.wallet?0n:null,
       note:'The finalized records could not separate sale proceeds from other account refunds. The total wallet change is still known.'};
   const together=swapChange+swapFee-otherRefund;
   if(!closedBySwap){
     const deposit=closeChange+closeFee;
-    return {...common,received:together,depositReturned:deposit,depositTo:'wallet',depositAddress:r.wallet,saleAndDeposit:null,
+    return {...legacy,received:together,depositReturned:deposit,depositTo:'wallet',depositAddress:r.wallet,saleAndDeposit:null,
       note:'The receipt closed the emptied account and returned its deposit to your wallet.'};
   }
   if(destination!==r.wallet)
-    return {...common,received:together,depositReturned:0n,depositTo:'other',depositAddress:destination,saleAndDeposit:null,
+    return {...legacy,received:together,depositReturned:0n,depositTo:'other',depositAddress:destination,saleAndDeposit:null,
       note:'The swap closed the account and sent its deposit to '+cut(destination)+', not to your wallet.'};
   const deposit=isUInt(evidenceDeposit)?BigInt(evidenceDeposit):null;
   // A negative sale can return less than the deposit. Split it only when the finalized source balance corroborates the evidence.
   if(deposit===null||(r.swap.sourceDepositLamports!==undefined?r.swap.sourceDepositLamports!==evidenceDeposit:deposit>together))
-    return {...common,received:null,depositReturned:null,depositTo:'wallet',depositAddress:r.wallet,saleAndDeposit:together,
+    return {...legacy,received:null,depositReturned:null,depositTo:'wallet',depositAddress:r.wallet,saleAndDeposit:together,
       note:'The swap closed the account and returned its deposit to your wallet inside the swap. Without matching deposit evidence, the sale and the deposit cannot be told apart.'};
-  return {...common,received:together-deposit,depositReturned:deposit,depositTo:'wallet',depositAddress:r.wallet,saleAndDeposit:null,
+  return {...legacy,received:together-deposit,depositReturned:deposit,depositTo:'wallet',depositAddress:r.wallet,saleAndDeposit:null,
     note:'The swap closed the account and returned its deposit to your wallet inside the swap. The deposit is counted once. The split uses the deposit recorded before the sale, so it is not a separate observation.'};
 }
 // The deposit amount recorded before the sale, usable only when it came from evidence that matches the receipt's hash.
@@ -300,9 +327,11 @@ export function receiptLines(b:Breakdown){
   else if(b.saleAndDeposit!==null)lines.push({label:'Received from the sale and the account deposit together',value:sols(b.saleAndDeposit)});
   else lines.push({label:'Sale proceeds',value:'Unknown'});
   if(b.otherRefund!==null&&b.otherRefund>0n)lines.push({
-    label:b.otherRefundPump?'Also refunded from your pump.fun volume account':'Also refunded from another account in your name',value:sols(b.otherRefund)});
+    label:b.otherRefundPump?'Also refunded from your pump.fun volume account':'Also received from another account',value:sols(b.otherRefund)});
+  if(b.otherDeposit!==null&&b.otherDeposit>0n)lines.push({label:'Deposit paid into another account',value:'\u2212'+sols(b.otherDeposit)});
   lines.push({label:'Transaction fees',value:'\u2212'+sols(b.fees)});
   if(b.depositReturned!==null)lines.push({label:b.depositTo==='other'?'Account deposit returned to your wallet':'Account deposit returned',value:b.depositTo==='other'?'0 SOL':sols(b.depositReturned)});
+  if(b.unattributed!==null&&b.unattributed!==0n)lines.push({label:'Unattributed wallet change',value:signedSol(b.unattributed)});
   lines.push({label:'Total wallet change',value:signedSol(b.total),kind:'total'});
   return lines;
 }
@@ -312,8 +341,11 @@ export function receiptFile(r:ExitRecordData,b:Breakdown){
   return {schema:'last-bid-receipt-view/1',note:'Observed from the finalized transactions. This file contains the wallet address and signatures. Share it only on purpose.',
     cluster:'mainnet-beta',wallet:r.wallet,source:r.source,mint:r.mint,amountRaw:r.amount,saleSignature:r.swapSignature,receiptSignature:r.signature,evidenceHash:r.evidenceHash,
     saleAt:r.swap.at,receiptAt:r.close.at,closedBySwap:b.closedBySwap,depositTo:b.depositAddress,
+    routerProgram:r.swap.routerProgram??null,orderMessageState:r.orderMessageState??null,
     otherRefundPump:b.otherRefundPump,
-    lamports:{receivedFromSale:str(b.received),saleAndDepositTogether:str(b.saleAndDeposit),otherRefund:str(b.otherRefund),fees:str(b.fees),depositReturned:str(b.depositReturned),totalWalletChange:str(b.total)}};
+    lamports:{saleWalletChange:r.swap.solChangeLamports,receiptWalletChange:r.close.solChangeLamports,
+      receivedFromSale:str(b.received),saleAndDepositTogether:str(b.saleAndDeposit),otherRefund:str(b.otherRefund),otherDeposit:str(b.otherDeposit),
+      fees:str(b.fees),depositReturned:str(b.depositReturned),unattributedWalletChange:str(b.unattributed),totalWalletChange:str(b.total)}};
 }
 
 // ---------------------------------------------------------------------------------------------

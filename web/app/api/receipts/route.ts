@@ -1,6 +1,6 @@
 import { pubkey } from '../../../../src/core.ts';
 import { discoverWalletYearRecords } from '../../../lib/server/exit.ts';
-import { exitDeps } from '../../../lib/server/exit-deps.ts';
+import { exitDepsForSignal } from '../../../lib/server/exit-deps.ts';
 import { unavailable } from '../../../lib/server/market.ts';
 import { previewAllowance } from '../../../lib/server/preview-budget.ts';
 
@@ -19,7 +19,8 @@ export async function GET(req: Request) {
   if (!previewAllowance(wallet, req.headers.get('x-real-ip')))
     return unavailable('Too many requests. Try again in a few seconds.', 429);
   try {
-    const result = await discoverWalletYearRecords({ wallet, year }, exitDeps);
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(25_000)]);
+    const result = await discoverWalletYearRecords({ wallet, year }, exitDepsForSignal(signal), signal);
     return Response.json(result, { headers });
   } catch (e) {
     return unavailable(

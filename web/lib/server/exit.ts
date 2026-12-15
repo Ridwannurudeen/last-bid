@@ -8,21 +8,24 @@ import {
 } from "@solana/web3.js";
 import { hash, pubkey, raw, SOL, TOKEN, TOKEN22 } from "../../../src/core.ts";
 import { PUMP } from "../../../src/pump-acquisition.ts";
+import { createHash } from "node:crypto";
 
 // Exit through the open market: the holder sells the full balance on Jupiter, then closes the
 // emptied account with a memo that anchors the evidence hash on chain. The server never signs.
 export const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 const ROUTE_CODES = ["NO_ROUTES_FOUND", "COULD_NOT_FIND_ANY_ROUTE"];
+const SWAP_ROUTERS = new Set([
+  "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+  "DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH",
+  "proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u",
+]);
 // The RPC relay and signable orders must agree before a wallet is asked to approve a route.
 const SEND_PROGRAMS = new Set([
   SystemProgram.programId.toBase58(), ComputeBudgetProgram.programId.toBase58(), TOKEN, TOKEN22,
   "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
   "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo", MEMO_PROGRAM,
-  "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", // Jupiter aggregator, as in src/history.ts
-  // Jupiter Swap v2 also builds orders on these routers (observed 14 Dec 2026).
-  "DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH", // DFlow JIT Router
-  "proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u", // OKX DEX Router
+  ...SWAP_ROUTERS,
   PUMP,
 ]);
 export function allowedSendPrograms(tx: VersionedTransaction): boolean {
@@ -366,9 +369,13 @@ export async function exitOrder(
     marketMark(deps, q.h, q.evidence.quote.outLamports),
     simulateSale(deps, wallet, source, q.transaction, q.unsignedReason, true),
   ]);
+  const evidence = {
+    ...q.evidence,
+    quote: { ...q.evidence.quote, messageHash: transactionMessageHash(q.transaction as string) },
+  };
   return {
-    evidence: q.evidence,
-    evidenceHash: hash(q.evidence),
+    evidence,
+    evidenceHash: hash(evidence),
     market,
     simulation,
     transaction: q.transaction as string,
@@ -376,6 +383,11 @@ export async function exitOrder(
     networkFeeLamports: q.networkFeeLamports,
     accountDepositLamports: q.h.lamports,
   };
+}
+
+function transactionMessageHash(base64: string) {
+  const { message } = VersionedTransaction.deserialize(Buffer.from(base64, "base64"));
+  return createHash("sha256").update(message.serialize()).digest("hex");
 }
 
 // The quoted sale must be paid and signed only by this wallet, so index 0 of the simulation's
@@ -625,7 +637,7 @@ async function simulateSale(
 // after the slot of the simulation, must be owned by the address lookup table program, and the
 // result must be exactly as long as the balance arrays. Anything else is unresolved.
 async function resolvedKeys(
-  deps: ExitDeps,
+  deps: Pick<ExitDeps, "rpc">,
   tx: VersionedTransaction,
   slot: unknown,
   count: number,
@@ -683,7 +695,7 @@ async function resolvedKeys(
 // An account made and closed inside the same transaction, or one that only changes balance
 // (a pool or vault), contributes nothing. Throws Unresolved when they cannot be attributed.
 async function otherAccounts(
-  deps: ExitDeps,
+  deps: Pick<ExitDeps, "rpc">,
   tx: VersionedTransaction | { keys: unknown[]; instructions: unknown },
   wallet: string,
   source: string,
@@ -706,6 +718,8 @@ async function otherAccounts(
   const skip = keys.indexOf(source);
   if (keys[0] !== wallet || skip < 1)
     throw new Unresolved("The token account was not found among the transaction's accounts.");
+  if (parsed && (!Array.isArray(inner) || !Array.isArray(tx.instructions)))
+    throw new Unresolved("The finalized transaction did not report every instruction.");
   let listed: Ev[] | null = null;
   const events = () => {
     if (listed) return listed;
@@ -1177,72 +1191,112 @@ const RECEIPT_MEMO = /^last-bid:exit:(v1|v2):([a-f0-9]{64}):([1-9A-HJ-NP-Za-km-z
 const BURN_MEMO = /^last-bid:burn:v1:([a-f0-9]{64}):([1-9A-HJ-NP-Za-km-z]{32,44})$/;
 const MEMO_IN_SIG = /last-bid:(?:exit:(?:v1|v2):[a-f0-9]{64}:[1-9A-HJ-NP-Za-km-z]{64,88}(?::[1-9A-HJ-NP-Za-km-z]{32,44})?|burn:v1:[a-f0-9]{64}:[1-9A-HJ-NP-Za-km-z]{32,44})/;
 const MAX_SIG_PAGES = 10;
+const SIG_PAGE_SIZE = 1000;
+const MAX_YEAR_CANDIDATES = 100;
 const MAX_YEAR_RECORDS = 50;
 
 export async function discoverWalletYearRecords(
   { wallet, year }: { wallet: string; year: number },
   deps: Pick<ExitDeps, "rpc">,
+  signal?: AbortSignal,
 ) {
   if (!pubkey(wallet)) throw Error("Enter a valid Solana wallet address.");
   if (!Number.isInteger(year) || year < 2020 || year > 2100)
     throw Error("Enter a valid calendar year (2020 to 2100).");
   const yearStart = Math.floor(Date.UTC(year, 0, 1) / 1000);
   const yearEnd = Math.floor(Date.UTC(year + 1, 0, 1) / 1000);
-  const seen = new Set<string>();
-  const records: { signature: string; blockTime: number | null; kind: "jupiter-exit" | "last-bid-burn" }[] = [];
+  const candidates = new Set<string>();
+  const disposals = new Set<string>();
+  const cursors = new Set<string>();
+  const records: { signature: string; blockTime: number; kind: "jupiter-exit" | "last-bid-burn" }[] = [];
+  const unresolvedCandidates: { signature: string; reason: "unavailable" | "missing-disposal-time" }[] = [];
+  const interrupted = "The wallet history search was interrupted. Some records may be missing.";
   let before: string | undefined;
   let scannedSignatures = 0;
   let pagesScanned = 0;
-  let reachedBeforeYear = false;
-  let truncated = false;
-  let truncatedReason: string | null = null;
-  for (let p = 0; p < MAX_SIG_PAGES; p++) {
+  let reachedHistoryEnd = false;
+  let coverageStop: string | null = null;
+  search: for (let p = 0; p < MAX_SIG_PAGES; p++) {
+    if (signal?.aborted) {
+      coverageStop = interrupted;
+      break;
+    }
     const page = await deps.rpc("getSignaturesForAddress", [
       wallet,
-      { limit: 1000, commitment: "finalized", ...(before ? { before } : {}) },
-    ]);
-    if (!Array.isArray(page)) throw Error("Could not read wallet transaction history.");
+      { limit: SIG_PAGE_SIZE, commitment: "finalized", ...(before ? { before } : {}) },
+    ]).catch(() => null);
+    if (!Array.isArray(page) || page.length > SIG_PAGE_SIZE) {
+      if (!pagesScanned && !signal?.aborted) throw Error("Could not read wallet transaction history.");
+      coverageStop = signal?.aborted ? interrupted : "More wallet history was unavailable. Try again to check for additional records.";
+      break;
+    }
+    const lastSig = page.at(-1)?.signature;
+    if (page.length && typeof lastSig === "string" && cursors.has(lastSig)) {
+      coverageStop = "The wallet history provider repeated a page cursor. Earlier transactions may be missing.";
+      break;
+    }
     pagesScanned++;
-    if (!page.length) break;
-    scannedSignatures += page.length;
+    let reachedBeforeYear = false;
     for (const row of page) {
+      if (signal?.aborted) {
+        coverageStop = interrupted;
+        break search;
+      }
+      scannedSignatures++;
       const sig = row?.signature;
       if (typeof sig !== "string" || !SIGNATURE.test(sig)) continue;
-      if (row.err !== null) continue;
-      if (typeof row.blockTime === "number") {
-        if (row.blockTime < yearStart) {
-          reachedBeforeYear = true;
-          break;
-        }
-        if (row.blockTime >= yearEnd) continue;
-      } else {
+      if (Number.isSafeInteger(row.blockTime) && row.blockTime < yearStart) {
+        reachedBeforeYear = true;
         continue;
       }
-      if (typeof row.memo !== "string") continue;
-      const m = MEMO_IN_SIG.exec(row.memo);
-      if (!m) continue;
-      if (seen.has(sig)) continue;
-      seen.add(sig);
-      records.push({
-        signature: sig,
-        blockTime: row.blockTime,
-        kind: m[0].startsWith("last-bid:burn:") ? "last-bid-burn" : "jupiter-exit",
-      });
+      if (row.err !== null || typeof row.memo !== "string" || !MEMO_IN_SIG.test(row.memo) || candidates.has(sig)) continue;
+      if (candidates.size >= MAX_YEAR_CANDIDATES) {
+        coverageStop = `Stopped after checking ${MAX_YEAR_CANDIDATES} receipt candidates. Earlier transactions may be missing.`;
+        break search;
+      }
+      candidates.add(sig);
+      let record;
+      try {
+        record = await exitRecord(sig, deps);
+      } catch (error) {
+        if (!(error instanceof ExitLookupError) || error.code !== "other")
+          unresolvedCandidates.push({ signature: sig, reason: "unavailable" });
+        continue;
+      }
+      if (record.wallet !== wallet) continue;
+      const disposalAt = record.kind === "jupiter-exit" ? record.swap.at : record.burn.at;
+      if (!disposalAt) {
+        unresolvedCandidates.push({ signature: sig, reason: "missing-disposal-time" });
+        continue;
+      }
+      const blockTime = Date.parse(disposalAt) / 1000;
+      const disposalSignature = record.kind === "jupiter-exit" ? record.swapSignature : sig;
+      if (blockTime < yearStart || blockTime >= yearEnd || disposals.has(disposalSignature)) continue;
+      disposals.add(disposalSignature);
+      records.push({ signature: sig, blockTime, kind: record.kind });
       if (records.length >= MAX_YEAR_RECORDS) {
-        truncated = true;
-        truncatedReason = `Stopped at ${MAX_YEAR_RECORDS} records (the packet limit). Export these or paste remaining signatures manually.`;
-        break;
+        coverageStop = `Stopped at ${MAX_YEAR_RECORDS} records (the packet limit). Export these or paste remaining signatures manually.`;
+        break search;
       }
     }
-    if (reachedBeforeYear || truncated || page.length < 1000) break;
-    const lastSig = page[page.length - 1]?.signature;
-    if (typeof lastSig !== "string" || !SIGNATURE.test(lastSig)) break;
+    if (reachedBeforeYear || page.length < SIG_PAGE_SIZE) {
+      reachedHistoryEnd = true;
+      break;
+    }
+    if (typeof lastSig !== "string" || !SIGNATURE.test(lastSig)) {
+      coverageStop = "The wallet history provider did not return a valid page cursor. Earlier transactions may be missing.";
+      break;
+    }
     before = lastSig;
+    cursors.add(lastSig);
   }
-  if (!reachedBeforeYear && !truncated && pagesScanned === MAX_SIG_PAGES) {
-    truncated = true;
-    truncatedReason = `Scanned the latest ${scannedSignatures.toLocaleString("en-US")} finalized transactions. Earlier transactions in ${year} were not scanned.`;
-  }
+  if (!reachedHistoryEnd && !coverageStop)
+    coverageStop = `Stopped after ${MAX_SIG_PAGES} wallet history pages. Earlier transactions may be missing.`;
+  const unresolvedCount = unresolvedCandidates.length;
+  const unresolvedNote = unresolvedCount === 0 ? null : unresolvedCount === 1
+    ? "1 receipt candidate could not be verified for this year."
+    : `${unresolvedCount} receipt candidates could not be verified for this year.`;
+  const truncatedReason = [coverageStop, unresolvedNote].filter(Boolean).join(" ") || null;
   return {
     wallet,
     year,
@@ -1250,31 +1304,88 @@ export async function discoverWalletYearRecords(
     records,
     scannedSignatures,
     pagesScanned,
-    truncated,
+    truncated: truncatedReason !== null,
     truncatedReason,
+    unresolvedCandidates,
   };
 }
 const keyOf = (k: any) => (typeof k === "string" ? k : k?.pubkey);
 function solChange(tx: any) {
   const before = tx.meta?.preBalances?.[0],
     after = tx.meta?.postBalances?.[0];
-  if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after))
+  if (!known(before) || !known(after))
     throw new ExitLookupError(
       "The transaction balances could not be read.",
       "invalid",
     );
+  if (!known(tx.meta?.fee))
+    throw new ExitLookupError("The transaction fee could not be read.", "invalid");
+  const date = new Date(known(tx.blockTime) ? tx.blockTime * 1000 : NaN);
   return {
-    feeLamports: String(fee(tx.meta?.fee)),
+    feeLamports: String(tx.meta.fee),
     solChangeLamports: String(BigInt(after) - BigInt(before)),
-    at: Number.isSafeInteger(tx.blockTime)
-      ? new Date(tx.blockTime * 1000).toISOString()
-      : null,
+    at: Number.isFinite(date.getTime()) ? date.toISOString() : null,
   };
+}
+
+// A positive wallet balance is not a sale. Trace the exact source debit and the wallet's SOL
+// payment to the same supported router invocation. The receipt and quote do not prove either.
+function finalizedSaleOutput(tx: any, keys: unknown[], wallet: string, source: string, mint: string, amount: string) {
+  const top = tx.transaction?.message?.instructions, inner = tx.meta?.innerInstructions;
+  const pre = tx.meta?.preBalances, post = tx.meta?.postBalances;
+  if (!Array.isArray(top) || !Array.isArray(inner) || !Array.isArray(pre) || !Array.isArray(post) ||
+    keys.length !== pre.length || keys.length !== post.length) return null;
+  const tokenProgram = (id: unknown) => id === TOKEN || id === TOKEN22;
+  const transfersToken = (i: any) => tokenProgram(i?.programId) &&
+    (i.parsed?.type === "transfer" || i.parsed?.type === "transferChecked" || i.parsed?.type === "transferCheckedWithFee");
+  const tokenAmount = (info: any) => info?.tokenAmount?.amount ?? info?.amount;
+  const all = top.flatMap((ix, index) => [ix, ...inner.filter(g => g?.index === index && Array.isArray(g.instructions)).flatMap(g => g.instructions)]);
+  const wrappedClosesToWallet = (account: string, payment: any) => {
+    const index = keys.indexOf(account);
+    if (index < 1 || !known(pre[index]) || post[index] !== 0) return false;
+    const inits = all.filter(i => i?.programId === TOKEN &&
+      ["initializeAccount", "initializeAccount2", "initializeAccount3"].includes(i.parsed?.type) && i.parsed.info?.account === account);
+    const closes = all.filter(i => i?.programId === TOKEN && i.parsed?.type === "closeAccount" && i.parsed.info?.account === account);
+    const before = Array.isArray(tx.meta.preTokenBalances) ? tx.meta.preTokenBalances.find((b: any) => b?.accountIndex === index) : null;
+    const walletNative = pre[index] === 0 ? inits.length === 1 && inits[0].parsed.info.owner === wallet &&
+      inits[0].parsed.info.mint === SOL && all.indexOf(inits[0]) < all.indexOf(payment) :
+      inits.length === 0 && before?.owner === wallet && before.mint === SOL && before.programId === TOKEN;
+    return walletNative && closes.length === 1 && closes[0].parsed.info.destination === wallet &&
+      all.indexOf(payment) < all.indexOf(closes[0]) &&
+      !all.some(i => i?.programId === TOKEN && (transfersToken(i) || i.parsed?.type === "setAuthority") &&
+        (i.parsed.info?.source === account || i.parsed.info?.account === account));
+  };
+  const verified = [];
+  for (const [index, ix] of top.entries()) {
+    if (!SWAP_ROUTERS.has(ix?.programId)) continue;
+    const groups = inner.filter(g => g?.index === index);
+    if (groups.length !== 1 || !Array.isArray(groups[0].instructions)) continue;
+    let sold = 0n;
+    const payments: bigint[] = [];
+    for (const i of groups[0].instructions) {
+      const info = i?.parsed?.info;
+      if (transfersToken(i) && info?.source === source && info.authority === wallet &&
+        (info.mint === undefined || info.mint === mint) && raw(tokenAmount(info))) {
+        sold += BigInt(tokenAmount(info));
+      } else if (i?.programId === SYSTEM_PROGRAM && i.parsed?.type === "transfer" && info?.destination === wallet &&
+        info.source !== wallet && info.source !== source && pubkey(info.source) &&
+        pre[keys.indexOf(info.source)] > 0 && post[keys.indexOf(info.source)] > 0 && (known(info.lamports) || raw(info.lamports))) {
+        payments.push(BigInt(info.lamports));
+      } else if (i?.programId === TOKEN && transfersToken(i) && info?.source !== source &&
+        (info?.mint === undefined || info.mint === SOL) && raw(tokenAmount(info)) &&
+        pubkey(info?.destination) && wrappedClosesToWallet(info.destination, i)) {
+        payments.push(BigInt(tokenAmount(info)));
+      }
+    }
+    if (sold === BigInt(amount) && payments.length === 1 && payments[0] > 0n && raw(String(payments[0])))
+      verified.push({ proceeds: String(payments[0]), routerProgram: ix.programId as string });
+  }
+  return verified.length === 1 ? verified[0] : null;
 }
 
 // Reopen a finished exit from its closing receipt alone: read the memo, the close and the
 // referenced swap at finalized commitment, and report what the holder's SOL balance did.
-export async function exitRecord(signature: string, deps: ExitDeps) {
+export async function exitRecord(signature: string, deps: Pick<ExitDeps, "rpc">) {
   if (!SIGNATURE.test(signature))
     throw new ExitLookupError("Invalid receipt signature.", "invalid");
   const read = async (s: string) => {
@@ -1293,6 +1404,9 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
       );
     if (tx.meta?.err !== null)
       throw new ExitLookupError("This transaction failed on chain.", "invalid");
+    const signatures = tx.transaction?.signatures;
+    if (signatures !== undefined && (!Array.isArray(signatures) || signatures[0] !== s))
+      throw new ExitLookupError("The transaction did not match the requested signature.", "invalid");
     return tx;
   };
   const close = await read(signature);
@@ -1374,7 +1488,9 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
   }
   const [, version, evidenceHash, swapSignature, memoSource] = m;
   const closedBySwap = version === "v2";
-  if ((closedBySwap && (!pubkey(memoSource) || instructions.filter((i) => !walletOverhead(i?.programId)).length !== 1)) || (!closedBySwap && memoSource))
+  const closeInstructions = instructions.filter((i) => !walletOverhead(i?.programId));
+  if (signature === swapSignature || closeInstructions.length !== (closedBySwap ? 1 : 2) ||
+    (closedBySwap ? !pubkey(memoSource) : memoSource !== undefined))
     throw new ExitLookupError("The receipt close format is invalid.", "invalid");
   const signer = close.transaction.message.accountKeys?.[0];
   const wallet = keyOf(signer);
@@ -1390,6 +1506,8 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
   )
     throw new ExitLookupError("The receipt does not close the holder's own token account.", "invalid");
   const swap = await read(swapSignature);
+  if (known(swap.slot) && known(close.slot) && swap.slot > close.slot)
+    throw new ExitLookupError("The receipt predates the referenced swap.", "invalid");
   const keys: unknown[] = (swap.transaction?.message?.accountKeys ?? []).map(
     keyOf,
   );
@@ -1417,6 +1535,14 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     throw new ExitLookupError("The sale did not sell the full balance of the closed account.", "invalid");
   const s = solChange(swap),
     c = solChange(close);
+  const closeIndex = (close.transaction.message.accountKeys ?? []).map(keyOf).indexOf(source);
+  const beforeClose = close.meta?.preBalances?.[closeIndex], afterClose = close.meta?.postBalances?.[closeIndex];
+  if (!closedBySwap && (closeIndex < 1 || (known(afterClose) && afterClose !== 0)))
+    throw new ExitLookupError("The receipt did not close the specified token account.", "invalid");
+  const receiptDeposit = closedBySwap ? "0" : known(beforeClose) && afterClose === 0 ? String(beforeClose) : null;
+  const sourceEnded = closedBySwap ? closed !== null : after?.owner === wallet && after.mint === before.mint && after.uiTokenAmount?.amount === "0";
+  const saleOutput = before.owner === wallet && sourceEnded
+    ? finalizedSaleOutput(swap, keys, wallet, source, before.mint, before.uiTokenAmount.amount) : null;
   let others = null;
   try {
     others = await otherAccounts(
@@ -1441,13 +1567,53 @@ export async function exitRecord(signature: string, deps: ExitDeps) {
     evidenceHash,
     swap: {
       ...s,
+      proceedsLamports: saleOutput?.proceeds ?? null,
+      routerProgram: saleOutput?.routerProgram ?? null,
       otherRefundLamports: others ? String(others.refund) : null,
       otherRefundPump: others?.refundIsPumpAccumulator ?? false,
+      otherDepositLamports: others ? String(others.deposit) : null,
       ...(closed ? { sourceDepositLamports: String(swap.meta.preBalances[index]) } : {}),
     },
-    close: c,
+    close: { ...c, sourceDepositLamports: receiptDeposit },
     netSolChangeLamports: String(
       BigInt(s.solChangeLamports) + BigInt(c.solChangeLamports),
     ),
   };
+}
+
+type ReceiptEvidenceScope = {
+  kind: "jupiter-exit" | "last-bid-burn";
+  evidenceHash: string;
+  wallet: string;
+  source: string;
+  mint: string;
+  amount: string;
+  swapSignature?: string;
+};
+
+// A matching, scoped archive record identifies the committed quote. An exact match with the
+// finalized message is stronger, and is only possible for orders that recorded a message hash.
+export async function verifyReceiptEvidence(record: ReceiptEvidenceScope, stored: unknown, deps: Pick<ExitDeps, "rpc">) {
+  const sale = record.kind === "jupiter-exit";
+  const order = stored && typeof stored === "object" ? stored as Record<string, unknown> : null;
+  const quote = order?.quote as { venue?: unknown; messageHash?: unknown } | undefined;
+  const scopeMatches = order?.schema === (sale ? "last-bid-exit/1" : "last-bid-burn/1") &&
+    order.mode === "mainnet-readonly" && order.wallet === record.wallet && order.source === record.source &&
+    order.mint === record.mint && order.amount === record.amount && (!sale || quote?.venue === "jupiter") &&
+    hash(order) === record.evidenceHash;
+  const evidence = scopeMatches ? order : null;
+  if (!sale) return { evidence, orderMessageState: null };
+  const expected = quote?.messageHash;
+  if (!evidence || !record.swapSignature || typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected))
+    return { evidence, orderMessageState: "unbound" as const };
+  try {
+    const tx = await deps.rpc("getTransaction", [record.swapSignature, {
+      commitment: "finalized", maxSupportedTransactionVersion: 0, encoding: "base64",
+    }]);
+    if (tx?.meta?.err === null && Array.isArray(tx.transaction) && typeof tx.transaction[0] === "string" && tx.transaction[1] === "base64")
+      return { evidence, orderMessageState: transactionMessageHash(tx.transaction[0]) === expected ? "matched" as const : "different" as const };
+  } catch {
+    return { evidence, orderMessageState: "unavailable" as const };
+  }
+  return { evidence, orderMessageState: "unavailable" as const };
 }

@@ -165,8 +165,13 @@ const key=(pubkey:string,signer=false)=>({pubkey,signer,writable:true,source:'tr
 function chain(closed:boolean,destination:string){
   const shut={program:'spl-token',programId:TOKEN,parsed:{type:'closeAccount',info:{account:source,destination,owner:wallet}}};
   const tb={accountIndex:1,mint,owner:wallet,programId:TOKEN,uiTokenAmount:{amount:'1000'}};
-  const swap={slot:8,blockTime:1765454390,meta:{err:null,fee:5029,preBalances:[1000000,2039280],postBalances:[closed&&destination===wallet?3074251:1034971,closed?0:2039280],
-    preTokenBalances:[tb],postTokenBalances:closed?[]:[{...tb,uiTokenAmount:{amount:'0'}}],innerInstructions:closed?[{index:0,instructions:[shut]}]:[]},transaction:{message:{accountKeys:[key(wallet,true),key(source)],instructions:[]}}};
+  const vault=pk('router vault');
+  const route={programId:'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',accounts:[wallet,source,vault],data:'1'};
+  const input={programId:TOKEN,parsed:{type:'transfer',info:{source,destination:vault,authority:wallet,amount:'1000'}}};
+  const payout={programId:'11111111111111111111111111111111',parsed:{type:'transfer',info:{source:vault,destination:wallet,lamports:40000}}};
+  const swap={slot:8,blockTime:1765454390,meta:{err:null,fee:5029,preBalances:[1000000,2039280,100000],postBalances:[closed&&destination===wallet?3074251:1034971,closed?0:2039280,60000],
+    preTokenBalances:[tb],postTokenBalances:closed?[]:[{...tb,uiTokenAmount:{amount:'0'}}],innerInstructions:[{index:0,instructions:[input,payout]}]},
+    transaction:{message:{accountKeys:[key(wallet,true),key(source),key(vault)],instructions:[route,...(closed?[shut]:[])]}}};
   const memo='last-bid:exit:'+(closed?'v2:':'v1:')+evidenceHash+':'+swapSignature+(closed?':'+source:'');
   const receipt={slot:9,blockTime:1765454400,meta:{err:null,fee:5000,preBalances:[destination===wallet?3074251:1034971,2039280],postBalances:[closed?(destination===wallet?3069251:1029971):5108531,closed?2039280:0]},
     transaction:{message:{accountKeys:[key(wallet,true),key(source)],instructions:[...(closed?[]:[{...shut,parsed:{...shut.parsed,info:{...shut.parsed.info,destination:wallet}}}]),{programId:MEMO_PROGRAM,parsed:memo}]}}};
@@ -205,27 +210,30 @@ function withRefund(closed=false,destination=wallet,account=volume,change=119708
       tx.meta.postBalances.push(0);
       tx.meta.fee=5000;
       tx.meta.postBalances[0]=tx.meta.preBalances[0]+change+(closed&&destination===wallet?2039280:0);
-      if(account===volume)message.instructions.push(pumpClose);
-      else tx.meta.innerInstructions.push({index:0,instructions:[extraClose]});
+      if(account===volume){
+        message.instructions.unshift(pumpClose);
+        for(const group of tx.meta.innerInstructions)group.index++;
+      }else message.instructions.push(extraClose);
       edit?.(tx);
     }
     return tx;
   }});
 }
 
-test('the BUAD-shaped receipt excludes a pump.fun refund even when this makes the sale negative',async()=>{
+test('a pump.fun refund and other wallet debits do not change the independently traced payout',async()=>{
   const r=await withRefund();
   assert.equal(isExitRecord(r,receiptSignature),true);
   assert.equal(r.swap.solChangeLamports,'1197085');
   assert.equal(r.swap.otherRefundLamports,'1346200');assert.equal(r.swap.otherRefundPump,true);
   const b=receiptBreakdown(r),lines=receiptLines(b);
-  assert.equal(b.received,-144115n);assert.equal(b.otherRefund,1346200n);
-  assert.equal(b.received+b.depositReturned!+b.otherRefund-b.fees,b.total);assert.equal(b.total,3231365n);
-  assert.deepEqual(lines[0],{label:'Received from the sale',value:'\u22120.000144115 SOL'});
+  assert.equal(b.received,40000n);assert.equal(b.otherRefund,1346200n);
+  assert.equal(b.unattributed,-184115n);
+  assert.equal(b.received+b.depositReturned!+b.otherRefund-b.fees+b.unattributed,b.total);assert.equal(b.total,3231365n);
+  assert.deepEqual(lines[0],{label:'Received from the sale',value:'0.00004 SOL'});
   assert.ok(lines.some(l=>l.label==='Also refunded from your pump.fun volume account'&&l.value==='0.0013462 SOL'));
   assert.equal(lines.at(-1)!.value,'+0.003231365 SOL');
   const saved=receiptFile(r,b);
-  assert.equal(saved.lamports.otherRefund,'1346200');assert.equal(saved.lamports.receivedFromSale,'-144115');
+  assert.equal(saved.lamports.otherRefund,'1346200');assert.equal(saved.lamports.receivedFromSale,'40000');
   assert.match(cardStrings(receiptCardModel(b,{at:r.swap.at})).join(' '),/refund.*0\.0013462 SOL/i);
   for(const invalid of [{otherRefundLamports:'-1'},{otherRefundLamports:1346200},{otherRefundPump:'true'},{otherRefundPump:undefined},{otherRefundLamports:'0'},{otherRefundLamports:null}])
     assert.equal(isExitRecord({...r,swap:{...r.swap,...invalid}},receiptSignature),false);
@@ -237,18 +245,20 @@ test('a swap-closed source and a separate SPL close are split exactly once, incl
   const b=receiptBreakdown(r,'2039280');
   assert.equal(b.received,40000n);assert.equal(b.otherRefund,1346200n);assert.equal(b.depositReturned,2039280n);
   assert.equal(b.received+b.depositReturned+b.otherRefund-b.fees,b.total);
-  assert.ok(receiptLines(b).some(l=>l.label==='Also refunded from another account in your name'));
+  assert.ok(receiptLines(b).some(l=>l.label==='Also received from another account'));
   const together=receiptBreakdown(r,null);
-  assert.equal(together.saleAndDeposit,2079280n);assert.equal(together.received,null);
+  assert.equal(together.saleAndDeposit,null);assert.equal(together.received,40000n);
   const away=receiptBreakdown(await withRefund(true,other),'2039280');
-  assert.equal(away.received,-144115n);assert.equal(away.depositReturned,0n);
+  assert.equal(away.received,40000n);assert.equal(away.depositReturned,0n);
+  assert.equal(away.unattributed,-184115n);
   const negative=receiptBreakdown(await withRefund(true),'2039280');
-  assert.equal(negative.received,-144115n);assert.equal(negative.depositReturned,2039280n);
+  assert.equal(negative.received,40000n);assert.equal(negative.depositReturned,2039280n);
+  assert.equal(negative.unattributed,-184115n);
 });
 
 test('a close paid elsewhere is not a refund, and mixed refunds do not all get labelled pump.fun',async()=>{
   const paidElsewhere=await withRefund(false,wallet,other,35000,tx=>{
-    tx.meta.innerInstructions[0].instructions[0]={programId:TOKEN,parsed:{type:'closeAccount',info:{account:other,destination:mint,owner:wallet}}};
+    tx.transaction.message.instructions[1]={programId:TOKEN,parsed:{type:'closeAccount',info:{account:other,destination:mint,owner:wallet}}};
   });
   assert.equal(paidElsewhere.swap.otherRefundLamports,'0');assert.equal(receiptBreakdown(paidElsewhere).received,40000n);
   const mixed=await withRefund(false,wallet,other,2131200,tx=>{
@@ -269,10 +279,10 @@ test('unresolved account attribution is not a zero refund and never reappears as
     const r=await withRefund(false,wallet,volume,1197085,edit);
     assert.equal(isExitRecord(r,receiptSignature),true);assert.equal(r.swap.otherRefundLamports,null);
     const b=receiptBreakdown(r);
-    assert.equal(b.received,null);assert.equal(b.otherRefund,null);assert.equal(b.total,3231365n);
+    assert.equal(b.otherRefund,null);assert.equal(b.total,3231365n);
     assert.equal(receiptFile(r,b).lamports.otherRefund,null);
     assert.doesNotMatch(JSON.stringify(receiptLines(b)),/0\.001202085 SOL/);
-    assert.match(cardStrings(receiptCardModel(b,{at:r.swap.at})).join(' '),/unknown|could not/i);
+    if(b.received===null)assert.match(cardStrings(receiptCardModel(b,{at:r.swap.at})).join(' '),/unknown|could not/i);
   }
   const r=await withRefund();
   const legacy={...r,swap:{feeLamports:'5000',solChangeLamports:'1197085',at:null}};
@@ -302,19 +312,19 @@ test('a swap that closes the account counts its deposit once, and a different de
   assert.equal(both.received!+both.depositReturned!-both.fees,both.total);
   assert.equal(both.total,2069251n);
   assert.match(both.note,/counted once/);
-  // Without the stored evidence the two cannot be separated, and the receipt says so instead of guessing.
+  // The finalized close independently establishes the amount, even when the archive is missing.
   const unknown=receiptBreakdown(toWallet as never,null);
-  assert.equal(unknown.received,null);assert.equal(unknown.saleAndDeposit,2079280n);assert.equal(unknown.total,2069251n);
-  assert.match(unknown.note,/cannot be told apart/);
-  assert.equal(receiptLines(unknown)[0].label,'Received from the sale and the account deposit together');
-  assert.equal(receiptBreakdown(toWallet as never,'999999999999').received,null,'a deposit larger than the swap change is not trusted');
+  assert.equal(unknown.received,40000n);assert.equal(unknown.saleAndDeposit,null);assert.equal(unknown.total,2069251n);
+  assert.match(unknown.note,/counted once/);
+  assert.equal(receiptLines(unknown)[0].label,'Received from the sale');
+  assert.equal(receiptBreakdown(toWallet as never,'999999999999').depositReturned,2039280n,'archived quotes cannot change a finalized deposit amount');
   // A deposit that went to another address never reaches the wallet, even when the evidence says what it was.
   const elsewhere=await exitRecord(receiptSignature,chain(true,other) as never);
   const away=receiptBreakdown(elsewhere as never,'2039280');
   assert.equal(away.depositTo,'other');assert.equal(away.depositAddress,other);assert.equal(away.depositReturned,0n);
   assert.equal(away.received,40000n);assert.equal(away.total,29971n);
   assert.equal(away.received!-away.fees,away.total);
-  assert.match(away.note,/not to your wallet/);
+  assert.match(away.note,/sent the account deposit to/);
   assert.equal(receiptLines(away).find(l=>l.label.startsWith('Account deposit'))!.value,'0 SOL');
   assert.equal(evidenceDeposit({evidence:{accountDepositLamports:'2039280'}},true),'2039280');
   assert.equal(evidenceDeposit({evidence:{accountDepositLamports:'2039280'}},null),'2039280');

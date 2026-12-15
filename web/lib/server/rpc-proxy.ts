@@ -2,10 +2,13 @@ import {isIP} from 'node:net';
 import {PACKET_DATA_SIZE,VersionedTransaction} from '@solana/web3.js';
 import {base58Width} from '../../../src/core.ts';
 import {allowedBurnSendPrograms,allowedReceiptSendPrograms,allowedSendPrograms} from './exit.ts';
-import {boundedBody} from './market.ts';
+import type {Env} from './evidence-store.ts';
+import {boundedBody,unavailable} from './market.ts';
+import {upstreamBudget} from './upstream-budget.ts';
 
 // Browsers are refused by the public mainnet RPC, so the sale flow's own reads and sends go through here.
 const METHODS=['getGenesisHash','getLatestBlockhash','isBlockhashValid','getFeeForMessage','simulateTransaction','sendTransaction','getSignatureStatuses','getTransaction'];
+const maxResponseBytes=1024*1024;
 
 function sameSite(req:Request,configured:string|undefined){
   const origin=req.headers.get('origin');
@@ -66,14 +69,42 @@ function permittedLookup(params:unknown){
     options.maxSupportedTransactionVersion===0&&Object.keys(options).length===3;
 }
 
-export async function rpcProxy(req:Request,rpcUrl:string,transport:typeof fetch=fetch,publicOrigin=process.env.LAST_BID_PUBLIC_ORIGIN){
+export async function rpcProxy(req:Request,rpcUrl:string,transport:typeof fetch=fetch,publicOrigin=process.env.LAST_BID_PUBLIC_ORIGIN,env:Env=process.env){
   if(!sameSite(req,publicOrigin))return Response.json({error:'Not allowed.'},{status:403});
-  const j=await boundedBody(req);
+  const signal=AbortSignal.any([req.signal,AbortSignal.timeout(9000)]);
+  const input={body:req.body?.pipeThrough(new TransformStream<Uint8Array,Uint8Array>(),{signal}),duplex:'half'};
+  const j=await boundedBody(new Request(req,input));
+  if(signal.aborted)return unavailable('RPC request expired.',504);
   if(!allowed(req,j?.method==='sendTransaction'))return Response.json({error:'Too many requests.'},{status:429});
   if(!j||typeof j.method!=='string'||!METHODS.includes(j.method))return Response.json({error:'RPC method not allowed.'},{status:400});
   if(j.method==='sendTransaction'&&!permittedTransaction(j.params))return Response.json({error:'Transaction not allowed.'},{status:400});
   if(j.method==='getTransaction'&&!permittedLookup(j.params))return Response.json({error:'Transaction lookup not allowed.'},{status:400});
-  const r=await transport(rpcUrl,{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000),
-    headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:j.id??1,method:j.method,params:Array.isArray(j.params)?j.params:[]})});
-  return new Response(await r.text(),{status:r.status,headers:{'content-type':'application/json','cache-control':'no-store'}});
+  const admit=upstreamBudget('mainnet-beta',j.method==='sendTransaction'?'sale':'preview',env,transport);
+  const admitted=await admit('rpc',signal,rpcUrl);
+  if(signal.aborted)return unavailable('RPC request expired.',504);
+  if(!admitted)return unavailable('RPC request budget unavailable.',429);
+  try{
+    const r=await transport(rpcUrl,{method:'POST',redirect:'error',cache:'no-store',signal,
+      headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:j.id??1,method:j.method,params:Array.isArray(j.params)?j.params:[]})});
+    signal.throwIfAborted();
+    if(!r.body||Number(r.headers.get('content-length'))>maxResponseBytes){
+      await r.body?.cancel();
+      return unavailable('RPC response unavailable.',502);
+    }
+    const reader=r.body.pipeThrough(new TransformStream<Uint8Array,Uint8Array>(),{signal}).getReader();
+    const chunks:Uint8Array[]=[];
+    let size=0;
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      if((size+=value.length)>maxResponseBytes){
+        await reader.cancel();
+        return unavailable('RPC response unavailable.',502);
+      }
+      chunks.push(value);
+    }
+    return new Response(Buffer.concat(chunks),{status:r.status,headers:{'content-type':'application/json','cache-control':'no-store'}});
+  }catch{
+    return signal.aborted?unavailable('RPC request expired.',504):unavailable('RPC response unavailable.',502);
+  }
 }
