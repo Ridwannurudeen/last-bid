@@ -1,6 +1,6 @@
 import {Net} from '../../../../src/providers.ts';
 import {unavailable,walletFrom} from '../../../lib/server/market.ts';
-import {previewAllowance} from '../../../lib/server/preview-budget.ts';
+import {reclaimAllowance} from '../../../lib/server/preview-budget.ts';
 import {upstreamBudget} from '../../../lib/server/upstream-budget.ts';
 import {
   InvalidReclaim,reclaimBatch,reclaimSummary,validReclaim,type ReclaimRequest,
@@ -13,7 +13,7 @@ const headers={'cache-control':'no-store'};
 let active=0;
 
 async function run(req:Request,wallet:string,batch?:ReclaimRequest){
-  if(!previewAllowance(wallet,req.headers.get('x-real-ip'))||active>=2)
+  if(!reclaimAllowance(wallet,req.headers.get('x-real-ip'))||active>=2)
     return unavailable('Reclaim checks are busy. Try again shortly.',429);
   active++;
   try{

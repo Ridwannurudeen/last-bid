@@ -720,13 +720,29 @@ export async function runReclaim(args:{
   const {signatureId,checkSignedV0}=await import('./wallet.ts');
   const check=()=>requireReclaim(active(),'Wallet changed. Stopped this batch.');
   check();
-  await inspectReclaim(args.batch,args.deposits,owner,cursor,completed);
-  const {batch,deposits}=await args.refresh();
-  check();
+  let {batch,deposits}=args;
   checkDeposits(deposits);
-  const packets=await inspectReclaim(batch,deposits,owner,cursor,completed);
+  let packets=await inspectReclaim(batch,deposits,owner,cursor,completed);
   requireReclaim(packets.length>0,'No positive simulated return for this batch.');
-  if(reclaimTerms(batch,deposits)!==reclaimTerms(args.batch,args.deposits))return {changed:true,batch,deposits};
+  requireReclaim(await rpc.getGenesisHash()==='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d','Could not verify Solana Mainnet.');
+  const feesMatch=async()=>{
+    for(const [i,tx] of packets.entries()){
+      const {value}=await rpc.getFeeForMessage(tx.message,'confirmed');
+      requireReclaim(value!==null&&isUInt(String(value)),'The network fee is unavailable.');
+      if(String(value)!==batch.transactions[i].feeLamports)return false;
+    }
+    return true;
+  };
+  if(!(await rpc.isBlockhashValid(batch.blockhash,{commitment:'confirmed'})).value||!await feesMatch()){
+    check();
+    ({batch,deposits}=await args.refresh());
+    check();
+    checkDeposits(deposits);
+    packets=await inspectReclaim(batch,deposits,owner,cursor,completed);
+    requireReclaim(packets.length>0,'No positive simulated return for this batch.');
+    if(reclaimTerms(batch,deposits)!==reclaimTerms(args.batch,args.deposits))return {changed:true,batch,deposits};
+    requireReclaim(await feesMatch(),'The network fee changed. Review deposits again.');
+  }
   const originals=packets.map(tx=>tx.message.serialize());
   const fresh=async()=>{
     check();
@@ -734,11 +750,6 @@ export async function runReclaim(args:{
       'The transaction window expired. Review the remaining deposits again.');
     check();
   };
-  requireReclaim(packets.length&&await rpc.getGenesisHash()==='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d','Could not verify Solana Mainnet.');
-  for(const [i,tx] of packets.entries()){
-    const fee=await rpc.getFeeForMessage(tx.message,'confirmed');
-    requireReclaim(fee.value!==null&&String(fee.value)===batch.transactions[i].feeLamports,'The network fee changed. Review deposits again.');
-  }
   // Reject any wallet mutation (including reordering) before sending even the first approved packet.
   const validate=async(tx:VersionedTransaction,i:number)=>{
     const {VersionedTransaction}=await import('@solana/web3.js');

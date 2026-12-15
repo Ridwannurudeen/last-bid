@@ -113,6 +113,11 @@ export async function nativeApprovalChanges(before:NativeTerms[],after:NativeTer
   }));
   return changes.flat();
 }
+export function saleDraftCurrent(draft:Draft,rpc:Pick<Connection,'isBlockhashValid'|'getFeeForMessage'>){
+  const first=draft.transactions[0],packet=draft.packet;
+  const tx=VersionedTransaction.deserialize(Buffer.from((packet??first).base64,'base64'));
+  return reviewCurrent(rpc,tx.message,packet?.networkFeeLamports??first.summary.networkFeeLamports);
+}
 export async function refreshSaleDraft(draft:Draft,rpc:Pick<Connection,'getLatestBlockhash'|'getFeeForMessage'>):Promise<Draft>{
   const latest=await rpc.getLatestBlockhash('confirmed');
   const packet=draft.packet;
@@ -172,6 +177,12 @@ async function inspectPacket(packet:SalePacket,rows:Row[],wallet:string,expected
   ensure(pairs.every((p,i)=>p.offered.summary.networkFeeLamports===String(fees[i])),'The displayed network fee allocations do not match this transaction.');
   ensure(eq(msg.serialize(),plain.compileToV0Message([table]).serialize()),'The v0 account list or instruction encoding is not canonical.');
   return {tx,pairs};
+}
+export async function reviewCurrent(rpc:Pick<Connection,'isBlockhashValid'|'getFeeForMessage'>,message:VersionedMessage,fee:string){
+  if(!(await rpc.isBlockhashValid(message.recentBlockhash,{commitment:'confirmed'})).value)return false;
+  const {value}=await rpc.getFeeForMessage(message,'confirmed');
+  ensure(value!==null&&isUInt(String(value)),'The network fee is unavailable.');
+  return String(value)===fee;
 }
 export async function verifyNetwork(connection:Connection, tx:Transaction|VersionedTransaction, offered:NetworkOffer,cluster:Cluster='devnet') {
   ensure(await connection.getGenesisHash()===NETWORK[cluster],'Cannot independently verify the selected Solana network.');

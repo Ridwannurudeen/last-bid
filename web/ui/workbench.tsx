@@ -22,13 +22,12 @@ import type {Change,ReviewTarget,ExitRecordData} from './journey';
 import {checkCardModel} from './share-card';
 import {matchesSale,readNativeSale,updateSale,type PendingSale} from './sale-recovery';
 type Mode='example'|'address'|'mainnet'|'devnet';
-type Review={kind:'sale';rows:Row[];draft:Draft;expiresAt:number;previous?:{offers:Offer[];changes:string[]};retry?:boolean;offered:Offer[];included:Row[];remaining:Row[]}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
+type Review={kind:'sale';rows:Row[];draft:Draft;expiresAt:number;previous?:{offers:Offer[];changes:string[]};retry?:string;offered:Offer[];included:Row[];remaining:Row[]}|{kind:'resale';row:VaultRow;draft:ResaleOffer};
 type ExitEvidence=Record<string,unknown>&ExitTerms&{wallet:string;quote:{at:string;messageHash:string;charges:{kind:string;lamports:string|null;payer:string|null}[]};accountDepositLamports:string};
 type ExitOrder={evidence:ExitEvidence;evidenceHash:string;market:Market|null;simulation?:Simulation;archived:boolean;transaction:string;outLamports:string;networkFeeLamports:string;accountDepositLamports:string};
 type Exit={row:Row;order:ExitOrder;swapSignature?:string;receiptSignature?:string;receiptBlockhash?:string;receiptConfirmed?:boolean;closeStatus?:'closed-by-swap';saleConfirmed?:boolean;changes?:{changes:Change[];material:boolean};orderAt?:number;retry?:boolean};
 type BurnOrder=Awaited<ReturnType<typeof burnOrder>>;
 type BurnReview={row:Row;wallet:string;order:BurnOrder;previous?:BurnOrder;retry?:string};
-class BurnBalanceChanged extends Error {}
 type BurnState={kind:'pending';intent:BurnIntent;status:string}|{kind:'verified';record:BurnRecordData}|{kind:'failed';error:string};
 type Simulation=SimulationView&{unitsConsumed?:number|null;logs?:string[];at:string};
 type MarketRead={source:string;data?:Parameters<typeof evidenceView>[0];error?:string};
@@ -109,16 +108,21 @@ function timedSigner(raw:TimedSigner):TimedSigner{
   };
 }
 const refreshFailure='Couldn’t refresh this transaction. Nothing was sent.';
+const tooManyChecks='Too many checks just now. Wait a few seconds and try again. Nothing was sent.';
+function refreshError(e:unknown){
+  const reason=fromErrors(e);
+  return reason===tooManyChecks||/^429\b/.test(reason)?tooManyChecks:refreshFailure+' '+reason;
+}
 async function readDeposits(owner:string,signal:AbortSignal){
   const r=await fetch('/api/reclaim?wallet='+encodeURIComponent(owner),{cache:'no-store',signal});
-  if(!r.ok)throw Error('Could not verify account deposits.');
+  if(!r.ok)throw Error(r.status===429?tooManyChecks:apiMessage(await r.json().catch(()=>null),'Could not verify account deposits.'));
   return checkDeposits(await r.json());
 }
 async function requestReclaim(owner:string,cursor:number){
   const r=await fetch('/api/reclaim',{method:'POST',headers:{'content-type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(30000),
     body:JSON.stringify({wallet:owner,cursor,maxTransactions:reclaimLimit})});
   const next=await r.json().catch(()=>null);
-  if(!r.ok)throw Error(apiMessage(next,'Could not simulate this batch. Check holdings again.'));
+  if(!r.ok)throw Error(r.status===429?tooManyChecks:apiMessage(next,'Could not simulate this batch. Check holdings again.'));
   return next as ReclaimBatch;
 }
 function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,disabled,lock,setBusy,refresh,openReview,onOpened}:{
@@ -187,7 +191,10 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,
       const {connectChain}=await import('./wallet');
       const result=await runReclaim({batch:reviewed.batch,deposits:reviewed.deposits,owner,cursor,completed:used.current,signer:timedSigner(reclaimSigner(provider,registered,owner)),
         refresh:async()=>{
-          const [batch,deposits]=await Promise.all([requestReclaim(owner,cursor),readDeposits(owner,AbortSignal.timeout(30000))]);
+          const batch=await requestReclaim(owner,cursor);
+          const accounts=(b:ReclaimBatch)=>b.transactions.flatMap(t=>t.accounts).sort();
+          const deposits=JSON.stringify(accounts(batch))===JSON.stringify(accounts(reviewed.batch))?
+            reviewed.deposits:await readDeposits(owner,AbortSignal.timeout(30000));
           return {batch,deposits};
         },
         onSigning:()=>{signing=true;setChecking(false);},
@@ -204,7 +211,7 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,
       }
     }catch(e){
       if(attempted)setCursor(null);
-      setMessage(step==='approve'&&!signing&&!attempted?refreshFailure:isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Approval cancelled. Any earlier confirmations still stand.':fromErrors(e));
+      setMessage(step==='approve'&&!signing&&!attempted?refreshError(e):isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Approval cancelled. Any earlier confirmations still stand.':fromErrors(e));
     }finally{
       if(signing||attempted)setReviewed(null);
       if(attempted&&isCurrent())refresh();
@@ -221,7 +228,7 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,
       {resolved.length>0&&<p><strong>{total===null?'Confirmed total not verified.':'Net wallet change after fees: '+signedSols(total)+'.'}</strong> Pending transactions are not counted.</p>}
     </div>}
     {pending&&!waiting&&<button type="button" className="secondary" disabled={disabled} onClick={()=>void act('status')}>Recheck pending signature</button>}
-    {message&&<p role="status">{message}</p>}
+    {!batch&&message&&<p role="status">{message}</p>}
     {waiting&&<p role="status">{checking?'Checking the latest amounts…':batch?'Checking wallet approvals and confirmations.':'Checking the batch.'}</p>}
     {!batch&&!pending&&eligible&&cursor!==null&&<div className="row-actions">
       <button type="button" className="secondary" disabled={!ready||disabled||waiting||cooldown} onClick={()=>void act('review')}>{cursor?'Next batch':'Get SOL back and keep my tokens'}</button>
@@ -245,8 +252,9 @@ function ReclaimPanel({owner,summary,canAct,provider,registered,brand,isCurrent,
         {t.accounts.map(a=><p className="hash" key={a}><a href={explorer('address',a,'mainnet-beta')} target="_blank" rel="noreferrer">{a}</a></p>)}</details>)}
       <p className="mainnet-warning"><strong>Real funds.</strong> A finalized transaction cannot be undone. Fees can apply even if a transaction fails. Each transaction settles separately. A failure stops the batch without reversing earlier confirmations.</p>
       <p className="fine">{registered||provider.signAllTransactions?'Your wallet will be asked to sign this batch together.':'Your wallet will be asked to sign one transaction at a time.'} Nothing is sent until you approve.</p>
+      {message&&<p role="alert">{message}</p>}
       <div className="row-actions"><button type="button" className="secondary" disabled={waiting} onClick={()=>{setReviewed(null);setMessage('');}}>Cancel</button>
-        <button type="button" className="primary" disabled={disabled||waiting} onClick={()=>void act('approve')}>{message===refreshFailure?'Try again':'Approve in wallet on Mainnet'}</button></div>
+        <button type="button" className="primary" disabled={disabled||waiting} onClick={()=>void act('approve')}>{message.startsWith(refreshFailure)||message===tooManyChecks?'Try again':'Approve in wallet on Mainnet'}</button></div>
     </section>}
   </div>;
 }
@@ -836,7 +844,7 @@ export default function Workbench(){
   async function requestDraft(cluster:Cluster,rows:Row[],versioned:boolean):Promise<Draft>{
       const r=await fetch('/api/sell-tx',{signal:AbortSignal.timeout(30000),method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({cluster,wallet,versioned,assets:rows.map(row=>({mint:row.mint,source:row.address}))})});
       const data=await r.json().catch(()=>null);
-      if(!r.ok)throw Error(apiMessage(data,'Unable to build a verifiable sale.'));
+      if(!r.ok)throw Error(r.status===429?tooManyChecks:apiMessage(data,'Unable to build a verifiable sale.'));
       return data;
   }
   async function prepare(rows:Row[]){
@@ -858,7 +866,7 @@ export default function Workbench(){
   async function requestOrder(row:Row):Promise<ExitOrder>{
       const r=await fetch('/api/exit',{signal:AbortSignal.timeout(30000),method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:'order',wallet,source:row.address})});
       const data=await r.json().catch(()=>null);
-      if(!r.ok)throw Error(apiMessage(data,'No sale could be prepared for this balance.'));
+      if(!r.ok)throw Error(r.status===429?tooManyChecks:apiMessage(data,'No sale could be prepared for this balance.'));
       const {inspectExitSwap,exitEvidenceHash}=await import('./wallet');
       const tx=inspectExitSwap(data.transaction,wallet);
       const digest=await crypto.subtle.digest('SHA-256',Uint8Array.from(tx.message.serialize()));
@@ -891,8 +899,10 @@ export default function Workbench(){
   async function readBurn(row:Row){
     const r=await fetch('/api/exit',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(30000),body:JSON.stringify({step:'burn',wallet,source:row.address})});
     const data=await r.json().catch(()=>null);
-    if(!r.ok)throw Error(apiMessage(data,'No burn transaction could be prepared for this balance.'));
-    const order:BurnOrder=data;
+    if(!r.ok)throw Error(r.status===429?tooManyChecks:apiMessage(data,'No burn transaction could be prepared for this balance.'));
+    return inspectBurn(row,data);
+  }
+  async function inspectBurn(row:Row,order:BurnOrder){
     const {inspectBurnTransaction,exitEvidenceHash}=await import('./wallet');
     const e=order?.evidence;
     if(!e||e.schema!=='last-bid-burn/1'||e.mode!=='mainnet-readonly'||!orderMatches(e,{owner:wallet,account:row.address,mint:row.mint,amount:order.amount})||
@@ -904,7 +914,7 @@ export default function Workbench(){
     if(order.amount!==row.amount){
       const before=burnBalance(row.amount,row.decimals),after=burnBalance(order.amount,row.decimals);
       if(!before||!after)throw Error('Check the full balance again. No signature requested.');
-      throw new BurnBalanceChanged('The full balance changed from '+before+' to '+after+'. Check holdings again before reviewing the new balance.');
+      throw Error('The full balance changed from '+before+' to '+after+'. Check holdings again before reviewing the new balance.');
     }
     return {order,tx};
   }
@@ -932,11 +942,12 @@ export default function Workbench(){
     let signing=false;
     saleLock.current=true;setBusy(true);setCheckingBurn(true);setError('');
     try{
-      const {order,tx}=await readBurn(row);
+      const {connectChain,simulate,submitBurn,reviewCurrent}=await import('./wallet');
+      const rpc=connectChain('mainnet-beta',(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(30000)}));
+      const reviewed=await inspectBurn(row,previous);
+      const {order,tx}=await reviewCurrent(rpc,reviewed.tx.message,previous.burnFeeLamports)?reviewed:await readBurn(row);
       if(!active())return;
       if(order.tokenProgram!==previous.tokenProgram)throw Error('The token program changed. Review holdings again.');
-      const {connectChain,simulate,submitBurn}=await import('./wallet');
-      const rpc=connectChain('mainnet-beta',(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(30000)}));
       await withDeadline(()=>simulate(rpc,tx),30000,'Burn simulation timed out. Review it again.');
       if(!active())throw Error('The wallet changed. Review the burn again.');
       if(previous.accountDepositLamports!==order.accountDepositLamports||previous.burnFeeLamports!==order.burnFeeLamports){
@@ -958,7 +969,7 @@ export default function Workbench(){
         });
     }catch(e){
       if(!active())return;
-      if(!signing)setBurnReview({...burnReview,retry:e instanceof BurnBalanceChanged?refreshFailure+' '+e.message:refreshFailure});
+      if(!signing)setBurnReview({...burnReview,retry:refreshError(e)});
       else setError(isWalletTimeout(e)?timeoutMessage(brand):isWalletCancel(e)?'Burn approval cancelled. Nothing was sent.':fromErrors(e));
     }finally{
       if(signing)setBurnReview(null);
@@ -1145,7 +1156,7 @@ export default function Workbench(){
     const deadline=<T,>(call:()=>Promise<T>,what:string)=>withDeadline(call,30000,what+' did not answer in 30 seconds. Check the saved transaction status before continuing.');
     let swapSignature=exit.swapSignature,failedOnChain=false,asking:'sale'|'receipt'|null=null;
     try{
-      const {inspectExitSwap,inspectExitReceipt,checkSignedReceipt,checkSignedV0,signatureId,simulate,connectChain,sendReviewed}=await import('./wallet');
+      const {inspectExitSwap,inspectExitReceipt,checkSignedReceipt,checkSignedV0,signatureId,simulate,connectChain,sendReviewed,reviewCurrent}=await import('./wallet');
       const rpc=connectChain('mainnet-beta');
       const landed=async(signature:string)=>{
         // Full history is needed: a sale older than a few minutes is no longer in the recent status cache.
@@ -1166,12 +1177,19 @@ export default function Workbench(){
         if(exit.changes?.material&&!changesSeen)throw Error('Accept the new figures first.');
         if(!provider.signVersionedTransaction)throw Error('This wallet cannot sign versioned transactions.');
         let tx=inspectExitSwap(order.transaction,wallet);
-        const valid=async()=> (await deadline(()=>rpc.isBlockhashValid(tx.message.recentBlockhash,{commitment:'confirmed'}),'Solana')).value;
-        if(stop||exit.retry||!(await valid())){
+        const valid=(o:ExitOrder)=>{
+          // Jupiter's total also includes rent, which getFeeForMessage excludes.
+          const charges=o.evidence.quote.charges.filter(c=>c.kind==='signature'||c.kind==='priority');
+          const fee=o.simulation?.feeLamports??(charges.length===2&&charges.every(c=>isUInt(c.lamports))?
+            String(BigInt(charges[0].lamports!)+BigInt(charges[1].lamports!)):null);
+          if(!isUInt(fee))throw Error('The reviewed sale fee is unavailable.');
+          return deadline(()=>reviewCurrent(rpc,tx.message,fee),'Solana');
+        };
+        if(!(await valid(order))){
           const fresh=await requestOrder(row);
           orderAt=Date.now();
           tx=inspectExitSwap(fresh.transaction,wallet);
-          if(orderStop(fresh,Date.now(),true,orderAt)||!(await valid()))throw Error('The new order is unavailable.');
+          if(orderStop(fresh,Date.now(),true,orderAt)||!(await valid(fresh)))throw Error('The new order is unavailable.');
           const changes=approvalChanges(snapshot(order.evidence,order.simulation),snapshot(fresh.evidence,fresh.simulation),order.simulation,fresh.simulation);
           const charges=(o:ExitOrder)=>o.evidence.quote.charges.map(c=>[c.kind,c.lamports===null?'unknown':sols(c.lamports),c.payer].join(' ')).join(', ');
           if(charges(order)!==charges(fresh)){
@@ -1185,7 +1203,7 @@ export default function Workbench(){
             return;
           }
           setExit({row,order,orderAt});
-        }
+        }else if(stop)throw Error(stop.message);
         await deadline(()=>simulate(rpc,tx),'Solana');
         if(orderStop(order,Date.now(),true,orderAt)||!current()||!matchesSale(null))
           throw Error('Check your wallet and order again.');
@@ -1228,7 +1246,7 @@ export default function Workbench(){
     }catch(e){
       if(refreshing){
         if(!current())return;
-        setExit({...exit,retry:true});setExitNote({kind:'error',text:refreshFailure});return;
+        setExit({...exit,retry:true});setExitNote({kind:'error',text:refreshError(e)});return;
       }
       fail(asking&&isWalletTimeout(e)?timeoutMessage(brand,asking==='receipt'):asking&&isWalletCancel(e)?cancelMessage(asking):(swapSignature?'A transaction signature is saved in this browser. Check its status before continuing. ':failedOnChain?'Nothing was sold. Check the last bid again for a fresh quote. ':'')+fromErrors(e));}
     finally{saleLock.current=false;setBusy(false);}
@@ -1327,15 +1345,17 @@ export default function Workbench(){
     let unresolved=false, completed=0,refreshing=review.kind==='sale';
     setCheckingSale(refreshing);
     try{
-      const {refreshSaleDraft,nativeApprovalChanges,inspectSaleDraft,inspectResale,verifyNetwork,preflightSale,preflightResale,checkSigned,checkSignedV0,signatureId,connectChain,sendReviewed}=await import('./wallet');
+      const {saleDraftCurrent,refreshSaleDraft,nativeApprovalChanges,inspectSaleDraft,inspectResale,verifyNetwork,preflightSale,preflightResale,checkSigned,checkSignedV0,signatureId,connectChain,sendReviewed}=await import('./wallet');
       const rpc=connectChain(cluster,(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(30000)}));
       if(review.kind==='sale'){
         const {rows}=review;
         const supportsV0=Boolean(provider.supportsV0&&provider.signVersionedTransaction);
-        const rebuilt=review.expiresAt<=Date.now()+30000||review.retry;
-        const source=rebuilt?await requestDraft(cluster,rows,supportsV0):review.draft;
-        if(rebuilt)await inspectSaleDraft(source,rows,wallet,cluster,rpc,supportsV0);
-        const draft=await refreshSaleDraft(source,rpc);
+        let draft=review.draft;
+        const current=await saleDraftCurrent(draft,rpc);
+        if(review.expiresAt<=Date.now()+30000){
+          if(current)throw Error('The sale evidence is expiring. Review the sale again.');
+          draft=await requestDraft(cluster,rows,supportsV0);
+        }else if(!current)draft=await refreshSaleDraft(draft,rpc);
         const packet=await inspectSaleDraft(draft,rows,wallet,cluster,rpc,supportsV0);
         const {tx,terms}=packet;
         const offered=packet.pairs.map(p=>p.offered);
@@ -1395,7 +1415,7 @@ export default function Workbench(){
       }
     }catch(e){
       if(refreshing&&review.kind==='sale'){
-        if(generation.current===t&&walletProvider.current===provider&&provider.publicKey?.toString()===wallet)setReview({...review,retry:true});
+        if(generation.current===t&&walletProvider.current===provider&&provider.publicKey?.toString()===wallet)setReview({...review,retry:refreshError(e)});
         return;
       }
       setReview(null);
@@ -1710,7 +1730,7 @@ export default function Workbench(){
           {review.previous&&<div role="alert"><strong>The sale changed. Review the new evidence and figures below before approving.</strong>
             {review.previous.changes.map(change=><p key={change}>{change}</p>)}
             {review.previous.offers.map(o=><p key={o.source}>Previously for {cut(o.mint)} · Price {sols(o.summary.priceLamports)}, rent {sols(o.summary.rentRefundLamports)}, maximum charge {sols(o.summary.feeLamports)}, network fee {sols(o.summary.networkFeeLamports)}, minimum net {sols(net(o.summary))}. <a href={'/api/evidence/'+o.evidenceHash} target="_blank" rel="noreferrer">Previous evidence</a></p>)}</div>}
-          {review.retry&&!busy&&<p role="alert">{refreshFailure}</p>}
+          {review.retry&&!busy&&<p role="alert">{review.retry}</p>}
           {review.offered.map((offer,i)=><div className="review-packet" key={offer.source}><p><strong>{i+1}. {units(offer.amount,review.included[i].decimals)} units · {cut(offer.mint)}</strong><br/><code>Account {cut(offer.source)}</code> · <a href={'/api/evidence/'+offer.evidenceHash} target="_blank" rel="noreferrer">Review evidence</a></p>
           <dl><div><dt>Sale price</dt><dd>{sols(offer.summary.priceLamports)}</dd></div><div><dt>Rent returned to you</dt><dd>{sols(offer.summary.rentRefundLamports)}</dd></div><div><dt>Maximum program charge</dt><dd>{sols(offer.summary.feeLamports)}</dd></div><div><dt>{review.draft.packet?'Allocated network fee':'Network fee'}</dt><dd>{sols(offer.summary.networkFeeLamports)}</dd></div><div className="net"><dt>Estimated minimum net</dt><dd>{sols(net(offer.summary))}</dd></div></dl></div>)}
           {review.included.length>1&&<p><strong>Estimated minimum total: {sols(review.offered.reduce((sum,o)=>sum+net(o.summary),0n))}.</strong> One wallet approval, one atomic transaction. Either every included sale completes or none does.</p>}

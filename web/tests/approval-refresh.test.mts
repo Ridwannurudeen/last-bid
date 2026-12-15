@@ -1,8 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PublicKey,Transaction,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
-import {refreshSaleDraft,nativeApprovalChanges,exitEvidenceHash} from '../ui/wallet.ts';
+import {reviewCurrent,refreshSaleDraft,nativeApprovalChanges,exitEvidenceHash} from '../ui/wallet.ts';
 import {approvalChanges} from '../ui/journey.ts';
+
+test('approval checks confirmed blockhash and exact message fee before refreshing',async()=>{
+  const payerKey=PublicKey.default,recentBlockhash=payerKey.toBase58();
+  const message=new TransactionMessage({payerKey,recentBlockhash,instructions:[]}).compileToV0Message();
+  const rpc={
+    isBlockhashValid:async(hash,config)=>{
+      assert.equal(hash,recentBlockhash);
+      assert.deepEqual(config,{commitment:'confirmed'});
+      return {value:true};
+    },
+    getFeeForMessage:async(tx,commitment)=>{
+      assert.equal(tx,message);
+      assert.equal(commitment,'confirmed');
+      return {value:5000};
+    }
+  };
+  assert.equal(await reviewCurrent(rpc,message,'5000'),true);
+  assert.equal(await reviewCurrent(rpc,message,'5001'),false);
+  assert.equal(await reviewCurrent({...rpc,isBlockhashValid:async()=>({value:false}),
+    getFeeForMessage:async()=>assert.fail('expired message')},message,'5000'),false);
+  await assert.rejects(reviewCurrent({...rpc,getFeeForMessage:async()=>({value:null})},message,'5000'),/fee/i);
+});
 
 test('rebuilding a native attestation with the same amounts requires review of changed evidence or configuration',async()=>{
   const asset={mint:'mint',source:'source',amount:'1',configVersion:'2'};

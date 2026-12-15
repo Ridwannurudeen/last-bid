@@ -145,9 +145,15 @@ function rehearsal(){
     active:()=>true,record:(r:unknown)=>records.push(r),transport:transport as never};
   return {options,rpc,sent,records,approvals,fake};
 }
-test('approval inspects new packets and only presents their fresh blockhash to the wallet',async t=>{
+test('expired approval refreshes once and only presents the new blockhash to the wallet',async t=>{
   t.mock.method(crypto.subtle,'verify',async()=>true);
-  const {options,sent}=rehearsal();
+  const {options,rpc,sent}=rehearsal();
+  let refreshes=0,checked=false;
+  rpc.isBlockhashValid=async(hash:string,config:{commitment:string})=>{
+    assert.equal(config.commitment,'confirmed');
+    if(hash===blockhash)checked=true;
+    return {value:hash!==blockhash};
+  };
   const batch=structuredClone(options.batch),fresh=pub(47).toBase58();
   batch.blockhash=fresh;
   for(const item of batch.transactions){
@@ -155,11 +161,17 @@ test('approval inspects new packets and only presents their fresh blockhash to t
     tx.message.recentBlockhash=fresh;
     item.transaction=Buffer.from(tx.serialize()).toString('base64');
   }
-  await runReclaim({...options,refresh:async()=>({batch,deposits:options.deposits})});
+  await runReclaim({...options,refresh:async()=>{
+    assert.ok(checked,'check expiry before refreshing');
+    refreshes++;
+    return {batch,deposits:options.deposits};
+  }});
+  assert.equal(refreshes,1);
   assert.deepEqual(sent.map(bytes=>VersionedTransaction.deserialize(bytes).message.recentBlockhash),[fresh,fresh,fresh]);
 });
 test('a changed reclaim account or fee requires a new review, and a failed refresh never signs',async()=>{
-  const {options,sent,approvals}=rehearsal();
+  const {options,rpc,sent,approvals}=rehearsal();
+  rpc.getFeeForMessage=async()=>({value:5001});
   const changed=fixture(3);
   changed.batch.transactions.reverse();
   const repriced=fixture(3);
@@ -177,10 +189,10 @@ test('a changed reclaim account or fee requires a new review, and a failed refre
   assert.deepEqual(approvals,[]);
   assert.deepEqual(sent,[]);
 });
-test('one approval, three confirmations, actual changes read through the same-origin relay',async t=>{
+test('valid review approves without refetch and confirms all three packets',async t=>{
   t.mock.method(crypto.subtle,'verify',async()=>true);
   const {options,sent,records,approvals}=rehearsal();
-  await runReclaim(options);
+  await runReclaim({...options,refresh:async()=>assert.fail('valid batch must not refetch')});
   assert.deepEqual(approvals,[3]);
   assert.equal(sent.length,3);
   assert.deepEqual(records.map(r=>r.state),['pending','confirmed','pending','confirmed','pending','confirmed']);

@@ -8,6 +8,7 @@ import {Net} from '../../src/providers.ts';
 import {pumpAccumulator,PUMP_CLOSE_ACCUMULATOR} from '../lib/server/exit.ts';
 import {InvalidReclaim,reclaimBatch,reclaimSummary} from '../lib/server/reclaim.ts';
 import {GET,POST} from '../app/api/reclaim/route.ts';
+import {previewAllowance} from '../lib/server/preview-budget.ts';
 
 // Deterministic public addresses, no signing keys or live transport.
 const pk=(s:string)=>new PublicKey(createHash('sha256').update('reclaim '+s).digest()).toBase58();
@@ -231,8 +232,20 @@ const request=(address:string,ip:string,body?:unknown)=>new Request('http://loca
   ...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)}),
 });
 
+test('exhausted auto-check previews leave reclaim review and approval refresh available',async t=>{
+  t.mock.method(Date,'now',()=>150000);
+  t.mock.method(Net.prototype,'rpc',fixture([row(1)]).rpc);
+  const ip='192.0.2.3';
+  for(let i=0;i<8;i++)assert.equal(previewAllowance(wallet,ip),true);
+  assert.equal(previewAllowance(wallet,ip),false);
+  assert.equal((await GET(request(wallet,ip))).status,200);
+  assert.equal((await POST(request(wallet,ip,{wallet}))).status,200);
+  assert.equal((await POST(request(wallet,ip,{wallet}))).status,200);
+});
+
 test('reclaim routes reject bad input and enforce wallet and IP budgets across reads and batches',async t=>{
-  t.mock.method(Date,'now',()=>250000);
+  let now=250000;
+  t.mock.method(Date,'now',()=>now);
   const f=fixture([row(1)]);
   t.mock.method(Net.prototype,'rpc',f.rpc);
   const ip='192.0.2.1';
@@ -242,7 +255,7 @@ test('reclaim routes reject bad input and enforce wallet and IP budgets across r
     assert.equal((await POST(request(wallet,ip,bad))).status,400);
   }
   assert.equal(f.calls.length,0);
-  for(let i=0;i<8;i++){
+  for(let i=0;i<6;i++){
     const result=i%2?await POST(request(wallet,ip,{wallet})):await GET(request(wallet,ip));
     assert.equal(result.status,200);
     assert.equal(result.headers.get('cache-control'),'no-store');
@@ -253,6 +266,11 @@ test('reclaim routes reject bad input and enforce wallet and IP budgets across r
   assert.equal((await GET(request(wallet,'192.0.2.2'))).status,429);
   assert.equal((await POST(request(pk('other'),ip,{wallet:pk('other')}))).status,429);
   assert.equal(f.calls.length,before);
+  now+=9999;
+  assert.equal((await GET(request(wallet,ip))).status,429);
+  now++;
+  assert.equal((await GET(request(wallet,ip))).status,200);
+  assert.equal((await GET(request(wallet,ip))).status,429);
 });
 
 test('route accepts a bounded 400-address selection and allows a smaller review than the server cap',async t=>{
