@@ -19,7 +19,7 @@ https://github.com/Ridwannurudeen/last-bid
 
 ## 2. Demo video, up to 3 minutes (YouTube, Loom or X), viewable by anyone with the link
 
-<!-- VIDEO-URL -->
+https://youtu.be/iSHzBwUVkbo
 
 ## 3. Project name and one-line pitch
 
@@ -78,7 +78,7 @@ A wallet can gain SOL on a bad sale. For BUAD, a separate account refund hid a l
 
 Other tools already quote sales or recover surplus. See the [pinned rules](BURN_RULES.md) and [current examples](../README.md#others-in-this-space). Last Bid's difference is a fee-aware sell-or-burn answer for each exact balance, CoinGecko market questions that surface balances with no reported price or small pools, a break-even, and a receipt reader (fixture-tested, plus one real mainnet receipt).
 
-Demo address for a live check: <!-- DEMO-ADDRESS -->. Ownership of the work and the first-commit date: <!-- OWNER-CONFIRM: no earlier project or code was reused -->
+Demo address for a live check: press **Try a real example**, or paste any public Solana address. Ownership of the work and the first-commit date: the first commit is dated 9 December 2026, and no earlier project or code was reused.
 
 Screenshots: `web/docs/screenshots/01-landing.jpg`, `02-check-example.jpg`, `03-receipts-2026-packet.jpg`.
 
