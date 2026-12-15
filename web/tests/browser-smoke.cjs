@@ -2,17 +2,37 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {mkdirSync}=require('node:fs');
 const {join}=require('node:path');
 const assert=require('node:assert/strict');
+const {checkCurrentRoutes}=require('./current-routes-browser.cjs');
 (async()=>{
   const output=process.env.SCREENSHOT_OUT;
   if(output)mkdirSync(output,{recursive:true});
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,
     args:process.env.CHROMIUM_NO_SANDBOX==='1'?['--no-sandbox','--disable-dev-shm-usage']:[]});
   try {
-    const desktop=await browser.newPage({viewport:{width:1440,height:1000}});
+    const base=process.env.LAST_BID_TEST_URL||'http://127.0.0.1:3000';
+    if(process.argv.includes('--current-routes')){
+      await checkCurrentRoutes(browser,base,output);
+      return;
+    }
     const apis=[], errors=[];
+    const origin=new URL(base).origin;
+    const newContext=async options=>{
+      const context=await browser.newContext({...options,serviceWorkers:'block'});
+      // Browser fixtures register more specific handlers after this default route.
+      await context.route('**/*',route=>{
+        const url=new URL(route.request().url());
+        if(url.origin!==origin||url.pathname.startsWith('/api/')){
+          errors.push('Unexpected request '+url.origin+url.pathname);
+          return route.abort();
+        }
+        return route.continue();
+      });
+      return context;
+    };
+    const newPage=async options=>(await newContext(options)).newPage();
+    const desktop=await newPage({viewport:{width:1440,height:1000}});
     desktop.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))apis.push(r.url())});
     desktop.on('pageerror',e=>errors.push(String(e)));
-    const base=process.env.LAST_BID_TEST_URL||'http://127.0.0.1:3000';
     await desktop.goto(base,{waitUntil:'networkidle'});
     assert.equal(await desktop.getByRole('heading',{name:'Wallet holdings'}).count(),0);
     if(output)await desktop.screenshot({path:join(output,'desktop.png'),fullPage:true});
@@ -20,7 +40,8 @@ const assert=require('node:assert/strict');
     const enabledDevnet=route=>route.fulfill({json:{clusters:{devnet:{enabled:true},'mainnet-beta':{enabled:false}},maxAssets:4}});
     assert.equal(await developer.count(),0,'Developer stays hidden before config loads');
     await desktop.route('**/api/sell-tx',enabledDevnet);
-    await desktop.locator('.head-button').click();
+    await desktop.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Check a wallet'}).click();
+    await desktop.getByRole('button',{name:'Connect a wallet to sell'}).click();
     await developer.waitFor();
     assert.deepEqual(apis.map(u=>new URL(u).pathname),['/api/sell-tx']);
     apis.length=0;
@@ -80,9 +101,13 @@ const assert=require('node:assert/strict');
     assert.deepEqual(apis.map(u=>new URL(u).pathname),['/api/scan','/api/reclaim']);
     assert.deepEqual(await desktop.locator('.stat strong').allTextContents(),['0','0','0']);
     await desktop.route('**/api/sell-tx',route=>route.fulfill({json:{clusters:{devnet:{enabled:false},'mainnet-beta':{enabled:false}},maxAssets:4}}));
-    await desktop.goto(base+'?view=vault',{waitUntil:'networkidle'});
+    await Promise.all([
+      desktop.waitForResponse(r=>new URL(r.url()).pathname==='/api/sell-tx'&&r.ok()),
+      desktop.goto(base+'/check?view=vault',{waitUntil:'networkidle'}),
+    ]);
     assert.equal(await desktop.locator('.developer-wrap,#vault,option[value="devnet"]').count(),0,'disabled vault link exposes no devnet UI');
-    await desktop.locator('.head-button').click();
+    await desktop.goto(base+'/check',{waitUntil:'networkidle'});
+    await desktop.getByRole('button',{name:'Connect a wallet to sell'}).click();
     await desktop.getByText(/Last Bid program sales are not live/).waitFor();
     assert.equal(await developer.count(),0,'mainnet wallet mode cannot reveal disabled devnet tools');
     assert.equal(apis.some(u=>u.includes('/api/sell-tx')&&!u.endsWith('/api/sell-tx')),false);
@@ -95,9 +120,10 @@ const assert=require('node:assert/strict');
       assert.equal(params.get('signature'),signature);assert.equal(params.get('cluster'),'mainnet-beta');
       await route.fulfill({json:{signature,cluster:'mainnet-beta',receipts:finalizedRows}});
     });
-    await desktop.getByRole('heading',{name:'Find a completed sale'}).waitFor({timeout:5000});
+    await desktop.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Receipts'}).click();
+    await desktop.getByRole('heading',{name:'Find a completed sale or burn'}).waitFor({timeout:5000});
     await desktop.getByLabel('Transaction signature').fill(signature);
-    await desktop.getByRole('button',{name:'Find sale'}).click();
+    await desktop.getByRole('button',{name:'Find record',exact:true}).click();
     const download=desktop.getByRole('link',{name:'Disposal PDF'});
     await download.waitFor();
     assert.equal(new URL(await download.getAttribute('href'),base).searchParams.get('format'),'pdf');
@@ -114,7 +140,7 @@ const assert=require('node:assert/strict');
     assert.equal(await desktop.getByRole('region',{name:'Lot breakdown'}).count(),2);
     await desktop.getByRole('button',{name:'Hide lot details'}).click();
     assert.deepEqual(errors,[]);
-    const configured=await browser.newPage({viewport:{width:1440,height:950}});
+    const configured=await newPage({viewport:{width:1440,height:950}});
     const holdings=['So11111111111111111111111111111111111111112','EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'];
     const readOnlyRow=(address,i)=>({mint:holdings[1-i],address,amount:'1250',decimals:2,status:'eligible',
       transfer:{kind:'ok'},quote:{kind:'no_route'},pools:{kind:'low'},trades:{kind:'stale'},purchase:{kind:'purchased'},costMicros:null,label:'Test row '+(i+1)});
@@ -138,8 +164,8 @@ const assert=require('node:assert/strict');
       const i=cursor?1:0;
       return route.fulfill({json:{wallet,mode:'mainnet-readonly',tokenAccounts:2,nextCursor:cursor?null:holdings[0],rows:[readOnlyRow(holdings[i],i)],notes:[]}});
     });
-    await configured.goto(base,{waitUntil:'networkidle'});
-    await configured.getByRole('button',{name:'Sell with a wallet'}).click();
+    await configured.goto(base+'/check',{waitUntil:'networkidle'});
+    await configured.getByRole('button',{name:'Connect a wallet to sell'}).click();
     await configured.getByRole('button',{name:'Phantom',exact:true}).click();
     await configured.getByRole('button',{name:reclaimAction}).click();
     const reclaimReview=configured.getByRole('region',{name:'Review reclaim',exact:true});
@@ -240,21 +266,20 @@ const assert=require('node:assert/strict');
     });
     await configured.route('**/api/receipt?*',route=>route.fulfill({status:202,json:{status:'pending'}}));
     await configured.reload({waitUntil:'networkidle'});
-    await configured.getByRole('button',{name:'Sell with a wallet'}).click();
-    await configured.getByRole('button',{name:'Phantom',exact:true}).click();
-    await configured.getByRole('button',{name:/Test row 1/}).click();
+    await configured.getByRole('button',{name:'Connect a wallet to sell'}).click();
+    await configured.locator('#finish-sale').getByRole('button',{name:'Phantom',exact:true}).click();
     const checkReceipt=signing.getByRole('button',{name:'Check receipt status'});
     await checkReceipt.waitFor({timeout:5000});
     assert.equal(await signing.getByText('Token account closed by the swap.',{exact:false}).count(),0);
     await checkReceipt.click();
-    await configured.getByRole('alert').getByText(/The saved receipt is still valid/).waitFor();
+    await configured.locator('#finish-sale').getByRole('alert').filter({hasText:/The saved receipt is still valid/}).waitFor();
     receiptStatus={slot:101,confirmations:1,err:null,confirmationStatus:'confirmed'};
     await checkReceipt.click();
     await signing.getByText(/Token account closed by the swap/).waitFor();
     assert.equal(await configured.evaluate(()=>window.lastBidSignCalls),0);
     assert.equal(await configured.evaluate(()=>localStorage.length),0);
     await configured.close();
-    const standard=await browser.newPage({viewport:{width:1440,height:950}});
+    const standard=await newPage({viewport:{width:1440,height:950}});
     await standard.addInitScript(wallet=>{
       const chain='solana:devnet';
       const account={address:wallet,publicKey:new Uint8Array(32),chains:[chain],features:['solana:signTransaction']};
@@ -270,8 +295,8 @@ const assert=require('node:assert/strict');
     },wallet);
     await standard.route('**/api/sell-tx',route=>route.fulfill({json:{clusters:{devnet:{enabled:true},'mainnet-beta':{enabled:false}},maxAssets:4}}));
     await standard.route('**/api/devnet?*',route=>route.fulfill({json:{wallet,mode:'devnet',rows:[],notes:['Mocked devnet wallet fixture.']}}));
-    await standard.goto(base,{waitUntil:'networkidle'});
-    await standard.locator('.head-button').click();
+    await standard.goto(base+'/check',{waitUntil:'networkidle'});
+    await standard.getByRole('button',{name:'Connect a wallet to sell'}).click();
     await standard.getByText('Developer',{exact:true}).click();
     await standard.getByRole('button',{name:'Devnet',exact:true}).click();
     await standard.route('**/api/vault?*',route=>route.fulfill({status:503,json:{error:'This vault could not be read.'}}));
@@ -281,21 +306,22 @@ const assert=require('node:assert/strict');
     await standard.getByText('Mocked devnet wallet fixture.').waitFor();
     assert.deepEqual(await standard.evaluate(()=>[window.standardRequests,window.signRequests]),[1,0]);
     await standard.close();
-    const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+    const mobile=await newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
     await mobile.goto(base,{waitUntil:'networkidle'});
     if(output)await mobile.screenshot({path:join(output,'mobile.png'),fullPage:true});
     assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),true);
     await mobile.route('**/api/sell-tx',enabledDevnet);
-    await mobile.locator('.head-button').click();
+    await mobile.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Check',exact:true}).click();
+    await mobile.getByRole('button',{name:'Connect a wallet to sell'}).click();
     await mobile.getByText('Developer',{exact:true}).click();
     await mobile.getByRole('button',{name:'Synthetic portfolio'}).click();
     await mobile.getByRole('button',{name:/Rust Club/}).click();
     assert.equal(await mobile.getByText('No route returned',{exact:true}).isVisible(),true);
     // Cold entry: a fresh context lands on the fee question with no wallet, storage or API calls.
-    const cold=await browser.newContext({viewport:{width:1280,height:900}});
+    const cold=await newContext({viewport:{width:1280,height:900}});
     const entry=await cold.newPage(),coldApis=[];
     entry.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))coldApis.push(r.url())});
-    await entry.goto(base,{waitUntil:'networkidle'});
+    await entry.goto(base+'/how-it-works',{waitUntil:'networkidle'});
     await entry.getByRole('heading',{name:'Would this bid cover the fees?'}).waitFor();
     for(const t of ['Recorded 10–11 Dec · unsigned','Selling was estimated to return more.','0.000041544 SOL ahead of burning.','Burning was estimated to return more.','0.000006663 SOL ahead of selling.','This sale failed simulation.'])
       assert.equal(await entry.getByText(t,{exact:true}).isVisible(),true,t);
@@ -308,31 +334,28 @@ const assert=require('node:assert/strict');
     assert.ok(Math.abs(first.top-second.top)<2&&second.left>first.right,'pair side by side on desktop');
     assert.match(await entry.locator('.recorded-case').nth(2).innerText(),/WarHound/);
     // First screen: the product line, the address form and the real example, all without a wallet or an API call.
-    await entry.getByRole('heading',{level:1,name:'Before you burn it, see what it could sell for.'}).waitFor();
-    await entry.getByText('Check unwanted tokens in a Solana wallet.',{exact:true}).waitFor();
+    await entry.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Check a wallet'}).click();
+    await entry.getByRole('heading',{level:1,name:'Check a wallet before you burn anything.'}).waitFor();
     const input=entry.getByLabel('Public wallet address'),checkButton=entry.getByRole('button',{name:'Check',exact:true});
     const inBox=await input.boundingBox(),buttonBox=await checkButton.boundingBox();
     assert.ok(inBox.y+inBox.height<900&&buttonBox.y+buttonBox.height<900,'the address form is inside the first viewport');
     assert.equal(await entry.getByText('No connection or signature needed.',{exact:true}).isVisible(),true);
     assert.equal(await entry.getByRole('link',{name:'CoinGecko API'}).first().isVisible(),true);
-    await entry.getByText('7 tokens had no reported price. 4 still showed a clear benefit from selling.',{exact:true}).waitFor();
-    await entry.getByText('Recorded check · 13 December 2026',{exact:true}).waitFor();
     await entry.getByText(/Where do I find my wallet address/).focus();await entry.keyboard.press('Enter');
     await entry.getByText(/Never paste a seed phrase/).waitFor();
-    assert.equal(await entry.getByRole('link',{name:'Find a receipt'}).getAttribute('href'),'#report');
+    assert.equal(await entry.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Receipts'}).getAttribute('href'),'/receipts');
     await entry.getByRole('button',{name:/Try a real example/}).focus();await entry.keyboard.press('Enter');
     const exampleHeading=entry.getByRole('heading',{name:'4 balances were worth a second look.'});
-    await exampleHeading.waitFor();
-    assert.equal(await exampleHeading.evaluate(el=>el===document.activeElement),true,'focus moves to the example answer');
+    await exampleHeading.and(entry.locator(':focus')).waitFor();
     const example=entry.locator('#example');
     for(const text of ['Selling them was estimated to return about $0.66 more than burning.','0.011497297 SOL','7 checked · 0 uncertain · 3 where selling wasn\'t ahead · Nothing sold','The one to look at first','+$0.58','87.6% of the estimated total.','Also worth checking','+$0.05','+$0.03','+$0.01','3 results where selling wasn\'t ahead','How this was counted'])
       await example.getByText(text,{exact:false}).first().waitFor();
     assert.match(await example.innerText(),/Recorded check · 13 December 2026 · 8 of 6,280 accounts loaded · Nothing sold/i);
     assert.match(await example.innerText(),/recording from 13 December 2026, not a live check/);
-    assert.match(await example.innerText(),/measured 14 Dec 2026\. This wallet holds 9\.54934083 SOL in token-account deposits\. 4\.685379555 SOL/);
+    assert.match(await example.innerText(),/measured 14 Dec 2026\.\s+This wallet holds 9\.54934083 SOL[^\n]*in token-account deposits\. 4\.685379555 SOL/);
     assert.match(await example.innerText(),/Keep it and reclaim the surplus: 0\.00074649 SOL before fees\. Burn and close returns the full 0\.00151384 SOL/);
     assert.equal(await example.getByRole('button',{name:reclaimAction}).count(),0);
-    assert.equal(await example.getByText('Review this balance').count(),0,'a recording cannot start a sale');
+    assert.equal(await example.getByText('Sell this balance').count(),0,'a recording cannot start a sale');
     assert.equal(await example.getByText(recordedWalletFull,{exact:false}).count(),0,'the wallet shows only in shortened form');
     assert.equal(await entry.getByText(recordedWalletFull,{exact:false}).count(),0);
     assert.equal(await example.getByText("Couldn't find a buyer",{exact:true}).count(),0);
@@ -368,7 +391,7 @@ const assert=require('node:assert/strict');
     assert.equal(await example.getByText('3 results where selling wasn\'t ahead').count(),1,'groups other than clear sells are not filtered');
     await minimum.getByRole('button',{name:'Any',exact:true}).click();
     await example.getByRole('heading',{name:'4 balances were worth a second look.'}).waitFor();
-    assert.equal(await example.getByText('Review this balance').count(),0,'a recording still cannot start a sale');
+    assert.equal(await example.getByText('Sell this balance').count(),0,'a recording still cannot start a sale');
     assert.deepEqual(coldApis,[],'choosing a question or a minimum starts no network request');
     await entry.getByRole('button',{name:'Close example'}).click();
     assert.equal(await entry.locator('#example').count(),0);
@@ -376,23 +399,27 @@ const assert=require('node:assert/strict');
     // Keyboard: the main actions are reachable with Tab alone and work with Enter.
     const reached=new Set();
     for(let i=0;i<80;i++){await entry.keyboard.press('Tab');reached.add(await entry.evaluate(()=>(document.activeElement?.textContent||'').trim()));}
-    for(const name of ['Find a receipt','Sell with a wallet','Check','Where do I find','Try a real example','See what happened'])assert.ok([...reached].some(t=>t.startsWith(name)),'Tab reaches '+name);
+    for(const name of ['Receipts','Connect a wallet to sell','Check','Where do I find','Try a real example'])assert.ok([...reached].some(t=>t.startsWith(name)),'Tab reaches '+name);
     await cold.close();
     // 375px, Live scan, wallet-free preview: no horizontal scroll, the pair stacks, provider failure and refusal are labeled.
-    const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+    const phone=await newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true,deviceScaleFactor:1});
     const phoneErrors=[];phone.on('pageerror',e=>phoneErrors.push(String(e)));
     await phone.goto(base,{waitUntil:'networkidle'});
     const fits=()=>phone.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);
     assert.equal(await fits(),true,'375px landing');
+    await phone.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'How it works'}).click();
+    const pair=phone.locator('.recorded-pair .recorded-case');
+    await pair.nth(1).waitFor();
+    const [top,bottom]=await pair.evaluateAll(els=>els.map(e=>e.getBoundingClientRect().toJSON()));
+    assert.ok(bottom.top>=top.bottom,'pair stacks on a phone');
+    await phone.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Check',exact:true}).click();
+    await phone.getByLabel('Public wallet address').waitFor();
     assert.equal(await phone.locator('.hero-form input').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16),true,'the address input is at least 16px');
-    assert.equal(await phone.locator('.head-button').innerText(),'Sell','the header keeps a short wallet label on a phone');
-    assert.equal(await phone.locator('.head-link').innerText(),'Receipts');
+    assert.equal(await phone.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Check',exact:true}).getAttribute('aria-current'),'page');
     await phone.locator('.hero-help summary').waitFor();
-    for(const sel of ['.hero-help summary','.head-link'])assert.ok((await phone.locator(sel).first().boundingBox()).height>=44,sel+' is at least 44px tall');
+    for(const sel of ['.hero-help summary','.head-nav a[href="/receipts"]'])assert.ok((await phone.locator(sel).first().boundingBox()).height>=44,sel+' is at least 44px tall');
     assert.equal(await phone.evaluate(()=>[...document.querySelectorAll('[id]')].length===new Set([...document.querySelectorAll('[id]')].map(e=>e.id)).size),true,'element ids are unique');
     assert.equal(await phone.locator('.hero-actions').evaluate(el=>Array.from(el.children).every(button=>button.getBoundingClientRect().right<=el.getBoundingClientRect().right)),true,'375px hero actions fit without clipping');
-    const [top,bottom]=await phone.locator('.recorded-pair .recorded-case').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().toJSON()));
-    assert.ok(bottom.top>=top.bottom,'pair stacks on a phone');
     await phone.route('**/api/reclaim**',reclaimFixture);
     const holder=wallet,account=holdings[1],dustMint=holdings[0];
     await phone.route('**/api/scan?*',route=>route.fulfill({json:{wallet:holder,mode:'mainnet-readonly',notes:[],rows:[{mint:dustMint,address:account,amount:'22782531489555220',decimals:9,status:'market_signal',
@@ -430,11 +457,12 @@ const assert=require('node:assert/strict');
     await check.focus();await phone.keyboard.press('Enter');
     await panel.getByText('The difference is unknown.',{exact:true}).waitFor();
     await panel.getByText(/Fees are incomplete, so the better choice is unknown/).waitFor();
-    assert.equal(await panel.getByText('Keep',{exact:true}).isVisible(),false);
+    const keep=panel.getByText('Keep it and reclaim the surplus:',{exact:true});
+    assert.equal(await keep.isVisible(),false);
     await panel.getByText('Show comparison details').focus();await phone.keyboard.press('Enter');
     for(const label of ['Quote','Simulation','Missing evidence'])await panel.getByText(label,{exact:true}).waitFor();
     await panel.getByText(/Not run: Solana RPC unavailable\./).waitFor();
-    await panel.getByText('Keep',{exact:true}).waitFor();
+    await keep.waitFor();
     await panel.getByText(/provisional difference is \+0\.000042484 SOL/).waitFor();
     assert.equal(await panel.getByText(/Selling stays ahead/).count(),0);
     for(const gap of ['Jupiter did not state every fee or who pays it.','Jupiter stated no minimum output.','Simulation unavailable: Solana RPC unavailable.','Market data unavailable: Market data did not arrive in time.'])await panel.getByText(gap,{exact:true}).waitFor();
@@ -511,13 +539,13 @@ const assert=require('node:assert/strict');
     await result.getByText('Selling it was estimated to return about $0.01 more than burning.',{exact:true}).waitFor();
     await result.getByText('0.000042484 SOL',{exact:false}).first().waitFor();
     await result.getByText(/^4 checked · \d+ uncertain · \d+ where selling wasn't ahead · Nothing sold$/,{exact:true}).waitFor();
-    await result.getByText('Review this balance',{exact:true}).waitFor();
+    await result.getByText('Sell this balance',{exact:true}).waitFor();
     // The live batch: a threshold hides only clear sells and keeps the other groups visible, and it never needs a request.
     const liveMinimum=result.getByRole('group',{name:'Only show differences of at least:'});
     await liveMinimum.getByRole('button',{name:'$0.10',exact:true}).click();
     await result.getByRole('heading',{name:'No balance met your $0.10 minimum.'}).waitFor();
     await result.getByText('1 clear result is hidden.',{exact:false}).waitFor();
-    assert.equal(await result.getByText('Review this balance',{exact:true}).count(),0);
+    assert.equal(await result.getByText('Sell this balance',{exact:true}).count(),0);
     await result.getByText('Could not be checked',{exact:true}).waitFor({timeout:2000});
     await liveMinimum.getByRole('button',{name:'Any',exact:true}).click();
     await result.getByRole('heading',{name:'1 balance was worth a second look.'}).waitFor();
@@ -595,7 +623,7 @@ const assert=require('node:assert/strict');
       const holder=wallet,account=holdings[0],jmint=holdings[1],otherWallet=holdings[1];
       const nowIso=new Date().toISOString(),stamp='2026-12-13T10:00:00.000Z';
       const swapSig='3'.repeat(64),receiptSig='4'.repeat(64);
-      const ctx=await browser.newContext({viewport:{width,height},isMobile:mobile,hasTouch:mobile,acceptDownloads:true});
+      const ctx=await newContext({viewport:{width,height},isMobile:mobile,hasTouch:mobile,acceptDownloads:true});
       const exitBodies=[],scanUrls=[],unexpected=[];
       const state={scanAmount:'1250',orderVariant:'changed',receiptStatus:null,receiptRecord:true,record:null};
       await ctx.addInitScript(({address,bytes})=>{
@@ -626,7 +654,8 @@ const assert=require('node:assert/strict');
       const changedTerms={...terms,quote:{...terms.quote,outLamports:'30000',minOutLamports:'25000'}};
       const row=amount=>({mint:jmint,address:account,amount,decimals:2,status:'market_signal',transfer:{kind:'ok'},quote:{kind:'unknown',outLamports:'40000'},pools:{kind:'low',observed:[]},trades:{kind:'stale',latest:null},purchase:{kind:'unknown'},costMicros:null,label:'Journey fixture'});
       const closedRecord=()=>({kind:'jupiter-exit',cluster:'mainnet-beta',signature:receiptSig,swapSignature:swapSig,wallet:holder,source:account,mint:jmint,amount:'1250',evidenceHash:hash(terms),evidence:terms,evidenceState:'matched',
-        closeStatus:'closed-by-swap',closeDestination:holder,swap:{feeLamports:'5029',solChangeLamports:'2074251',at:stamp},close:{feeLamports:'5000',solChangeLamports:'-5000',at:stamp},netSolChangeLamports:'2069251'});
+        closeStatus:'closed-by-swap',closeDestination:holder,swap:{feeLamports:'5029',solChangeLamports:'2074251',sourceDepositLamports:terms.accountDepositLamports,otherRefundLamports:'0',otherRefundPump:false,at:stamp},
+        close:{feeLamports:'5000',solChangeLamports:'-5000',at:stamp},netSolChangeLamports:'2069251'});
       await ctx.route('**/api/reclaim**',reclaimFixture);
       await ctx.route('**/api/scan?*',route=>{
         const url=new URL(route.request().url());scanUrls.push(url.search);
@@ -666,7 +695,7 @@ const assert=require('node:assert/strict');
         const p=await ctx.newPage();
         p.on('pageerror',e=>errors.push(String(e)));
         p.on('console',m=>{if(m.type()==='error')errors.push('console error: '+m.text());});
-        await p.goto(base,{waitUntil:'networkidle'});
+        await p.goto(base+'/check',{waitUntil:'networkidle'});
         return p;
       };
       const fitsIn=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);
@@ -695,10 +724,10 @@ const assert=require('node:assert/strict');
       assert.equal(cardDownload.suggestedFilename(),'last-bid-result.png');
       assert.equal(await fitsIn(page),true,label+'result and card fit');
 
-      // 2. "Review this balance" carries the account into the flow and moves nothing before a wallet is connected.
+      // 2. "Sell this balance" carries the account into the flow and moves nothing before a wallet is connected.
       const ordersBefore=exitBodies.filter(b=>b.step!=='preview').length;
-      await result.getByRole('button',{name:'Review this balance'}).click();
-      await page.getByText('You can stop here. Nothing has moved. Connect your wallet only if you want to review a sale.',{exact:true}).waitFor();
+      await result.getByRole('button',{name:'Sell this balance'}).click();
+      await page.getByText(/You can stop here: nothing has moved and nothing is signed\./).waitFor();
       const banner=page.getByRole('region',{name:'Your earlier check'});
       await banner.getByText('Selling was estimated to return more.',{exact:false}).waitFor();
       assert.equal(exitBodies.filter(b=>b.step!=='preview').length,ordersBefore,label+'no order was requested before connecting');
@@ -706,7 +735,7 @@ const assert=require('node:assert/strict');
       await banner.getByRole('button',{name:'Leave it alone'}).click();
       await page.locator('.result').getByRole('heading',{name:'1 balance was worth a second look.'}).waitFor();
       await page.getByText('Nothing was sold and nothing was signed. Your earlier check is unchanged.').waitFor();
-      await page.locator('.result').getByRole('button',{name:'Review this balance'}).click();
+      await page.locator('.result').getByRole('button',{name:'Sell this balance'}).click();
 
       // 3. A changed balance stops the flow and keeps the earlier result on screen.
       state.scanAmount='1251';
@@ -717,7 +746,7 @@ const assert=require('node:assert/strict');
       assert.equal(await page.getByRole('region',{name:'Mainnet sale review'}).count(),0);
       state.scanAmount='1250';
       await banner.getByRole('button',{name:'Leave it alone'}).click();
-      await page.locator('.result').getByRole('button',{name:'Review this balance'}).click();
+      await page.locator('.result').getByRole('button',{name:'Sell this balance'}).click();
 
       // 4. A different wallet stops the flow too. Connecting the owner then continues it.
       await setWallet(page,otherWallet);
@@ -769,9 +798,8 @@ const assert=require('node:assert/strict');
       const saved=(extra={})=>({wallet:holder,row:{mint:jmint,address:account,amount:'1250',decimals:2,label:'Journey fixture'},order:{evidence:terms,evidenceHash:hash(terms),transaction:swapTx,market:null},swapSignature:swapSig,...extra});
       const reopen=async()=>{
         const p=await open();
-        await p.locator('.head-button').click();
-        await p.getByRole('button',{name:'Phantom',exact:true}).click();
-        await p.getByRole('button',{name:/Journey fixture/}).click();
+        await p.getByRole('button',{name:'Connect a wallet to sell'}).click();
+        await p.locator('#finish-sale').getByRole('button',{name:'Phantom',exact:true}).click();
         return p;
       };
       const p2=await open();
@@ -783,11 +811,11 @@ const assert=require('node:assert/strict');
       await panel.getByText('Sale confirmed, receipt still needs your approval.',{exact:true}).waitFor();
       assert.equal(await panel.getByRole('button',{name:/Continue to wallet|Sell anyway|Review sale/}).count(),0,label+'a sent sale offers no way to sell again');
       await panel.getByRole('button',{name:'Sign the receipt'}).click();
-      await p.getByRole('alert').getByText(/You cancelled the receipt in your wallet\. Your sale is already confirmed and will not be repeated\./).waitFor();
+      await p.locator('#finish-sale').getByRole('alert').filter({hasText:/You cancelled the receipt in your wallet\. Your sale is already confirmed and will not be repeated\./}).waitFor();
       await panel.getByText('Sale confirmed, receipt still needs your approval.',{exact:true}).waitFor();
       assert.deepEqual(await signs(p),{sale:0,receipt:1},label+'only the receipt was asked for');
       await panel.getByRole('button',{name:'Sign the receipt'}).click();
-      await p.getByRole('alert').getByText(/will not be repeated/).waitFor();
+      await p.locator('#finish-sale').getByRole('alert').filter({hasText:/will not be repeated/}).waitFor();
       assert.deepEqual(await signs(p),{sale:0,receipt:2});
       assert.equal(await p.evaluate(()=>localStorage.getItem('last-bid:unfinished-exit')!==null),true,label+'the unfinished sale is still saved');
       assert.equal(await fitsIn(p),true,label+'pending receipt fits');
@@ -843,9 +871,9 @@ const assert=require('node:assert/strict');
 
       // 9. Anyone can reopen the receipt from a signature alone: no wallet, no connection, no signature request.
       const p4=await open();
-      await p4.locator('.head-link').click();
+      await p4.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Receipts'}).click();
       await p4.getByLabel('Transaction signature').fill(receiptSig);
-      await p4.getByRole('button',{name:'Find sale'}).click();
+      await p4.getByRole('button',{name:'Find record',exact:true}).click();
       receipt=p4.getByRole('region',{name:'Sale receipt'});
       await receipt.waitFor();
       assert.equal(await receipt.locator('.receipt-lines div',{hasText:'Total wallet change'}).locator('dd').innerText(),'+0.002069251 SOL');
@@ -861,6 +889,8 @@ const assert=require('node:assert/strict');
     await journey(1440,1000,false);
     await journey(375,812,true);
     assert.deepEqual(journeyRuns,[1440,375]);
-    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Product line, address form and Check in the first viewport; recorded example opens with no API call, wallet or signature; older recorded cases below',keyboard:'Check, example, teaser, receipt link and Developer reached by Tab; example and disclosures opened with Enter',phone375:'No horizontal scroll on landing, open preview or batch summary; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, nothing signable',marketEvidence:'Holder bid replaces the scan bid, three cost-basis kinds shown, nothing saved',batch:'CoinGecko ranking pre-ticked and untickable, real progress milestones, answer screen with one leading balance, uncertain results behind Show, stop while in flight, market questions change the ticked balances and the headline, a personal minimum hides only clear sells, purchase discovery adds a question without an exact-account claim',journey:'Fixture journey at 1440 px and 375 px: result card on request, review carries the account, wallet and amount stop the flow, fresh order shows what changed, explanation then review with two approvals, wallet cancel recoverable, sent sale and pending receipt never sell again, observed receipt with save and share, wallet-free receipt lookup',signingReview:'Unsigned fixtures show warnings before a neutral override, block failed simulation and request zero signatures',mobile:'Passed at 390px',api:'Mocked read-only scan, paginated mainnet selection, rejected program batch, Devnet vault, receipt and Wallet Standard discovery',consoleErrors:errors}));
+    assert.deepEqual(errors,[]);
+    await checkCurrentRoutes(browser,base,output);
+    console.log(JSON.stringify({desktop:'Passed',coldEntry:'Landing actions and the wallet check form fit their first viewports. The recorded example opens with its labels in view and makes no API calls.',keyboard:'Tab reaches wallet check, wallet connection, address help, example and receipts. Enter opens the example, market filter, comparison details, receipt lookup, packet CSV download and legal pages.',phone375:'No horizontal scroll on landing, open preview or batch summary; pair stacked',providerFailure:'503 labeled Not available, 409 labeled Refusal, failed simulation and missing evidence labeled, nothing signable',marketEvidence:'Holder bid replaces the scan bid, three cost-basis kinds shown, nothing saved',batch:'CoinGecko ranking pre-ticked and untickable, real progress milestones, answer screen with one leading balance, uncertain results behind Show, stop while in flight, market questions change the ticked balances and the headline, a personal minimum hides only clear sells, purchase discovery adds a question without an exact-account claim',journey:'Fixture journey at 1440 px and 375 px: result card on request, review carries the account, wallet and amount stop the flow, fresh order shows what changed, explanation then review with two approvals, wallet cancel recoverable, sent sale and pending receipt never sell again, observed receipt with save and share, wallet-free receipt lookup',signingReview:'Unsigned fixtures show warnings before a neutral override, block failed simulation and request zero signatures',mobile:'Passed at 390px',api:'Mocked read-only scan, paginated mainnet selection, rejected program batch, Devnet vault, receipt and Wallet Standard discovery',consoleErrors:errors}));
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

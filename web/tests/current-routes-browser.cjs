@@ -1,0 +1,219 @@
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+
+const signature='2'.repeat(88);
+const mint='So11111111111111111111111111111111111111112';
+const at='2026-12-14T14:25:00.000Z';
+const value={lamports:'1000000',valueMicros:'100000',status:'priced',complete:true};
+const csv='kind,mint\nsale,'+mint+'\n';
+// Browser fixtures exercise the UI boundaries. They do not represent a chain read.
+const packet={schema:'last-bid-exit-export/1',currency:'usd',statement:'Browser test fixture',
+  attribution:'Price data by CoinGecko API',
+  records:[{kind:'jupiter-exit',mint,sale:{at},receipt:{signature,at},
+    fiat:{values:{proceeds:value,proceedsWithDeposit:value,fees:value,deposit:value},
+      basis:{status:'unknown',valueMicros:null},gainLossBeforeFeesMicros:null}}],
+  totals:{records:1,proceeds:value,fees:value,deposit:value,proceedsWithDeposit:null}};
+
+async function tabTo(page,target){
+  for(let i=0;i<100;i++){
+    if(await target.evaluate(element=>element===document.activeElement))return;
+    await page.keyboard.press('Tab');
+  }
+  assert.fail('Tab did not reach '+await target.evaluate(el=>el.getAttribute('aria-label')||el.textContent));
+}
+
+function contrast(foreground,background){
+  const luminance=color=>color.match(/[\d.]+/g).slice(0,3).map(x=>{
+    const channel=Number(x)/255;
+    return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;
+  }).reduce((sum,channel,i)=>sum+channel*[.2126,.7152,.0722][i],0);
+  const values=[luminance(foreground),luminance(background)].sort((a,b)=>b-a);
+  return (values[0]+.05)/(values[1]+.05);
+}
+
+async function checkCurrentRoutes(browser,base,output){
+  for(const width of [1440,375]){
+    const context=await browser.newContext({viewport:{width,height:width===375?812:1000},
+      isMobile:width===375,hasTouch:width===375,reducedMotion:'reduce',acceptDownloads:true,
+      permissions:['clipboard-read','clipboard-write'],serviceWorkers:'block'});
+    const errors=[],apiCalls=[];
+    try{
+      const origin=new URL(base).origin;
+      await context.route('**/*',async route=>{
+        const url=new URL(route.request().url());
+        if(url.origin!==origin)return route.abort();
+        if(!url.pathname.startsWith('/api/'))return route.continue();
+        apiCalls.push(url.pathname);
+        if(url.pathname==='/api/receipt'){
+          assert.equal(url.searchParams.get('signature'),signature);
+          assert.equal(url.searchParams.get('cluster'),'mainnet-beta');
+          return route.fulfill({json:{signature,cluster:'mainnet-beta',evidenceHash:'a'.repeat(64)}});
+        }
+        if(url.pathname==='/api/report'){
+          const body=route.request().method()==='POST'?route.request().postDataJSON():null;
+          if(body)assert.deepEqual(body.signatures,[signature]);
+          else assert.equal(url.searchParams.get('signature'),signature);
+          const format=body?.format??url.searchParams.get('format');
+          if(format==='json')return route.fulfill({json:packet});
+          assert.equal(format,'csv');
+          return route.fulfill({body:csv,headers:{'content-type':'text/csv','content-disposition':'attachment; filename=fixture.csv'}});
+        }
+        errors.push('Unexpected API request '+url.pathname);
+        return route.abort();
+      });
+      const page=await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.on('pageerror',error=>errors.push(error.message));
+      const nav=page.getByRole('navigation',{name:'Pages'});
+      const footer=page.getByRole('contentinfo');
+      const capture=async name=>{
+        const {viewport,documentWidth}=await page.evaluate(()=>({viewport:innerWidth,documentWidth:document.documentElement.scrollWidth}));
+        assert.equal(viewport,width,width+'px '+name+' keeps the browser at its intended viewport width');
+        assert.ok(documentWidth<=width,width+'px '+name+' has no horizontal page overflow');
+        if(output)await page.screenshot({path:join(output,name+'-'+width+'.png'),fullPage:true});
+      };
+      await page.goto(base);
+      const hero=page.locator('.landing-hero');
+      await hero.getByRole('heading',{level:1,name:'Before you throw away a Solana token, see what someone will pay for it.',exact:true}).waitFor();
+      await hero.getByText('Paste a public wallet address. See whether selling beats burning after fees and what you could get back while keeping your tokens.',{exact:true}).waitFor();
+      const primary=hero.getByRole('link',{name:'Check a wallet',exact:true});
+      const exampleLink=hero.getByRole('link',{name:'Try a real example',exact:true});
+      for(const action of [primary,exampleLink]){
+        const box=await action.boundingBox();
+        assert.ok(box&&box.y>=0&&box.y+box.height<=page.viewportSize().height,'first-screen action stays in the viewport');
+      }
+      const attribution=page.getByRole('main').getByRole('link',{name:'Data: CoinGecko',exact:true});
+      const checkAttribution=async()=>{
+        await attribution.first().waitFor();
+        for(const source of await attribution.all()){
+          assert.match(new URL(await source.getAttribute('href')).hostname,/(^|\.)coingecko\.com$/);
+          assert.ok(await source.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=10),'CoinGecko attribution is at least 10px');
+        }
+      };
+      await checkAttribution();
+      await capture('landing');
+      await tabTo(page,exampleLink);
+      assert.equal(await exampleLink.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
+      if(width===1440){
+        await exampleLink.hover();
+        const colors=await exampleLink.evaluate(el=>{const s=getComputedStyle(el);return [s.color,s.backgroundColor];});
+        assert.ok(contrast(...colors)>=4.5,'dark hero example text passes 4.5:1 on hover');
+      }
+      for(const name of ['Sale','Receipt']){
+        const link=page.getByRole('link',{name:new RegExp('^'+name+' transaction on Solana Explorer')});
+        const proof=page.locator('.proof-signature').filter({has:link});
+        const full=new URL(await link.getAttribute('href')).pathname.split('/').pop();
+        assert.match(full,/^[1-9A-HJ-NP-Za-km-z]{80,90}$/);
+        assert.ok((await link.innerText()).length<full.length);
+        const copy=proof.getByRole('button',{name:'Copy '+name.toLowerCase()+' signature'});
+        await tabTo(page,copy);
+        await page.keyboard.press('Enter');
+        await proof.getByRole('status').getByText('Signature copied.').waitFor();
+        await page.waitForFunction(async value=>await navigator.clipboard.readText()===value,full);
+      }
+      await tabTo(page,exampleLink);
+      await page.keyboard.press('Enter');
+      await page.waitForURL('**/check?example=1');
+      const example=page.locator('#example');
+      const tag=example.getByText(/Recorded check .* Nothing sold/);
+      await tag.waitFor();
+      await page.waitForFunction(()=>document.activeElement?.closest('#example'));
+      const label=await tag.boundingBox();
+      assert.ok(label.y>=0&&label.y+label.height<=page.viewportSize().height,'recording label visible on entry');
+      const sectionLabel=await example.getByText(/Recorded example · No wallet needed/i).boundingBox();
+      assert.ok(sectionLabel.y>=0&&sectionLabel.y+sectionLabel.height<=page.viewportSize().height,'recording section label visible on entry');
+      await capture('example');
+      const small=example.getByRole('button',{name:/^Small markets/});
+      await tabTo(page,small);
+      await page.keyboard.press('Enter');
+      assert.equal(await small.getAttribute('aria-pressed'),'true');
+      await example.getByText('Stockcat',{exact:true}).first().waitFor();
+      const notAhead=example.locator('summary').filter({hasText:/selling wasn.t ahead/i});
+      if(await notAhead.count()){
+        await tabTo(page,notAhead);
+        await page.keyboard.press('Enter');
+      }
+      await example.getByText('people out of resources',{exact:true}).first().waitFor();
+      await capture('small-markets');
+      assert.deepEqual(apiCalls,[],'recorded example makes no API calls');
+
+      await page.goto(base+'/check');
+      await page.getByLabel('Public wallet address').waitFor();
+      await capture('check');
+      await tabTo(page,nav.getByRole('link',{name:'How it works'}));
+      await page.keyboard.press('Enter');
+      await page.waitForURL('**/how-it-works');
+      const comparison=page.getByText('Show comparison details',{exact:true}).first();
+      await tabTo(page,comparison);
+      await page.keyboard.press('Enter');
+      await page.getByText('Recorded purchase cost',{exact:true}).first().waitFor();
+      await checkAttribution();
+      await capture('how-it-works');
+      await tabTo(page,nav.getByRole('link',{name:'Receipts'}));
+      await page.keyboard.press('Enter');
+      await page.waitForURL('**/receipts');
+      const input=page.getByLabel('Transaction signature');
+      await tabTo(page,input);
+      await page.keyboard.insertText(signature);
+      await tabTo(page,page.getByRole('button',{name:'Find record',exact:true}));
+      await page.keyboard.press('Enter');
+      const lookupCsv=page.getByRole('link',{name:'Disposal record CSV',exact:true});
+      await tabTo(page,lookupCsv);
+      const lookupUrl=new URL(await lookupCsv.getAttribute('href'),base);
+      assert.equal(lookupUrl.pathname,'/api/report');
+      assert.equal(lookupUrl.searchParams.get('signature'),signature);
+      assert.equal(lookupUrl.searchParams.get('format'),'csv');
+      assert.notEqual(await lookupCsv.getAttribute('download'),null);
+      const signatures=page.getByLabel(/Receipt signatures \(one per line/);
+      await tabTo(page,signatures);
+      await page.keyboard.insertText(signature);
+      await tabTo(page,page.getByRole('button',{name:'Build disposal packet'}));
+      await page.keyboard.press('Enter');
+      const records=page.getByRole('region',{name:'Included disposal records'});
+      const basis=records.getByRole('textbox',{name:/Cost basis amount/});
+      await basis.waitFor();
+      assert.equal(await records.getByRole('table').count(),1,'disposal records retain their accessible table role');
+      assert.equal(await records.getByRole('columnheader',{name:'Proceeds',exact:true}).count(),1);
+      if(width===375){
+        assert.ok(await records.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'disposal records fit without sideways scrolling');
+        const row=records.getByRole('row').last();
+        const cells=await row.getByRole('cell').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().toJSON()));
+        assert.ok(cells[3].top>=cells[2].bottom,'disposal details stack at 375px');
+        const session=await context.newCDPSession(page);
+        const {nodes}=await session.send('Accessibility.getFullAXTree');
+        await session.detach();
+        const region=nodes.find(node=>node.role?.value==='region'&&node.name?.value==='Included disposal records');
+        assert.ok(region&&nodes.some(node=>node.parentId===region.nodeId&&node.role?.value==='table'),
+          'Chromium exposes the stacked records as a table to assistive technology');
+      }
+      await tabTo(page,basis);
+      await page.keyboard.insertText('1.25');
+      assert.equal(await basis.inputValue(),'1.25');
+      const download=page.getByRole('button',{name:'Disposal records CSV',exact:true});
+      await tabTo(page,download);
+      const [file]=await Promise.all([page.waitForEvent('download'),page.keyboard.press('Enter')]);
+      assert.equal(file.suggestedFilename(),'last-bid-disposal-records.csv');
+      assert.equal(readFileSync(await file.path(),'utf8'),csv);
+      for(const name of ['Disposal records PDF','Disposal records JSON','Form 8949-style worksheet CSV','Form 8949-style worksheet PDF']){
+        assert.equal(await page.getByRole('button',{name,exact:true}).isVisible(),true);
+      }
+      await checkAttribution();
+      await capture('receipts');
+      for(const [path,title] of [['privacy',/privacy/i],['terms',/terms/i]]){
+        const link=footer.getByRole('link',{name:title});
+        assert.equal(await link.getAttribute('href'),'/'+path);
+        await tabTo(page,link);
+        await page.keyboard.press('Enter');
+        await page.waitForURL('**/'+path);
+        await page.getByRole('heading',{level:1,name:title}).waitFor();
+        assert.match(await page.content(),/<!--\s*DRAFT-FOR-OWNER-REVIEW\s*-->/);
+        await capture(path);
+      }
+      assert.deepEqual(errors,[]);
+      console.log('Current routes passed at '+width+'px (landing, check, example, small markets, methodology, populated receipts, privacy, terms).');
+    }finally{await context.close();}
+  }
+}
+
+module.exports={checkCurrentRoutes};

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {existsSync,readFileSync} from 'node:fs';
 import {EXIT_KEY,LARGE_SALE_LAMPORTS,connectWalletMessage,exitStage,largeSale,largeSaleWarning,saleSteps} from '../ui/journey.ts';
-import {checkItem} from '../ui/model.ts';
+import {checkItem,recordedItems,summarizeChecks} from '../ui/model.ts';
+import type {RecordedCheck} from '../ui/model.ts';
 
 // The page tests read source files and call pure functions. Nothing here signs, sends or reads the network.
 const read=(path:string)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
@@ -20,7 +21,8 @@ test('every page exists and the layout carries the shared header and footer',()=
 
 test('the landing page carries plain language, three traps/answers, expandable numbers, pilot, real sale proof, and attribution',()=>{
   const landing=read('app/page.tsx');
-  assert.match(landing,/Before you clean up a Solana wallet, check whether selling beats burning after fees/);
+  assert.match(landing,/Before you throw away a Solana token, see what someone will pay for it/);
+  assert.match(landing,/Paste a public wallet address\. See whether selling beats burning after fees and what you could get back while keeping your tokens/);
   assert.match(landing,/Three ways to lose money cleaning a wallet/);
   assert.match(landing,/Burning tokens that still have buyers/);
   assert.match(landing,/Taking sales that lose after fees/);
@@ -39,6 +41,29 @@ test('the landing page carries plain language, three traps/answers, expandable n
   assert.match(landing,/Powered by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
   assert.match(landing,/href="\/check">Check a wallet</);
   assert.match(landing,/href="\/check\?example=1">Try a real example</);
+});
+
+test('landing proof separates recorded estimates, the completed sale, and gross surplus',()=>{
+  const recording:RecordedCheck=JSON.parse(read('ui/recorded-check.json'));
+  const unpriced=summarizeChecks(recordedItems(recording,'no_price'));
+  assert.deepEqual([unpriced.checked,unpriced.unpriced,unpriced.clear.length],[7,7,4]);
+  const small=summarizeChecks(recordedItems(recording,'small'));
+  assert.deepEqual([small.checked,small.clear.length,small.notAhead.length],[2,1,1]);
+  const landing=read('app/page.tsx');
+  assert.match(landing,/Seven balances without prices/);
+  assert.match(landing,/Four had an estimated advantage from selling/);
+  assert.match(landing,/One favored selling\. One favored burning/);
+  assert.match(landing,/One completed sale with a public receipt/);
+  assert.match(landing,/Gross surplus measured in one example wallet before fees/);
+  assert.doesNotMatch(landing,/Three measured numbers|true sale result/);
+});
+
+test('a missing offer does not recommend burning and BUAD only describes a hypothetical shortcut',()=>{
+  const landing=read('app/page.tsx'),how=read('app/how-it-works/page.tsx');
+  assert.match(landing,/We couldn[’']t confirm an offer for this balance\. You can keep it or check again/);
+  assert.match(landing,/A shortcut using the wallet balance alone would have suggested selling/);
+  assert.doesNotMatch(landing,/another tool|when no buyer exists/i);
+  assert.doesNotMatch(how,/stored only in this browser/);
 });
 
 test('the long explanation and the evidence live on how-it-works, not on the check page',()=>{

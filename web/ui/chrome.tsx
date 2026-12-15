@@ -17,5 +17,18 @@ export function SiteHeader(){
 }
 export function SiteFooter(){
   return <footer className="shell footer"><Link className="brand" href="/"><img src="/brand.svg" alt="" width="27" height="27"/> Last Bid</Link>
-    <p id="tax-note">Documentation only, not tax advice. Tax treatment depends on your jurisdiction and circumstances. Powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>.</p><span className="micro">BUILT FOR LONG TAIL</span></footer>;
+    <p id="tax-note">Documentation only, not tax advice. Tax treatment depends on your jurisdiction and circumstances. Powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>.</p>
+    <nav aria-label="Legal"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav><span className="micro">BUILT FOR LONG TAIL</span></footer>;
+}
+export function CopySignature({signature,label}:{signature:string;label:string}){
+  const [status,setStatus]=useState<'copied'|'manual'|null>(null);
+  async function copy(){
+    try{await navigator.clipboard.writeText(signature);setStatus('copied');}
+    catch{setStatus('manual');}
+  }
+  return <span className="proof-copy">
+    <button type="button" className="inline-btn" onClick={()=>void copy()}>{label}</button>
+    <span role="status" className="proof-copy-status">{status==='copied'?<span>Signature copied.</span>:status==='manual'?<span>Copy unavailable. Select the full signature to copy it.</span>:null}</span>
+    {status==='manual'&&<input className="proof-copy-value" aria-label={label+' manually'} value={signature} readOnly onFocus={e=>e.currentTarget.select()}/>}
+  </span>;
 }
