@@ -28,14 +28,21 @@ test('every page exists and the layout carries the shared header and footer',()=
   assert.match(layout,/<SiteHeader\/>\{children\}<SiteFooter\/>/);
   const chrome=read('ui/chrome.tsx');
   for(const href of ['/check','/receipts','/how-it-works'])assert.ok(chrome.includes("href:'"+href+"'"),href);
+  assert.match(chrome,/path==='\/'&&<Link className="primary head-launch" href="\/check">Launch app<\/Link>/,'the header shows Launch app on the landing page');
   assert.match(chrome,/localStorage\.getItem\(EXIT_KEY\)/,'the header offers to finish a saved sale');
   assert.doesNotMatch(chrome,/setItem|removeItem|signTransaction|fetch\(/,'the header only reads whether a saved sale exists');
 });
 
-test('the landing page carries plain language, three traps/answers, expandable numbers, pilot, real sale proof, and attribution',()=>{
+test('the landing page carries plain language, how it works, three traps/answers, expandable numbers, pilot, real mainnet proofs, front-door links, and attribution',()=>{
   const landing=read('app/page.tsx');
   assert.match(landing,/Before you throw away a Solana token, see what someone will pay for it/);
   assert.match(landing,/Paste a public wallet address\. See whether selling beats burning after fees and what you could get back while keeping your tokens/);
+  assert.match(landing,/id="how-it-works"/);
+  assert.match(landing,/From public address to verified verdict/);
+  assert.match(landing,/Scan without connecting/);
+  assert.match(landing,/Jupiter Swap v2/);
+  assert.match(landing,/SIMULATE BEFORE SIGN/);
+  assert.match(landing,/ON-CHAIN RECEIPT/);
   assert.match(landing,/Three ways to lose money cleaning a wallet/);
   assert.match(landing,/Burning tokens that still have buyers/);
   assert.match(landing,/Taking sales that lose after fees/);
@@ -49,10 +56,17 @@ test('the landing page carries plain language, three traps/answers, expandable n
   assert.match(landing,/kZJXCZHw9ggUb7Zzt26eN34Jnuk1NtpRezvcdDK1AU6oiTHdfBLrmQF4Xjnx5ZTCrnqniWwC5rJ5ZifUHuFYSSf/);
   assert.match(landing,/ZGA7yXgze2vwooDDTTr7s1kHdc197ZBGYZNtH8hS7KQuvkJhkAm1GGLo3j9SH8TP1jYYF3FhFYfUR9ByfVu5fba/);
   assert.match(landing,/\+0\.007291083 SOL/);
+  assert.match(landing,/\+0\.063623308 SOL/);
+  assert.match(landing,/5cSQJWya27acUs3bAFAYWrMGxUu6t6B72t3DjMezQsYmJWB2VvJK7JPAM1pLgTMQpnxbdvY18Dsi9HzBudpJrXaw/);
+  assert.match(landing,/2mJNf5F4TqrogftFCgV5rSgpjMQftEN2UZs4eZfi8hX4wtDWWrjBVFWH355MzfjHQ133b9gouP1YdR3DUHkNsoEW/);
+  assert.match(landing,/5er2txicWKYm63gEph5PTF6uBTsi17J3sE4kKn3m7KChXRdd8zvXtgyZa4pfafQ4Xaff7HCF8DizZSoxzLt51Zcx/);
+  assert.match(landing,/\+0\.000674475 SOL/);
+  assert.match(landing,/2nFm2WMVKJpTfX1hBt5kY3EasxY8aaAkGX5trzCe9xik2hKTuTAYnUzkDVbPPXA26kb3Whnyy6zj4wMFWB85CwEc/);
   assert.match(landing,/\/receipts\?signature=/);
   assert.match(landing,/Powered by <a href="https:\/\/www\.coingecko\.com\/en\/api"/);
-  assert.match(landing,/href="\/check">Check a wallet</);
+  assert.match(landing,/href="\/check">Launch app</);
   assert.match(landing,/href="\/check\?example=1">Try a real example</);
+  for(const href of ['/check','/receipts','/how-it-works','/privacy','/terms'])assert.ok(landing.includes('href="'+href+'"'),href);
 });
 
 test('landing proof separates recorded estimates, the completed sale, and gross surplus',()=>{

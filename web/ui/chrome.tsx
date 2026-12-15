@@ -17,11 +17,14 @@ export function SiteHeader(){
     window.addEventListener('storage',update);window.addEventListener('last-bid-sale',update);
     return ()=>{window.removeEventListener('storage',update);window.removeEventListener('last-bid-sale',update);};
   },[path]);
-  return <header className="site-head"><div className="shell head-inner">
+  return <header className={path==='/'?'site-head site-head-landing':'site-head'}><div className="shell head-inner">
     <Link className="brand" href="/" aria-label="Last Bid home"><img src="/brand.svg" alt="" width="34" height="34"/><span>Last Bid<small>BEFORE YOU BURN IT</small></span></Link>
     <nav className="head-nav" aria-label="Pages">{pages.map(p=><Link key={p.href} href={p.href} aria-current={path===p.href?'page':undefined}><span className="long">{p.label}</span><span className="short">{p.short}</span></Link>)}</nav>
     {unfinished&&<Link className="head-resume" href="/check?resume=1">Finish your sale</Link>}
-    <HeaderWallet key={path}/>
+    <div className="head-controls">
+      {path==='/'&&<Link className="primary head-launch" href="/check">Launch app</Link>}
+      <HeaderWallet key={path}/>
+    </div>
   </div></header>;
 }
 function HeaderWallet(){

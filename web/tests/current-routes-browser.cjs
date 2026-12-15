@@ -156,14 +156,25 @@ async function checkCurrentRoutes(browser,base,output){
         if(output)await page.screenshot({path:join(output,name+'-'+width+'.png'),fullPage:true});
       };
       await page.goto(base);
+      const header=page.getByRole('banner');
+      const headerLaunch=header.getByRole('link',{name:'Launch app',exact:true});
+      assert.equal(await headerLaunch.getAttribute('href'),'/check');
+      await header.getByRole('button',{name:/^Connect( wallet)?$/}).waitFor();
       const hero=page.locator('.landing-hero');
       await hero.getByRole('heading',{level:1,name:'Before you throw away a Solana token, see what someone will pay for it.',exact:true}).waitFor();
       await hero.getByText('Paste a public wallet address. See whether selling beats burning after fees and what you could get back while keeping your tokens.',{exact:true}).waitFor();
-      const primary=hero.getByRole('link',{name:'Check a wallet',exact:true});
+      const primary=hero.getByRole('link',{name:'Launch app',exact:true});
       const exampleLink=hero.getByRole('link',{name:'Try a real example',exact:true});
       for(const action of [primary,exampleLink]){
         const box=await action.boundingBox();
         assert.ok(box&&box.y>=0&&box.y+box.height<=page.viewportSize().height,'first-screen action stays in the viewport');
+      }
+      await page.locator('#how-it-works').getByRole('heading',{name:'From public address to verified verdict'}).waitFor();
+      for(const figure of ['+0.007291083 SOL','+0.063623308 SOL','+0.000674475 SOL']){
+        await page.locator('#real-sale-title').getByText(figure,{exact:true}).waitFor();
+      }
+      for(const href of ['/check','/receipts','/how-it-works','/privacy','/terms']){
+        assert.ok(await page.getByRole('main').locator(`a[href="${href}"]`).count()>=1,'landing links to '+href);
       }
       const attribution=page.getByRole('main').getByRole('link',{name:'Data: CoinGecko',exact:true});
       const checkAttribution=async()=>{
