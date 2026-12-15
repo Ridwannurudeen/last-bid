@@ -1,0 +1,8 @@
+.receipts-page #report .table-head p{font-size:.9rem;line-height:1.5;margin:0}
+.receipts-page #report .receipt-view>.verdict-details{display:none}
+.receipts-page .tax-records{margin-top:14px}
+.receipts-page .tax-records>summary{cursor:pointer;font-weight:700;font-size:.95rem;padding:14px 15px;border:1px solid var(--rim);border-radius:8px;background:var(--panel)}
+.receipts-page .tax-records>summary:hover{background:#eeeee3}
+@media(max-width:540px){
+  .receipts-page #report .report-form button{flex:1 1 auto;min-height:44px;padding-inline:8px}
+}

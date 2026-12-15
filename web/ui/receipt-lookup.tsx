@@ -1,11 +1,11 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {type ReactNode,useEffect,useRef,useState} from 'react';
 import {Icon} from './icons';
 import {ReportPreview,previewFiat} from './report-preview';
 import {clusterName,cut,explorer,sols} from './model';
 import type {Cluster} from './model';
 import {isBurnRecord,isExitRecord} from './journey';
-import {BurnReceiptView,ReceiptView,apiMessage,fromErrors,sig,signedSols,utc} from './common';
+import {BurnReceiptView,ExitRecordView,ReceiptView,apiMessage,fromErrors,sig,signedSols,utc} from './common';
 import type {BurnRecord,ExitRecord} from './common';
 import type {ExitReport,FiatValue,UserBasisInput} from '../../src/report.ts';
 import type {discoverWalletYearRecords} from '../lib/server/exit.ts';
@@ -90,7 +90,7 @@ function loadSavedBasis():Record<string,UserBasisEntry>{
 }
 
 // Read-only lookup of a finished sale or burn from its signature. No wallet, no signing: it only reads finalized transactions.
-export default function ReceiptLookup(){
+export default function ReceiptLookup({children}:{children:ReactNode}){
   const [signature,setSignature]=useState(''),[requested,setRequested]=useState<Cluster>('mainnet-beta'),[devnetEnabled,setDevnetEnabled]=useState(false);
   const [currency,setCurrency]=useState<Currency>('usd');
   const [foundExit,setFoundExit]=useState<{record:ExitRecord;evidenceOk:boolean|null}|null>(null);
@@ -105,6 +105,7 @@ export default function ReceiptLookup(){
   const [userBasis,setUserBasis]=useState<Record<string,UserBasisEntry>>({});
   const started=useRef(false);
   const packetRequest=useRef<AbortController|null>(null);
+  const [showExample,setShowExample]=useState(false);
   const exampleFocus=useRef(false),exampleRegion=useRef<HTMLDivElement>(null);
   const packetFresh=!!packet&&!packetDirty&&!packetBusy&&!yearBusy;
   const coverage=packet?.coverage??yearCoverage;
@@ -118,6 +119,9 @@ export default function ReceiptLookup(){
   useEffect(()=>()=>packetRequest.current?.abort(),[]);
   const network=devnetEnabled?requested:'mainnet-beta';
   const href=(r:{cluster:Cluster;signature:string},format:'csv'|'pdf'|'json'|'8949-csv'|'8949-pdf')=>'/api/report?'+new URLSearchParams({cluster:r.cluster,signature:r.signature,format,...(r.cluster==='mainnet-beta'?{currency}:{})});
+
+  const foundExitProps=foundExit&&{r:foundExit.record,evidenceOk:foundExit.evidenceOk,
+    href:(format:DownloadFormat)=>href({cluster:'mainnet-beta',signature:foundExit.record.signature},format)};
 
   function basisPayload(signatures:string[]){
     const out:Record<string,UserBasisInput>={};
@@ -143,8 +147,9 @@ export default function ReceiptLookup(){
 
   async function lookup(raw=signature,on=network){
     if(busy)return;
+    exampleFocus.current=false;
     const value=raw.trim();
-    setError('');setFoundReport(null);setFoundExit(null);setFoundBurn(null);
+    setShowExample(false);setError('');setFoundReport(null);setFoundExit(null);setFoundBurn(null);
     if(!sig.test(value)){setError('Enter a Solana transaction signature.');return;}
     setBusy(true);
     try{
@@ -238,6 +243,7 @@ export default function ReceiptLookup(){
 
   async function findWalletYear(){
     if(yearBusy||packetBusy)return;
+    setShowExample(false);
     const w=yearWallet.trim();
     const y=Number(yearValue.trim());
     setPacket(null);setPacketText('');
@@ -273,6 +279,7 @@ export default function ReceiptLookup(){
     packetRequest.current?.abort();
     packetRequest.current=null;
     exampleFocus.current=false;
+    setShowExample(false);
     if(coverage)setPacketText('');
     setYearCoverage(null);setPacket(null);setPacketError('');
     setYearBusy(false);setPacketBusy(false);
@@ -312,19 +319,61 @@ export default function ReceiptLookup(){
   },[]);
 
   return <>
+    <div className="desk-head"><div><p className="micro section-index">RECEIPTS</p><h1 id="report-title" className="page-title">Find a receipt</h1></div></div>
     <section id="report" className="report table-card" aria-labelledby="report-title">
-      <div className="table-head"><div><p className="micro section-index">RECEIPT LOOKUP</p><h3 id="report-title">Find a completed sale or burn</h3><p>Enter the receipt signature for a sale or burn on Solana. You can also enter a Last Bid program sale signature. No wallet required.</p></div></div>
+      <div className="table-head"><div><p>Enter the receipt signature for a Solana sale or burn, or a Last Bid program sale signature. No wallet required.</p></div></div>
       <form className="report-form" onSubmit={e=>{e.preventDefault();void lookup();}}>
-        <label><span>Transaction signature</span><input autoComplete="off" spellCheck={false} required maxLength={100} disabled={busy} value={signature} onChange={e=>{setSignature(e.target.value);setFoundReport(null);setFoundExit(null);setFoundBurn(null);}} placeholder="Paste a receipt or completed sale/burn signature"/></label>
-        {devnetEnabled&&<label><span>Network</span><select disabled={busy} value={requested} onChange={e=>{setRequested(e.target.value as Cluster);setFoundReport(null);setFoundExit(null);setFoundBurn(null);setError('');}}><option value="mainnet-beta">Mainnet</option><option value="devnet">Devnet</option></select></label>}
-        {network==='mainnet-beta'&&<label><span>Report currency</span><select disabled={packetBusy||yearBusy} value={currency} onChange={e=>changeCurrency(e.target.value as Currency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>}
+        <label><span>Transaction signature</span><input autoComplete="off" spellCheck={false} required maxLength={100} disabled={busy} value={signature} onChange={e=>{setShowExample(false);setSignature(e.target.value);setFoundReport(null);setFoundExit(null);setFoundBurn(null);}} placeholder="Paste a receipt or completed sale/burn signature"/></label>
+        {devnetEnabled&&<label><span>Network</span><select disabled={busy} value={requested} onChange={e=>{setShowExample(false);setRequested(e.target.value as Cluster);setFoundReport(null);setFoundExit(null);setFoundBurn(null);setError('');}}><option value="mainnet-beta">Mainnet</option><option value="devnet">Devnet</option></select></label>}
         <button className="primary" type="submit" disabled={busy}><Icon name="search" size={17}/>{busy?'Checking…':'Find record'}</button>
+        <button className="secondary" type="button" disabled={busy||yearBusy||packetBusy} onClick={()=>{
+          setError('');setFoundExit(null);setFoundBurn(null);setFoundReport(null);
+          setShowExample(true);exampleFocus.current=true;setYearCoverage(null);setPacketText(MAINNET_EXAMPLE_RECEIPT);
+          void buildPacket(currency,MAINNET_EXAMPLE_RECEIPT,useEstimate,null);
+        }}>{showExample&&packetBusy?'Loading receipt\u2026':'View a real receipt'}</button>
       </form>
       {error&&<p className="lookup-alert" role="alert">{error}</p>}
-      {foundExit&&<ReceiptView r={foundExit.record} evidenceOk={foundExit.evidenceOk} href={format=>href({cluster:'mainnet-beta',signature:foundExit.record.signature},format)}/>}
-      {foundBurn&&<BurnReceiptView r={foundBurn.record} evidenceOk={foundBurn.evidenceOk} href={format=>href({cluster:'mainnet-beta',signature:foundBurn.record.signature},format)}/>}
-      {foundReport&&<><div className="report-found" role="status"><span>Finalized on {clusterName(foundReport.cluster)}.</span><div className="report-actions"><a className="secondary" href={href(foundReport,'csv')} download>Disposal record CSV</a><a className="secondary" href={href(foundReport,'pdf')} download>Disposal PDF</a><a className="secondary" href={href(foundReport,'json')} target="_blank" rel="noreferrer">Evidence package</a></div></div><div className="lookup-preview"><ReportPreview signature={foundReport.signature} cluster={foundReport.cluster} currency={currency}/></div></>}
+      {foundExitProps&&<ReceiptView {...foundExitProps}/>}
+      {foundBurn&&<div className="receipt-view" role="status">
+        <p className="receipt-state"><Icon name="check" size={18}/> <strong>Burn and close confirmed</strong></p>
+        <p className="receipt-token">Token {cut(foundBurn.record.mint)} &middot; burned on {utc(foundBurn.record.burn.at)}</p>
+        <dl className="receipt-lines">
+          <div><dt>Transaction fee</dt><dd>&minus;{sols(foundBurn.record.burn.feeLamports)}</dd></div>
+          <div><dt>Account deposit returned</dt><dd>{sols(foundBurn.record.depositReturnedLamports)}</dd></div>
+          <div className="net"><dt>Total wallet change</dt><dd>{signedSols(foundBurn.record.netSolChangeLamports)}</dd></div>
+        </dl>
+        <a href={explorer('tx',foundBurn.record.signature,'mainnet-beta')} target="_blank" rel="noreferrer">View burn transaction</a>
+      </div>}
+      {foundReport&&<p className="report-found" role="status">Finalized on {clusterName(foundReport.cluster)}. <a href={explorer('tx',foundReport.signature,foundReport.cluster)} target="_blank" rel="noreferrer">View sale transaction</a></p>}
+      {showExample&&packetError&&!example&&<p className="lookup-alert" role="alert">{packetError}</p>}
+      {showExample&&packet&&example&&<div className="receipt-view" ref={exampleRegion} tabIndex={-1} role="region" aria-label="Verified mainnet example">
+        <p className="micro section-index">Real receipt example</p>
+        <p className="receipt-state"><Icon name="check" size={18}/> <strong>{example.fiat.values.proceeds.lamports===null?'Finalized Solana mainnet receipt':'Finalized Solana mainnet sale'}</strong></p>
+        <p className="receipt-token"><strong>{example.tokenAmount?example.tokenAmount+' deBridge':'deBridge ('+example.amount+' raw units)'}</strong> · {utc(example.sale.at)}</p>
+        <dl className="receipt-lines">
+          <div><dt>Sale proceeds</dt><dd>{example.fiat.values.proceeds.lamports===null?'Unknown':sols(example.fiat.values.proceeds.lamports)}</dd></div>
+          <div><dt>Transaction fees</dt><dd>{example.fiat.values.fees.lamports===null?'Unknown':sols(example.fiat.values.fees.lamports)}</dd></div>
+          <div><dt>Account deposit returned</dt><dd>{example.fiat.values.deposit.lamports===null?'Unknown':sols(example.fiat.values.deposit.lamports)}</dd></div>
+          <div className="net"><dt>Total wallet change</dt><dd>{signedSols(example.netSolChangeLamports)}</dd></div>
+        </dl>
+        <p className="fine">Historical CoinGecko reference currency is {packet.data.currency.toUpperCase()}. {example.fiat.prices.sale?
+          <>SOL reference price at the sale was {previewFiat(example.fiat.prices.sale.priceMicros,packet.data.currency)} per SOL, observed {utc(example.fiat.prices.sale.at)}.</>:
+          'No eligible SOL reference price was available for the sale.'}</p>
+        <p><a href={explorer('tx',example.sale.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a> · <a href={explorer('tx',example.receipt.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt transaction</a></p>
+      </div>}
     </section>
+
+    <details className="tax-records">
+      <summary>Tax records and downloads</summary>
+      {(foundExit||foundBurn||foundReport)&&<div className="report table-card">
+        <div className="table-head"><h3>Receipt downloads</h3></div>
+        {network==='mainnet-beta'&&<div className="report-form">
+          <label><span>Report currency</span><select disabled={packetBusy||yearBusy} value={currency} onChange={e=>changeCurrency(e.target.value as Currency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>
+        </div>}
+        {foundExitProps&&<ExitRecordView {...foundExitProps}/>}
+        {foundBurn&&<BurnReceiptView r={foundBurn.record} evidenceOk={foundBurn.evidenceOk} href={format=>href({cluster:'mainnet-beta',signature:foundBurn.record.signature},format)}/>}
+        {foundReport&&<><div className="report-found"><div className="report-actions"><a className="secondary" href={href(foundReport,'csv')} download>Disposal record CSV</a><a className="secondary" href={href(foundReport,'pdf')} download>Disposal PDF</a><a className="secondary" href={href(foundReport,'json')} target="_blank" rel="noreferrer">Evidence package</a></div></div><div className="lookup-preview"><ReportPreview signature={foundReport.signature} cluster={foundReport.cluster} currency={currency}/></div></>}
+      </div>}
 
     <section id="year-end-packet" className="report table-card" aria-labelledby="packet-title">
       <style>{PACKET_LAYOUT_CSS}</style>
@@ -333,7 +382,6 @@ export default function ReceiptLookup(){
         <label><span>Wallet address</span><input autoComplete="off" spellCheck={false} maxLength={60} value={yearWallet} onChange={e=>{setYearWallet(e.target.value);invalidateWalletYear();}} placeholder="Paste a Solana wallet address"/></label>
         <label><span>Year (UTC)</span><input type="number" min={2020} max={2100} value={yearValue} onChange={e=>{setYearValue(e.target.value);invalidateWalletYear();}}/></label>
         <button className="secondary" type="submit" disabled={yearBusy||packetBusy}><Icon name="search" size={17}/>{yearBusy?'Scanning…':'Find records for year'}</button>
-        <button className="secondary" type="button" disabled={yearBusy||packetBusy} onClick={()=>{exampleFocus.current=true;setYearCoverage(null);setPacketText(MAINNET_EXAMPLE_RECEIPT);void buildPacket(currency,MAINNET_EXAMPLE_RECEIPT,useEstimate,null);}}>Load real 2026 mainnet packet</button>
       </form>
       {coverage&&<div className="fine">
         <p role="status">Scanned {coverage.scannedSignatures.toLocaleString('en-US')} finalized transactions for {coverage.year} and found {coverage.signatures.length} {coverage.signatures.length===1?'receipt':'receipts'}. {coverage.truncated&&(coverage.truncatedReason||'Some records may be missing.')}</p>
@@ -344,28 +392,14 @@ export default function ReceiptLookup(){
         </ul>}
       </div>}
       <form className="report-form" onSubmit={e=>{e.preventDefault();void buildPacket();}}>
-        <label><span>Receipt signatures (one per line, max {MAX_PACKET_SIGNATURES})</span><textarea rows={4} spellCheck={false} maxLength={5000} disabled={packetBusy||yearBusy} value={packetText} onChange={e=>{setPacketText(e.target.value);setPacket(null);setPacketError('');setYearCoverage(null);}} placeholder={`Paste up to ${MAX_PACKET_SIGNATURES} mainnet receipt signatures,\none per line`}/></label>
+        <label><span>Receipt signatures (one per line, max {MAX_PACKET_SIGNATURES})</span><textarea rows={4} spellCheck={false} maxLength={5000} disabled={packetBusy||yearBusy} value={packetText} onChange={e=>{setShowExample(false);setPacketText(e.target.value);setPacket(null);setPacketError('');setYearCoverage(null);}} placeholder={`Paste up to ${MAX_PACKET_SIGNATURES} mainnet receipt signatures,\none per line`}/></label>
         <label><span>Currency</span><select disabled={packetBusy||yearBusy} value={currency} onChange={e=>changeCurrency(e.target.value as Currency)}><option value="usd">USD</option><option value="eur">EUR</option><option value="gbp">GBP</option></select></label>
         <label className="select-row"><input type="checkbox" disabled={packetBusy||yearBusy} checked={useEstimate} onChange={e=>{const next=e.target.checked;setUseEstimate(next);if(packet)void buildPacket(currency,undefined,next);}}/> Use CoinGecko wallet-estimate basis where available (labelled &ldquo;estimate&rdquo;)</label>
         <button className="primary" type="submit" disabled={packetBusy||yearBusy}><Icon name="file" size={17}/>{packetBusy?'Building…':'Build disposal packet'}</button>
       </form>
-      {packetError&&<p className="lookup-alert" role="alert">{packetError}</p>}
+      {packetError&&(!showExample||example)&&<p className="lookup-alert" role="alert">{packetError}</p>}
       {packet&&<div className="packet-summary" aria-busy={packetBusy}>
-        {example&&<div className="receipt-view" ref={exampleRegion} tabIndex={-1} role="region" aria-label="Verified mainnet example">
-          <p className="receipt-state"><Icon name="check" size={18}/> <strong>{example.fiat.values.proceeds.lamports===null?'Finalized Solana mainnet receipt':'Finalized Solana mainnet sale'}</strong></p>
-          <p className="receipt-token"><strong>{example.tokenAmount?example.tokenAmount+' deBridge':'deBridge ('+example.amount+' raw units)'}</strong> · {utc(example.sale.at)}</p>
-          <dl className="receipt-lines">
-            <div><dt>Sale proceeds</dt><dd>{example.fiat.values.proceeds.lamports===null?'Unknown':sols(example.fiat.values.proceeds.lamports)}</dd></div>
-            <div><dt>Transaction fees</dt><dd>{example.fiat.values.fees.lamports===null?'Unknown':sols(example.fiat.values.fees.lamports)}</dd></div>
-            <div><dt>Account deposit returned</dt><dd>{example.fiat.values.deposit.lamports===null?'Unknown':sols(example.fiat.values.deposit.lamports)}</dd></div>
-            <div className="net"><dt>Total wallet change</dt><dd>{signedSols(example.netSolChangeLamports)}</dd></div>
-          </dl>
-          <p className="fine">Historical reference currency is {packet.data.currency.toUpperCase()}. {example.fiat.prices.sale?
-            <>SOL reference price at the sale was {previewFiat(example.fiat.prices.sale.priceMicros,packet.data.currency)} per SOL, observed {utc(example.fiat.prices.sale.at)}.</>:
-            'No eligible SOL reference price was available for the sale.'}</p>
-          <p><a href={explorer('tx',example.sale.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Sale transaction</a> · <a href={explorer('tx',example.receipt.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt transaction</a></p>
-        </div>}
-        <p role="status"><strong>{packet.data.totals.records} {packet.data.totals.records===1?'disposal record':'disposal records'} · {packet.data.currency.toUpperCase()}</strong></p>
+        <p role="status"><strong>{example&&'deBridge example \u00b7 '}{packet.data.totals.records} {packet.data.totals.records===1?'disposal record':'disposal records'} · {packet.data.currency.toUpperCase()}</strong></p>
         <p className="fine">{packet.data.statement}</p>
         <div className="exit-record">
           {packetFresh?<dl>
@@ -413,5 +447,7 @@ export default function ReceiptLookup(){
         </div>
       </div>}
     </section>
+    {children}
+    </details>
   </>;
 }

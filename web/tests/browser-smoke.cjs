@@ -122,10 +122,17 @@ const {checkCurrentRoutes}=require('./current-routes-browser.cjs');
       await route.fulfill({json:{signature,cluster:'mainnet-beta',receipts:finalizedRows}});
     });
     await desktop.getByRole('navigation',{name:'Pages'}).getByRole('link',{name:'Receipts'}).click();
-    await desktop.getByRole('heading',{name:'Find a completed sale or burn'}).waitFor({timeout:5000});
+    await desktop.getByRole('heading',{name:'Find a receipt',exact:true}).waitFor({timeout:5000});
+    await desktop.getByRole('button',{name:'View a real receipt',exact:true}).waitFor();
+    const taxRecords=desktop.locator('summary',{hasText:'Tax records and downloads'});
+    assert.equal(await desktop.locator('#year-end-packet').isVisible(),false);
     await desktop.getByLabel('Transaction signature').fill(signature);
     await desktop.getByRole('button',{name:'Find record',exact:true}).click();
     const download=desktop.getByRole('link',{name:'Disposal PDF'});
+    await desktop.locator('a',{hasText:'Disposal PDF'}).waitFor({state:'attached'});
+    assert.equal(await download.isVisible(),false);
+    await taxRecords.focus();await desktop.keyboard.press('Enter');
+    await desktop.locator('#year-end-packet').waitFor();
     await download.waitFor();
     assert.equal(new URL(await download.getAttribute('href'),base).searchParams.get('format'),'pdf');
     await desktop.route('**/api/report?*',async route=>{
