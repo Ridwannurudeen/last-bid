@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -226,7 +226,7 @@ test('the original formal threshold counts quote-only no-route without upgrading
 });
 
 test('checkpoint resumes completed wallets, checks its pin and preserves the original start time',async t=>{
-  const directory=await mkdtemp(join(tmpdir(),'lastbid-census-test-'));
+  const directory=await realpath(await mkdtemp(join(tmpdir(),'lastbid-census-test-')));
   t.after(()=>rm(directory,{recursive:true}));
   const {bytes,pin}=pinned(manifest);
   let time=Date.now();
