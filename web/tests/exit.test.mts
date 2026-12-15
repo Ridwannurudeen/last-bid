@@ -474,6 +474,46 @@ async function run(s:Scenario,sim:Record<string,unknown>={}){
 }
 const baseBalances={[wallet]:[1000000,2802662] as [number,number],[source]:[2039280,0] as [number,number]};
 
+test('equal refunds from different accounts, pump operation changes and simulated fees require approval',async()=>{
+  const {approvalChanges,snapshot}=await import('../ui/journey.ts');
+  const terms={accountDepositLamports:'2039280',quote:{outLamports:'40000',minOutLamports:null,networkFeeLamports:'5000',feesComplete:true},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}};
+  const prior={status:'passed' as const,otherAccountsRefundLamports:'1350000',otherAccountsRefundPump:true,feeLamports:'5000'};
+  const before=snapshot(terms,prior);
+  for(const [changed,label] of [[{otherAccountsRefundPump:false},/pump\.fun/],[{feeLamports:'5001'},/fee/i],[{accountsUnresolved:true},/unresolved/i]] as const){
+    const result=approvalChanges(before,before,prior,{...prior,...changed});
+    assert.equal(result.material,true);
+    assert.match(JSON.stringify(result.changes),label);
+  }
+  const refund=async(a:string)=>(await run({accounts:[a],balances:{...baseBalances,[a]:[1350000,0]},inner:[tokenClose(a,wallet,wallet)]})).sim;
+  const a=extra(),b=extra();
+  const left={...prior,...await refund(a)},right={...prior,...await refund(b)};
+  assert.equal(approvalChanges(before,before,left,left).material,false);
+  const result=approvalChanges(before,before,left,right);
+  assert.equal(result.material,true);
+  assert.match(result.changes[0].before,new RegExp(a));
+  assert.match(result.changes[0].after,new RegExp(b));
+});
+
+test('simulation proves a unique source refund recipient before review and detects recipient changes',async()=>{
+  const {approvalChanges,explainSides,snapshot}=await import('../ui/journey.ts');
+  const terms={wallet,accountDepositLamports:'2039280',quote:{outLamports:'40000',minOutLamports:null,networkFeeLamports:'5000',feesComplete:true},closeFeeLamports:'5000',burnAlternative:{feeLamports:'5000'}};
+  const close=async(inner:Ixd[])=>({status:'passed' as const,...(await run({accounts:[other],balances:baseBalances,inner})).sim});
+  const mine=tokenClose(source,wallet,wallet),theirs=tokenClose(source,other,wallet);
+  const holder=await close([mine]),diverted=await close([theirs]);
+  assert.equal(Reflect.get(holder,'closeDestination'),wallet);
+  assert.equal(Reflect.get(diverted,'closeDestination'),other);
+  assert.match(explainSides(terms,holder).depositNote,/your wallet/);
+  assert.match(explainSides(terms,diverted).depositNote,/another wallet/);
+  const before=snapshot(terms,holder);
+  const changed=approvalChanges(before,before,holder,diverted);
+  assert.equal(changed.material,true);
+  assert.match(changed.changes[0].after,new RegExp(other));
+  for(const uncertain of [await close([]),await close([mine,theirs]),{status:'unavailable' as const}]){
+    assert.match(explainSides(terms,uncertain).depositNote,/destination is unverified/);
+    assert.equal(approvalChanges(before,before,holder,uncertain).material,true);
+  }
+});
+
 test('a refund from an unrelated account that closes to the holder is reported apart and not counted as sale value',async()=>{
   const a=extra();
   const {sim:s}=await run({accounts:[a],balances:{...baseBalances,[a]:[1350000,0]},inner:[tokenClose(a,wallet,wallet)]});

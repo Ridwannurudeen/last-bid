@@ -92,7 +92,8 @@ export function breakEvenText(b:ReturnType<typeof breakEven>){
   return b.side==='sell'?'Selling stays ahead unless the sale carries unstated costs; it ties at '+n.replace(' lamport',' extra lamport')+' of cost.':
     b.side==='burn'?'Selling wins only if the alternative\'s remaining costs exceed the sale\'s by more than '+n+'.':'Selling and burning come out even, so any unstated cost decides it.';
 }
-export type SimulationView={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;saleSolChangeLamports?:string|null;otherAccountsRefundLamports?:string|null;otherAccountsDepositLamports?:string|null;otherAccountsRefundPump?:boolean;accountsUnresolved?:boolean;accountsReason?:string;sourceClosed?:boolean;reason?:string};
+export type SimulationView={status:'passed'|'failed'|'unavailable';solChangeLamports?:string|null;saleSolChangeLamports?:string|null;otherAccountsRefundLamports?:string|null;otherAccountsDepositLamports?:string|null;otherAccountsRefundPump?:boolean;accountsUnresolved?:boolean;accountsReason?:string;sourceClosed?:boolean;reason?:string;
+  closeDestination?:string|null;feeLamports?:string|null;accountOperations?:{kind:string;account:string;lamports:string}[]};
 // A closed source is already reflected in the swap's wallet change. The burn would also return the deposit.
 // When the other accounts could not be attributed there is no figure; the raw wallet change is never used.
 export function simulatedAdvantage(e:ExitTerms,s:SimulationView){

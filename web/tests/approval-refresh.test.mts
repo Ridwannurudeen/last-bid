@@ -1,8 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PublicKey,Transaction,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
-import {refreshSaleDraft} from '../ui/wallet.ts';
+import {refreshSaleDraft,nativeApprovalChanges,exitEvidenceHash} from '../ui/wallet.ts';
 import {approvalChanges} from '../ui/journey.ts';
+
+test('rebuilding a native attestation with the same amounts requires review of changed evidence or configuration',async()=>{
+  const asset={mint:'mint',source:'source',amount:'1',configVersion:'2'};
+  const summary={priceLamports:'100',feeLamports:'1',rentRefundLamports:'30',networkFeeLamports:'2'};
+  const original={...asset,schema:'last-bid-evidence/1',stage:'approved-unsigned',approvalId:'original',expiresAt:'100',reviewedAt:'before',
+    purchase:{signatures:['first']},trades:{latest:'2026-12-01'}};
+  const archive=new Map<string,unknown>();
+  async function offer(data:unknown){
+    const evidenceHash=await exitEvidenceHash(data);
+    archive.set('/api/evidence/'+evidenceHash,data);
+    return {...asset,summary,evidenceHash};
+  }
+  const first=await offer(original);
+  const refreshed={...original,approvalId:'new',expiresAt:'200',reviewedAt:'after'};
+  const next=await offer(refreshed);
+  const read=async(url:string)=>Response.json(archive.get(url));
+  const changed=await offer({...refreshed,purchase:{signatures:['second']}});
+  assert.match((await nativeApprovalChanges([first],[changed],read)).join(' '),/purchase/i);
+  assert.match((await nativeApprovalChanges([first],[{...first,configVersion:'3'}],read)).join(' '),/configuration.*2.*3/i);
+  assert.deepEqual(await nativeApprovalChanges([first],[next],read),[]);
+  assert.ok((await nativeApprovalChanges([first],[next],async()=>Response.json(original))).length);
+  assert.ok((await nativeApprovalChanges([first],[next],async()=>new Response(null,{status:404}))).length);
+  assert.ok((await nativeApprovalChanges([first],[{...first,summary:{...summary,networkFeeLamports:'3'}}],read)).length);
+  assert.ok((await nativeApprovalChanges([first,next],[first],read)).length);
+  const trade=await offer({...refreshed,trades:{latest:'2026-12-02'}});
+  assert.match((await nativeApprovalChanges([first,next],[first,trade],read)).join(' '),/trades/i);
+});
 
 test('a one-lamport change during approval requires a new decision',()=>{
   const before={out:'1000000',min:'990000',fee:'5000',closeFee:'5000',deposit:'10000',feesComplete:true,sim:'passed' as const,sourceClosed:false,advantage:995000n,verdict:'sell'};

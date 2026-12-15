@@ -89,6 +89,7 @@ export function allowedBurnSendPrograms(tx: VersionedTransaction): boolean {
 // A compiled instruction count that ignores wallet-added compute budget and Lighthouse overhead.
 const walletOverhead = (program: unknown) => program === COMPUTE_BUDGET_PROGRAM || program === LIGHTHOUSE_PROGRAM;
 export class ExitNoRouteError extends Error {}
+export class ExitRateLimitError extends Error {}
 export type ExitDeps = {
   rpc: (method: string, params: unknown[]) => Promise<any>;
   fetchJson: (
@@ -283,6 +284,7 @@ async function quoteExit(
     url,
     deps.jupiterHeaders ?? {},
   );
+  if (status === 429) throw new ExitRateLimitError("Jupiter is busy. Try again shortly.");
   if ([200, 400].includes(status) && ROUTE_CODES.includes(p?.errorCode))
     throw new ExitNoRouteError("No sale route was returned for this full balance.");
   if (
@@ -367,7 +369,7 @@ export async function exitOrder(
   const q = await quoteExit({ wallet, source }, deps, true);
   const [market, simulation] = await Promise.all([
     marketMark(deps, q.h, q.evidence.quote.outLamports),
-    simulateSale(deps, wallet, source, q.transaction, q.unsignedReason, true),
+    simulateSale(deps, wallet, source, q.h.tokenProgram, q.transaction, q.unsignedReason, true),
   ]);
   const evidence = {
     ...q.evidence,
@@ -436,7 +438,7 @@ function fromBase58(s: string) {
 type Ev =
   | { k: "any"; accounts: string[] }
   | { k: "fund"; from: string; to: string; lamports: bigint }
-  | { k: "close"; account: string; destination: string }
+  | { k: "close"; program: string; account: string; destination: string; owner: string }
   | { k: "init"; account: string; mint: string; owner: string }
   | { k: "setAuthority"; account: string }
   | { k: "pumpClose"; user: string; account: string };
@@ -455,7 +457,7 @@ function decodeRaw(program: string, accounts: string[], data: Buffer, out: Ev[])
     }
   } else if (program === TOKEN || program === TOKEN22) {
     const op = data[0];
-    if (op === 9) out.push({ k: "close", account: accounts[0], destination: accounts[1] });
+    if (op === 9) out.push({ k: "close", program, account: accounts[0], destination: accounts[1], owner: accounts[2] });
     else if (op === 1) out.push({ k: "init", account: accounts[0], mint: accounts[1], owner: accounts[2] });
     else if ((op === 16 || op === 18) && data.length >= 33)
       out.push({ k: "init", account: accounts[0], mint: accounts[1], owner: new PublicKey(data.subarray(1, 33)).toBase58() });
@@ -476,7 +478,7 @@ function decodeParsed(program: string, p: any, out: Ev[]) {
       out.push({ k: "fund", from: addr(info.source), to: addr(info.destination), lamports: BigInt(info.lamports ?? 0) });
   } else if (program === TOKEN || program === TOKEN22) {
     if (p?.type === "closeAccount")
-      out.push({ k: "close", account: addr(info.account), destination: addr(info.destination) });
+      out.push({ k: "close", program, account: addr(info.account), destination: addr(info.destination), owner: addr(info.owner) });
     else if (["initializeAccount", "initializeAccount2", "initializeAccount3"].includes(p?.type))
       out.push({ k: "init", account: addr(info.account), mint: addr(info.mint), owner: addr(info.owner) });
     else if (p?.type === "setAuthority")
@@ -499,6 +501,7 @@ async function simulateSale(
   deps: ExitDeps,
   wallet: string,
   source: string,
+  tokenProgram: string,
   transaction: string | null,
   unsignedReason: string | null,
   signable = false,
@@ -596,6 +599,7 @@ async function simulateSale(
         v.postBalances,
         v.innerInstructions,
         res?.context?.slot,
+        after === null ? tokenProgram : undefined,
       );
     } catch (e) {
       if (!(e instanceof Unresolved)) throw e;
@@ -624,7 +628,8 @@ async function simulateSale(
       : {}),
     feeLamports: known(v.fee) ? String(v.fee) : null,
     sourceAfter,
-    ...(after === null ? { sourceClosed: true } : {}),
+    ...(after === null ? { sourceClosed: true, closeDestination: others?.closeDestination ?? null } : {}),
+    ...(others?.operations.length ? { accountOperations: others.operations } : {}),
     unitsConsumed: Number.isSafeInteger(v.unitsConsumed)
       ? (v.unitsConsumed as number)
       : null,
@@ -703,6 +708,7 @@ async function otherAccounts(
   post: unknown,
   inner: unknown,
   slot: unknown,
+  closedProgram?: string,
 ) {
   if (!Array.isArray(pre) || !Array.isArray(post) || pre.length !== post.length)
     throw new Unresolved("The simulation did not report every account balance.");
@@ -769,6 +775,15 @@ async function otherAccounts(
     );
   };
   const accumulator = pumpAccumulator(wallet);
+  let closeDestination: string | null = null;
+  if (closedProgram && pre[skip] > 0 && post[skip] === 0 && Array.isArray(inner)) {
+    const closes = events().filter((x) => x.k === "close" && x.account === source);
+    const close = closes[0];
+    if (closes.length === 1 && close.k === "close" && close.program === closedProgram &&
+      close.owner === wallet && pubkey(close.destination) && keys.includes(close.destination) && close.destination !== source)
+      closeDestination = close.destination;
+  }
+  const operations: { kind: string; account: string; lamports: string }[] = [];
   let refund = 0n,
     deposit = 0n,
     pumpOnly = true;
@@ -801,6 +816,7 @@ async function otherAccounts(
             (x) => x.k === "any" && x.accounts.includes(address) && x.accounts.includes(wallet),
           ) && !pre.some((p, j) => j !== 0 && j !== i && post[j] - p === pre[i]);
       if (toHolder) {
+        operations.push({ kind: pump ? "pump.fun refund" : tokenCloses.length ? "Token account refund" : "Program refund", account: address, lamports: String(pre[i]) });
         refund += BigInt(pre[i]);
         if (!pump) pumpOnly = false;
       }
@@ -809,11 +825,12 @@ async function otherAccounts(
       if (paid === 0n) continue;
       if (address === accumulator || holderTokenAccount(address)) {
         const credit = paid < BigInt(post[i]) ? paid : BigInt(post[i]);
+        operations.push({ kind: address === accumulator ? "pump.fun deposit" : "Token account deposit", account: address, lamports: String(credit) });
         deposit += credit;
       }
     }
   }
-  return { refund, deposit, refundIsPumpAccumulator: refund > 0n && pumpOnly };
+  return { refund, deposit, refundIsPumpAccumulator: refund > 0n && pumpOnly, operations, closeDestination };
 }
 
 // The live comparison for any public address, without a wallet. The response carries the terms,
@@ -825,7 +842,7 @@ export async function exitPreview(
   const q = await quoteExit({ wallet, source }, deps, false);
   const [market, simulation] = await Promise.all([
     marketMark(deps, q.h, q.evidence.quote.outLamports),
-    simulateSale(deps, wallet, source, q.transaction, q.unsignedReason),
+    simulateSale(deps, wallet, source, q.h.tokenProgram, q.transaction, q.unsignedReason),
   ]);
   return { terms: q.evidence, market, simulation };
 }

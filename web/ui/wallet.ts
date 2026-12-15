@@ -83,6 +83,36 @@ async function inspectPair(signature:TransactionInstruction,sale:TransactionInst
   ensure(offered.configVersion===configVersion.toString());
   return {sale,evidenceHash,offered,configVersion,expiresAt:Number(expiry)*1000};
 }
+type NativeTerms=Pick<Offer,'mint'|'source'|'amount'|'summary'|'configVersion'|'evidenceHash'>;
+export async function nativeApprovalChanges(before:NativeTerms[],after:NativeTerms[],read:typeof fetch=fetch){
+  if(before.length!==after.length)return ['The number of sales changed from '+before.length+' to '+after.length+'.'];
+  async function evidence(offer:NativeTerms){
+    const r=await read('/api/evidence/'+offer.evidenceHash,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    if(!r.ok)return null;
+    const data:Record<string,unknown>=await r.json();
+    if(data?.schema!=='last-bid-evidence/1'||data.stage!=='approved-unsigned'||data.source!==offer.source||
+      data.mint!==offer.mint||data.amount!==offer.amount||data.configVersion!==offer.configVersion||
+      await exitEvidenceHash(data)!==offer.evidenceHash)return null;
+    return data;
+  }
+  const changes=await Promise.all(after.map(async(next,i)=>{
+    const old=before[i],label='Sale '+(i+1)+' · ',notes:string[]=[];
+    if(old.source!==next.source||old.mint!==next.mint||old.amount!==next.amount)notes.push(label+'The token account or balance changed.');
+    if(old.configVersion!==next.configVersion)notes.push(label+'Program configuration changed from version '+old.configVersion+' to '+next.configVersion+'.');
+    if(stable(old.summary)!==stable(next.summary))notes.push(label+'The amounts changed.');
+    if(old.evidenceHash!==next.evidenceHash){
+      const [a,b]=await Promise.all([evidence(old),evidence(next)]).catch(()=>[null,null]);
+      if(!a||!b)notes.push(label+'The new evidence could not be verified against the previous evidence.');
+      else{
+        const fields=[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>
+          !['approvalId','expiresAt','reviewedAt'].includes(k)&&(!Object.hasOwn(a,k)||!Object.hasOwn(b,k)||stable(a[k])!==stable(b[k])));
+        if(fields.length)notes.push(label+'Evidence changed for '+fields.join(', ')+'.');
+      }
+    }
+    return notes;
+  }));
+  return changes.flat();
+}
 export async function refreshSaleDraft(draft:Draft,rpc:Pick<Connection,'getLatestBlockhash'|'getFeeForMessage'>):Promise<Draft>{
   const latest=await rpc.getLatestBlockhash('confirmed');
   const packet=draft.packet;

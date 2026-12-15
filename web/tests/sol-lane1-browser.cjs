@@ -161,6 +161,130 @@ function burnFixture(row,payer=owner,accountDepositLamports='1513840',recentBloc
   return {order,packet,receipt};
 }
 
+for(const scenario of ['open review','late order','override retry'])test('unsigned Jupiter sale: '+scenario,async t=>{
+  const other=new PublicKey(new Uint8Array(32).fill(43)).toBase58();
+  const requested=Promise.withResolvers(),release=Promise.withResolvers();
+  t.after(()=>release.resolve());
+  const evidence={...old.preview.terms,wallet,quote:{...old.preview.terms.quote,at:new Date().toISOString(),
+    messageHash:require('node:crypto').createHash('sha256').update(wire([]).message.serialize()).digest('hex')}};
+  const order={evidence,evidenceHash:hash(evidence),market:null,simulation:{status:'unavailable'},transaction:encode(wire([]))};
+  const {page}=await openPage(t,{fixtureWallet:true,api:async(route,url)=>{
+    switch(url.pathname){
+      case '/api/sell-tx':return route.fulfill({json:{clusters:{'mainnet-beta':{enabled:false}},maxAssets:1}});
+      case '/api/scan':{
+        const who=url.searchParams.get('wallet');
+        const rows=who===wallet?[old.row]:[];
+        return route.fulfill({json:{wallet:who,mode:'mainnet-readonly',rows,notes:[],tokenAccounts:rows.length}});
+      }
+      case '/api/reclaim':return route.fulfill({status:503});
+      case '/api/exit':
+        assert.deepEqual(route.request().postDataJSON(),{step:'order',wallet,source:old.row.address});
+        requested.resolve();
+        if(scenario==='late order')await release.promise;
+        return route.fulfill({json:order});
+      case '/api/rpc':
+        assert.equal(route.request().postDataJSON().method,'isBlockhashValid');
+        return route.fulfill({status:503});
+      default:assert.fail(url.pathname);
+    }
+  }});
+  await page.goto(origin+'/check');
+  await page.locator('.hero-actions').getByRole('button',{name:/Connect wallet|Check my wallet/}).click();
+  const phantom=page.getByRole('button',{name:'Phantom',exact:true});
+  await phantom.click();
+  await page.locator('.holding-row').click();
+  await page.getByRole('button',{name:'Check the last bid',exact:true}).click();
+  await requested.promise;
+  const review=page.getByRole('region',{name:'Mainnet sale review'});
+  if(scenario!=='late order')await review.getByRole('button',{name:'Review sale',exact:true}).click();
+  if(scenario==='override retry'){
+    const override=review.getByRole('button',{name:'Sell anyway',exact:true});
+    await override.click();
+    await review.getByText(/Couldn’t refresh this transaction/).waitFor();
+    assert.equal(await override.count(),1);
+  }else{
+    await page.evaluate(next=>window.changeFixtureWallet(next),other);
+    await phantom.click();
+    await page.getByText('No positive-balance holdings were returned.').waitFor();
+    if(scenario==='late order'){
+      const delivered=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/exit');
+      release.resolve();
+      await (await delivered).finished();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    }
+    assert.equal(await review.count(),0);
+  }
+  assert.equal(await page.evaluate(()=>window.approvals),0);
+});
+
+for(const scenario of ['Stop','Start over','deadline','throttle'])test('live preview: '+scenario,async t=>{
+  const rows=[old.row,{...old.row,address:blockhash}];
+  const {page,calls}=await openPage(t,{api:(route,url)=>{
+    if(url.pathname==='/api/scan')return route.fulfill({json:{wallet,mode:'mainnet-readonly',rows,notes:[],tokenAccounts:2}});
+    if(url.pathname==='/api/reclaim')return route.fulfill({status:503});
+    assert.equal(url.pathname,'/api/exit');
+    return route.fulfill({status:429,json:{error:'Try again later.'}});
+  }});
+  if(scenario!=='throttle')await page.addInitScript(scenario=>{
+    const fetch=window.fetch,timeout=AbortSignal.timeout.bind(AbortSignal);
+    if(scenario==='deadline')AbortSignal.timeout=ms=>timeout(ms===30000?100:ms);
+    window.fetch=(input,init)=>{
+      if(input!=='/api/exit')return fetch(input,init);
+      window.previewRequests=(window.previewRequests||0)+1;
+      window.previewSignal=init.signal;
+      return new Promise((resolve,reject)=>{
+        window.finishPreview=()=>resolve(Response.json({error:'Late preview'},{status:409}));
+        if(scenario==='deadline')init.signal?.addEventListener('abort',()=>reject(init.signal.reason));
+      });
+    };
+  },scenario);
+  await page.goto(origin+'/check');
+  await page.getByRole('textbox',{name:'Public wallet address'}).fill(wallet);
+  await page.getByRole('button',{name:'Check',exact:true}).click();
+  if(scenario==='throttle'){
+    await page.getByText(/Checks stopped\. 1 of 2 checks attempted/).waitFor();
+    assert.equal(calls.filter(path=>path==='/api/exit').length,1);
+    return;
+  }
+  await page.waitForFunction(()=>window.previewRequests===1);
+  if(scenario==='deadline'){
+    await page.getByText(/timed out/i).first().waitFor({state:'attached',timeout:2500});
+  }else await page.getByRole('button',{name:scenario,exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.previewSignal?.aborted),true);
+  await page.evaluate(()=>window.finishPreview());
+  if(scenario==='Stop')await page.getByText(/Checks stopped\. 0 of 2 checks attempted/).waitFor();
+  assert.equal(await page.getByText(/Late preview/).count(),0);
+  assert.equal(await page.evaluate(()=>window.previewRequests),1);
+});
+
+test('native sale recovery survives reload and rechecks only the saved devnet signature',async t=>{
+  const summary={priceLamports:'10000',feeLamports:'10',rentRefundLamports:'1513840',networkFeeLamports:'5000'};
+  const storage={kind:'sale',signature:sig,wallet,cluster:'devnet',lastValidBlockHeight:100,
+    items:[{row:old.row,summary,evidenceHash:'af'.repeat(32)}],remaining:[]};
+  const {page}=await openPage(t,{storage,api:(route,url)=>{
+    assert.equal(url.pathname,'/api/sell-tx');
+    return route.fulfill({json:{clusters:{devnet:{enabled:false}},maxAssets:1}});
+  }});
+  let checks=0;
+  await page.route('https://api.devnet.solana.com/**',route=>{
+    const {id,method,params}=route.request().postDataJSON();
+    assert.equal(method,'getSignatureStatuses');assert.deepEqual(params[0],[sig]);
+    checks++;
+    return route.fulfill({json:{jsonrpc:'2.0',id,result:{context:{slot:1},value:[status('processed')]}}});
+  });
+  await page.goto(origin+'/check');
+  const resume=page.getByRole('link',{name:'Finish your sale'});
+  await page.locator('.hero-actions').waitFor();
+  await resume.waitFor({timeout:3000});
+  await page.goto(origin+await resume.getAttribute('href'));
+  await page.reload();
+  await page.getByRole('button',{name:'Recheck finalization'}).click();
+  await page.getByText(/Not finalized/).waitFor();
+  assert.equal(checks,1);
+  assert.equal(await page.evaluate(()=>window.approvals),0);
+  assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),EXIT_KEY),storage);
+});
+
 test('a submitted burn clears the earlier unsigned sale review',async t=>{
   const row=old.row,source=row.address;
   const {order:burn,receipt}=burnFixture(row);
@@ -438,6 +562,34 @@ for(const state of ['sale','receipt after reload','receipt after sale confirmati
   await review.getByRole('button',{name:label,exact:true}).waitFor();
   assert.equal(await progress.locator('span').last().innerText(),label);
   assert.equal(await page.evaluate(()=>window.approvals),0);
+});
+
+test('an older tab finishing a receipt cannot clear another wallet’s new sale',async t=>{
+  const row=old.row,order={evidence:{...old.preview.terms,wallet},evidenceHash:'af'.repeat(32),market:null,transaction:encode(wire([]))};
+  const storage={row,order,swapSignature:sig,wallet,receiptSignature:receiptSig,receiptBlockhash:blockhash};
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  t.after(()=>release.resolve());
+  const {page}=await openPage(t,{storage,api:async(route,url)=>{
+    assert.equal(url.pathname,'/api/rpc');
+    const {id,method}=route.request().postDataJSON();
+    assert.equal(method,'getSignatureStatuses');
+    started.resolve();
+    await release.promise;
+    return route.fulfill({json:{jsonrpc:'2.0',id,result:{context:{slot:1},value:[status()]}}});
+  }});
+  await page.goto(origin+'/check');
+  const popup=page.waitForEvent('popup');
+  await page.evaluate(()=>{window.open('about:blank');});
+  const second=await popup;
+  await page.getByRole('button',{name:'Check receipt status'}).click();
+  await started.promise;
+  const next={row,order:{...order,evidence:{...order.evidence,wallet:blockhash}},wallet:blockhash,swapSignature:receiptSig};
+  await second.evaluate(({key,next})=>navigator.locks.request(key,()=>localStorage.setItem(key,JSON.stringify(next))),{key:EXIT_KEY,next});
+  release.resolve();
+  await page.getByRole('button',{name:'Check sale status',disabled:false}).waitFor({timeout:4000});
+  assert.deepEqual(await second.evaluate(key=>JSON.parse(localStorage.getItem(key)),EXIT_KEY),next);
+  assert.equal(await page.evaluate(()=>window.approvals),0);
+  await second.close();
 });
 
 test('saved sale and receipt status checks never ask the wallet to sign',async t=>{

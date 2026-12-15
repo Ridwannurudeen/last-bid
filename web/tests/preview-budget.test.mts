@@ -63,3 +63,25 @@ test('the exit endpoint meters real preview requests separately from order admis
   assert.equal((await request('order')).status,429);
   assert.equal(quotes,9);
 });
+
+test('Jupiter throttling reaches auto-check as HTTP 429 even with a non-JSON response',async t=>{
+  const env=process.env;
+  process.env={};
+  t.after(()=>{process.env=env;});
+  const wallet=TOKEN22,source=USDC;
+  let quotes=0;
+  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
+    if(new URL(String(input)).hostname==='api.jup.ag'){
+      quotes++;
+      return new Response('slow down',{status:429});
+    }
+    return Response.json({result:{value:{owner:TOKEN,lamports:2039280,data:{parsed:{info:{owner:wallet,mint:USDC,state:'initialized',tokenAmount:{amount:'1000',decimals:3}}}}}}});
+  });
+  const {POST}=await import('../app/api/exit/route.ts');
+  const response=await POST(new Request('https://last-bid.test/api/exit',{
+    method:'POST',headers:{'x-real-ip':'192.0.2.6'},body:JSON.stringify({step:'preview',wallet,source}),
+  }));
+  assert.equal(quotes,1);
+  assert.equal(response.status,429);
+  assert.match((await response.json()).error,/Jupiter/);
+});

@@ -404,16 +404,16 @@ test('the share card has no address or signature by default, and it carries the 
 
 // ---- review round K3 fixes ----
 test('a sale in flight blocks preparing another balance, so its receipt state is never wiped',()=>{
-  assert.equal(saleInFlight({swapSignature},null,wallet),true,'sent but no receipt yet');
-  assert.equal(saleInFlight({swapSignature,receiptSignature},null,wallet),true);
-  assert.equal(saleInFlight({swapSignature,receiptConfirmed:true},null,wallet),false);
-  assert.equal(saleInFlight(null,wallet,wallet),true,'a saved unfinished sale for this wallet, before it is restored on screen');
-  assert.equal(saleInFlight(null,other,wallet),false);
-  assert.equal(saleInFlight(null,null,wallet),false);
+  assert.equal(saleInFlight({swapSignature},null),true,'sent but no receipt yet');
+  assert.equal(saleInFlight({swapSignature,receiptSignature},null),true);
+  assert.equal(saleInFlight({swapSignature,receiptConfirmed:true},null),false);
+  assert.equal(saleInFlight(null,wallet),true,'a saved unfinished sale for this wallet, before it is restored on screen');
+  assert.equal(saleInFlight(null,other),true,'another wallet cannot take the browser recovery slot');
+  assert.equal(saleInFlight(null,null),false);
   assert.match(finishFirstNote,/Finish that receipt first/);
   const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');
-  assert.match(page,/async function prepareExit\(row:Row\)\{[^]*?saleInFlight\(exit,savedExit\(\)\?\.wallet,wallet\)[^]*?setBusy\(true\);setError\(''\);setExit\(null\)/,'the guard runs before the state is cleared');
-  assert.match(page,/saleInFlight\(exit,savedExit\(\)\?\.wallet,wallet\)\)\{setReviewNote\(finishFirstNote\)[^]*?void prepareExit\(row\)/,'the auto-open path says why it did not open');
+  assert.match(page,/async function prepareExit\(row:Row\)\{[^]*?saleInFlight\(exit,savedExit\(\)\?\.wallet\)[^]*?setBusy\(true\);setError\(''\);setExit\(null\)/,'the guard runs before the state is cleared');
+  assert.match(page,/saleInFlight\(exit,savedExit\(\)\?\.wallet\)\)\{setReviewNote\(finishFirstNote\)[^]*?void prepareExit\(row\)/,'the auto-open path says why it did not open');
 });
 test('a restored sale checks Solana read-only and never leaves a wrong "not confirmed" claim',()=>{
   const page=readFileSync(new URL('../ui/workbench.tsx',import.meta.url),'utf8');

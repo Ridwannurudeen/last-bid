@@ -83,10 +83,18 @@ export function compareSnapshots(before:Snapshot,after:Snapshot):{changes:Change
 
 export function approvalChanges(before:Snapshot,after:Snapshot,prior?:SimulationView,next?:SimulationView){
   const {changes}=compareSnapshots(before,after);
-  for(const [key,label] of [['otherAccountsRefundLamports','Separate account refund'],['otherAccountsDepositLamports','New account deposit'],['solChangeLamports','Simulated wallet change']] as const){
+  for(const [key,label] of [['otherAccountsRefundLamports','Separate account refund'],['otherAccountsDepositLamports','New account deposit'],['solChangeLamports','Simulated wallet change'],['feeLamports','Simulated network fee']] as const){
     const a=prior?.[key]??null,b=next?.[key]??null;
     if(a!==b)changes.push({label,before:lam(a),after:lam(b),material:true});
   }
+  const compare=(label:string,show:(s?:SimulationView)=>string)=>{
+    const a=show(prior),b=show(next);
+    if(a!==b)changes.push({label,before:a,after:b,material:true});
+  };
+  compare('Deposit destination',s=>s?.closeDestination??(s?.sourceClosed||s?.status!=='passed'?'Unverified':'Closed by receipt'));
+  compare('Account attribution',s=>s?.accountsUnresolved?'Unresolved':s?.status==='passed'?'Resolved':'Unavailable');
+  compare('Refund from pump.fun volume account',s=>s?.otherAccountsRefundPump?'Yes':'No');
+  compare('Account operations',s=>s?.accountOperations?.map(o=>o.kind+' '+sols(o.lamports)+' · '+o.account).sort().join(', ')||'None reported');
   return {changes,material:changes.length>0};
 }
 
@@ -110,19 +118,21 @@ export function orderStop(order:{evidence:{quote:{at:string}};simulation?:{statu
 // 4. The explanation screen: burn and sell side by side, the deposit apart, and why the result was surprising.
 // ---------------------------------------------------------------------------------------------
 
-// "If you burn" and "If you sell", plus the deposit that comes back either way. The deposit is never part of the sale value.
-export function explainSides(e:ExitTerms,sim?:SimulationView){
+// The deposit is separate from sale proceeds. A swap can close the source to another address.
+export function explainSides(e:ExitTerms&{wallet?:string},sim?:SimulationView){
   const deposit=isUInt(e.accountDepositLamports)?BigInt(e.accountDepositLamports):null;
   const burnFee=BigInt(e.burnAlternative.feeLamports),saleFees=BigInt(e.quote.networkFeeLamports)+BigInt(e.closeFeeLamports);
   const sale=BigInt(e.quote.outLamports),observed=sim?simulatedAdvantage(e,sim):null;
   const quote=exitComparison(e),estimate=observed??(quote.verdict==='unknown'?null:quote.advantage);
   return {
-    // Both columns are shown before the deposit, which is the same either way and appears on its own line.
+    // Both columns show quoted values before the deposit.
     burn:{fees:burnFee,beforeDeposit:-burnFee},
     sell:{proceeds:sale,fees:saleFees,beforeDeposit:sale-saleFees,minimum:e.quote.minOutLamports===null?null:BigInt(e.quote.minOutLamports)},
     deposit,
-    // In a swap that closes the account the deposit arrives inside the swap's own wallet change. It is the same deposit, counted once.
-    depositNote:sim?.sourceClosed===true?'The swap closes this account, so the deposit arrives inside the swap. It is the same deposit, counted once.':'The deposit comes back whether you burn or sell. It is not part of the sale value.',
+    depositNote:sim?.status==='passed'&&!sim.sourceClosed?'The deposit comes back whether you burn or sell once you approve the account close. It is separate from sale proceeds.':
+      sim?.status!=='passed'||!sim.closeDestination||!e.wallet?'The refund destination is unverified. The deposit is counted once on the burn side.':
+      sim.closeDestination===e.wallet?'The simulated swap returns the deposit to your wallet. It is counted once.':
+      'The simulated swap sends the deposit to another wallet ('+cut(sim.closeDestination)+').',
     difference:estimate,fromSimulation:observed!==null,
   };
 }
@@ -176,8 +186,8 @@ export const stageText:Record<Exclude<ExitStage,'review'|'complete'>,{title:stri
 
 // A sale already sent, or saved from an earlier visit, must be finished before another balance is prepared,
 // because preparing clears the sale state on screen.
-export function saleInFlight(exit:ExitProgress|null|undefined,savedWallet:string|null|undefined,wallet:string){
-  return (!!exit?.swapSignature&&!exit.receiptConfirmed)||(!!savedWallet&&savedWallet===wallet);
+export function saleInFlight(exit:ExitProgress|null|undefined,savedWallet:string|null|undefined){
+  return (!!exit?.swapSignature&&!exit.receiptConfirmed)||!!savedWallet;
 }
 export const finishFirstNote='An earlier sale is still waiting for its receipt. Finish that receipt first. Nothing new was prepared or signed.';
 

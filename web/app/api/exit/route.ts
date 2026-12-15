@@ -1,5 +1,5 @@
 import { pubkey } from "../../../../src/core.ts";
-import { ExitNoRouteError, burnOrder, exitOrder, exitPreview, exitReceipt } from "../../../lib/server/exit.ts";
+import { ExitNoRouteError, ExitRateLimitError, burnOrder, exitOrder, exitPreview, exitReceipt } from "../../../lib/server/exit.ts";
 import { exitDepsForSignal } from "../../../lib/server/exit-deps.ts";
 import { allowance } from "../../../lib/server/devnet.ts";
 import { boundedBody, unavailable } from "../../../lib/server/market.ts";
@@ -65,6 +65,7 @@ export async function POST(req: Request) {
     return unavailable("Unknown exit step.", 400);
   } catch (e) {
     if (signal.aborted) return unavailable("The request timed out. Try again shortly.", 503);
+    if (e instanceof ExitRateLimitError) return unavailable(e.message, 429);
     if (j.step === "preview" && e instanceof ExitNoRouteError)
       return Response.json({ error: e.message, code: "NO_SALE_ROUTE" }, { status: 409, headers });
     return unavailable(
