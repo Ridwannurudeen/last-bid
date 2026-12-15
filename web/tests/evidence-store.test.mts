@@ -6,6 +6,7 @@ import path from 'node:path';
 import {archiveEvidence,getEvidence,hasDurableEvidence} from '../lib/server/evidence-store.ts';
 
 const example={schema:'last-bid-evidence/1',mode:'devnet-fixture',wallet:'inert-fixture'};
+const durable={LAST_BID_KV_REST_URL:'https://last-bid-fixture.upstash.io',LAST_BID_KV_REST_TOKEN:'mock'};
 test('local benchmark evidence is canonical, concurrent-idempotent and tamper-evident',async()=>{
   const dir=await mkdtemp(path.join(os.tmpdir(),'lb-evidence-'));
   const env={LAST_BID_EVIDENCE_DIRECTORY:dir};
@@ -22,7 +23,7 @@ test('local benchmark evidence is canonical, concurrent-idempotent and tamper-ev
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 test('durable store proves read-after-write, will not overwrite, and does not follow redirects',async()=>{
-  const env={LAST_BID_KV_REST_URL:'https://last-bid-fixture.upstash.io',LAST_BID_KV_REST_TOKEN:'mock'};
+  const env=durable;
   const data=new Map();
   const fetchMock=(async (url:any,req:any)=>{
     assert.equal(url,env.LAST_BID_KV_REST_URL);
@@ -40,4 +41,44 @@ test('durable store proves read-after-write, will not overwrite, and does not fo
   assert.deepEqual(await getEvidence(id,env,fetchMock),evidence);
   await assert.rejects(archiveEvidence(evidence,'mainnet-beta',env,async()=>Response.json({result:'OK'})),/verified/);
   assert.throws(()=>hasDurableEvidence({...env,LAST_BID_KV_REST_URL:'https://lookalike.upstash.io.example.org'}),/Unapproved/);
+});
+test('an expired request never starts an archive write or lookup',async()=>{
+  let calls=0;
+  const transport:typeof fetch=async()=>{calls++;return Response.json({result:null});};
+  const expired=AbortSignal.abort();
+  assert.equal(await getEvidence('a'.repeat(64),durable,transport,expired),null);
+  await assert.rejects(archiveEvidence({...example,mode:'mainnet-readonly'},'mainnet-beta',durable,transport,expired),{name:'AbortError'});
+  assert.equal(calls,0);
+});
+test('archive write and readback share the request deadline and an interrupted write can be verified later',async()=>{
+  const evidence={...example,mode:'mainnet-readonly'};
+  const controller=new AbortController();
+  const calls:string[]=[];
+  let saved:string|undefined;
+  let active:AbortSignal|null|undefined;
+  const transport:typeof fetch=async(_url,init)=>{
+    const [command,,data]=JSON.parse(String(init?.body)) as string[];
+    calls.push(command);
+    if(command==='GET')return Response.json({result:saved});
+    if(saved)return Response.json({result:null});
+    saved=data;
+    active=init?.signal;
+    controller.abort();
+    return Response.json({result:'OK'});
+  };
+  await assert.rejects(archiveEvidence(evidence,'mainnet-beta',durable,transport,controller.signal),{name:'AbortError'});
+  assert.equal(active?.aborted,true);
+  assert.deepEqual(calls,['SET']);
+  const id=await archiveEvidence(evidence,'mainnet-beta',durable,transport);
+  assert.deepEqual(calls,['SET','SET','GET']);
+  const read=new AbortController();
+  const late:typeof fetch=async(url,init)=>{
+    const reply=await transport(url,init);
+    active=init?.signal;
+    read.abort();
+    return reply;
+  };
+  assert.equal(await getEvidence(id,durable,late,read.signal),null);
+  assert.equal(active?.aborted,true);
+  assert.deepEqual(await getEvidence(id,durable,transport),evidence);
 });

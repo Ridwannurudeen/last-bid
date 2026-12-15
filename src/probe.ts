@@ -15,7 +15,9 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   const displayMarket=displayEvidence||options.displayMarket===true;
   if(options.publicMode&&net.credentials)throw Error('Public diagnostics require a keyless CoinGecko client');
   const mode=options.publicMode?'public-diagnostic':'mainnet-readonly';
+  const interrupted=()=>options.signal?.aborted===true||net.signal?.aborted===true;
   const begin=Date.now();
+  options.signal?.throwIfAborted();
   const accounts=await net.accounts(wallet);
   const remaining=accounts.filter(a=>(!options.source||a.address===options.source)&&(!options.cursor||a.address>options.cursor))
     .sort((a,b)=>a.address<b.address?-1:a.address===b.address?0:1);
@@ -45,10 +47,10 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
   const mintCount=new Map<string,number>();
   for(const a of accounts)mintCount.set(a.mint,1+(mintCount.get(a.mint)??0));
   const rows:any[]=[];
-  const markets=displayMarket&&scope.length?await net.tokenMarkets(scope.map(a=>a.mint)):null;
+  const markets=displayMarket&&scope.length&&!interrupted()?await net.tokenMarkets(scope.map(a=>a.mint)):null;
   let sourceRpc:{coverage:RpcHistoryCoverage;reason:string|null}|null=null;
   for(const a of scope){
-    if(options.signal?.aborted)break;
+    if(interrupted())break;
     const transfer=await net.transfer(a,wallet);
     const marketRead=displayMarket?(markets?.get(a.mint)??await net.tokenMarket(a.mint)):null;
     const {solUsdRate,...quote}=transfer.kind==='ok'?await net.quote(a.mint,a.amount,diagnostic,displayMarket):
@@ -96,12 +98,16 @@ export async function scan(net:Net,wallet:string,options:ScanOptions={}) {
     rows.push({...a,status,transfer,quote,pools,trades,purchase,indexedPurchaseObserved,...cost,evidence,evidenceHash:hash(evidence),...display,...(displayEvidence?{costBasis}:{})});
   }
   const h=await historyRequest;
+  const incomplete=interrupted()?{reason:'interrupted' as const,retryable:true as const}:null;
+  if(incomplete&&!rows.length)throw Error('Wallet scan was interrupted. Try again.');
   const nextCursor=!discovery&&rows.length&&rows.length<remaining.length?rows.at(-1)?.address??null:null;
-  return {wallet,mode,rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!discovery&&!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
+  return {wallet,mode,rows,tokenAccounts:accounts.length,scanned:rows.length,complete:!incomplete&&!discovery&&!options.source&&!options.cursor&&rows.length===accounts.length,nextCursor,
+    ...(incomplete?{incomplete}:{}),
     ...(discovery?{discovery:{...discovery,accountsReturned:rows.length,reconciledAccounts:rows.filter(r=>r.purchase.kind==='purchased').map(r=>r.address)}}:{}),
     history:{complete:h.complete,coverage:h.coverage,pnl:h.pnl,sources:h.sources,pnlSource:h.pnlSource??null,
       ...(options.rpcHistoryLimit!==undefined?{sourceRpc}:{})},
     notes:['This scan is read-only. Nothing is signed or sent from a scan; a sale needs its own review and your wallet.',
+      ...(incomplete?['The scan was interrupted. Some holdings or checks may be missing.']:[]),
       'Unpriced assets and incomplete records remain unknown. Evidence covers the named venues and time window only.',
       'Dollar estimates are screening estimates, not filing-ready tax figures.',
       !net.credentials?'CoinGecko Analyst not configured: no seven-day or indexed-buy inference.':'CoinGecko Analyst request enabled; inspect source states for each row.',

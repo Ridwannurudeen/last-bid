@@ -43,6 +43,8 @@ test('an exit order is only offered for the holder\'s own transferable account a
   assert.equal(r.evidenceHash,hash(r.evidence));
   assert.equal(r.evidence.schema,'last-bid-exit/1');
   assert.equal(r.evidence.mode,'mainnet-readonly');
+  const expectedMessageHash=createHash('sha256').update(VersionedTransaction.deserialize(Buffer.from(swapBytes(),'base64')).message.serialize()).digest('hex');
+  assert.equal(Reflect.get(r.evidence.quote,'messageHash'),expectedMessageHash);
   assert.equal(r.evidence.burnAlternative.proceedsLamports,'0');
   assert.match(calls.find(c=>c.startsWith('https://api.jup.ag'))!,new RegExp('taker='+wallet));
   assert.match(calls.find(c=>c.startsWith('https://api.jup.ag'))!,/excludeRouters=jupiterz/);
@@ -184,13 +186,33 @@ test('a closing receipt signature reopens the whole exit without a wallet: memo,
   }});
   const r=await exitRecord(closeSignature,reader(closeTx()));
   assert.deepEqual(r,{kind:'jupiter-exit',cluster:'mainnet-beta',signature:closeSignature,swapSignature,wallet,source,mint,amount:'1000',evidenceHash,
-    swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2025-12-11T11:59:50.000Z',otherRefundLamports:'0',otherRefundPump:false},close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2025-12-11T12:00:00.000Z'},
+    swap:{feeLamports:'5029',solChangeLamports:'34971',at:'2025-12-11T11:59:50.000Z',proceedsLamports:null,routerProgram:null,otherRefundLamports:null,otherRefundPump:false,otherDepositLamports:null},
+    close:{feeLamports:'5000',solChangeLamports:'2034280',at:'2025-12-11T12:00:00.000Z',sourceDepositLamports:'2039280'},
     netSolChangeLamports:'2069251'});
   await assert.rejects(exitRecord(closeSignature,reader(null)),/not finalized/);
   await assert.rejects(exitRecord(closeSignature,reader(closeTx('hello'))),/Last Bid exit receipt/);
   await assert.rejects(exitRecord(closeSignature,reader(closeTx(memoText,'transfer'))),/close/);
   await assert.rejects(exitRecord(closeSignature,reader(closeTx(),{...swapTx,meta:{...swapTx.meta,postTokenBalances:[tb('1')]}})),/full balance/);
   await assert.rejects(exitRecord(closeSignature,reader(closeTx(),{...swapTx,transaction:{message:{accountKeys:[key(other,true),key(source)]}}})),/wallet/);
+});
+
+test('archived quote matching requires receipt scope and proves the reviewed message separately',async()=>{
+  const {verifyReceiptEvidence}=await import('../lib/server/exit.ts');
+  const {evidence,evidenceHash,transaction}=await exitOrder({wallet,source},deps().deps);
+  const record={kind:'jupiter-exit' as const,evidenceHash,wallet,source,mint,amount:'1000',swapSignature};
+  const read=(base64:string)=>({rpc:async(method:string,params:unknown[])=>{
+    assert.equal(method,'getTransaction');
+    assert.equal(params[0],swapSignature);
+    assert.deepEqual(params[1],{commitment:'finalized',maxSupportedTransactionVersion:0,encoding:'base64'});
+    return {meta:{err:null},transaction:[base64,'base64']};
+  }});
+  assert.deepEqual(await verifyReceiptEvidence(record,evidence,read(transaction)),{evidence,orderMessageState:'matched'});
+  assert.deepEqual(await verifyReceiptEvidence(record,evidence,read(swapBytes(other))),{evidence,orderMessageState:'different'});
+  assert.deepEqual(await verifyReceiptEvidence(record,evidence,{rpc:async()=>{throw Error('History unavailable');}}),{evidence,orderMessageState:'unavailable'});
+  const wrong={...evidence,source:other};
+  assert.deepEqual(await verifyReceiptEvidence({...record,evidenceHash:hash(wrong)},wrong,read(transaction)),{evidence:null,orderMessageState:'unbound'});
+  const historical={...evidence,quote:{venue:'jupiter'}};
+  assert.deepEqual(await verifyReceiptEvidence({...record,evidenceHash:hash(historical)},historical,read(transaction)),{evidence:historical,orderMessageState:'unbound'});
 });
 
 test('only fees the holder pays count against the sale, and a positive fee with no stated payer is incomplete',async()=>{
@@ -318,7 +340,9 @@ test('a valid SOL route can be previewed and ordered without CoinGecko conversio
   assert.equal(preview.market.available,false);
   assert.equal(r.market.available,false);
   assert.equal(preview.terms.quote.outLamports,'40000');
-  assert.deepEqual(r.evidence,preview.terms);
+  const {messageHash,...orderQuote}=r.evidence.quote;
+  assert.match(messageHash,/^[a-f0-9]{64}$/);
+  assert.deepEqual({...r.evidence,quote:orderQuote},preview.terms);
   assert.deepEqual(r.simulation,preview.simulation);
   assert.equal(r.transaction,tx);
   assert.equal(r.simulation.status,'passed');
@@ -711,22 +735,23 @@ test('exitRecord reads finalized last-bid-burn transactions and discoverWalletYe
 
   // Year discovery: 2026 UTC, stops when blockTime < 2026-01-01T00:00:00Z, filters err and non-Last-Bid memos.
   const t2026=Math.floor(Date.UTC(2026,5,1)/1000),t2025=Math.floor(Date.UTC(2025,11,31)/1000);
-  const exitSig='6'.repeat(88);
   const yearRes=await discoverWalletYearRecords({wallet,year:2026},{
-    rpc:async(m)=>{
+    rpc:async(m,params)=>{
+      if(m==='getTransaction'){
+        assert.equal(params[0],burnSig);
+        return {...burnTx,blockTime:t2026};
+      }
       assert.equal(m,'getSignaturesForAddress');
       return [
         {signature:burnSig,err:null,blockTime:t2026,memo:'[100] last-bid:burn:v1:'+evidenceHash+':'+source},
-        {signature:exitSig,err:null,blockTime:t2026-10,memo:'[100] last-bid:exit:v1:'+evidenceHash+':'+swapSignature},
         {signature:'5'.repeat(88),err:{InstructionError:[0,'Custom']},blockTime:t2026-20,memo:'last-bid:burn:v1:'+evidenceHash+':'+source},
         {signature:'4'.repeat(88),err:null,blockTime:t2026-30,memo:'unrelated memo'},
         {signature:'3'.repeat(88),err:null,blockTime:t2025,memo:'last-bid:burn:v1:'+evidenceHash+':'+source},
       ];
     },
   });
-  assert.deepEqual(yearRes.signatures,[burnSig,exitSig]);
+  assert.deepEqual(yearRes.signatures,[burnSig]);
   assert.equal(yearRes.records[0].kind,'last-bid-burn');
-  assert.equal(yearRes.records[1].kind,'jupiter-exit');
   assert.equal(yearRes.truncated,false);
 });
 

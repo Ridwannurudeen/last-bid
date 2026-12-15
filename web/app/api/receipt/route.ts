@@ -1,10 +1,11 @@
-import {ReviewError,clusterOf,confirmedReceipts} from '../../../lib/server/devnet';
+import {ReviewError,clusterOf,confirmedReceipts} from '../../../lib/server/devnet.ts';
 import {pubkey} from '../../../../src/core.ts';
-import {unavailable} from '../../../lib/server/market';
-import {exitRecord,ExitLookupError} from '../../../lib/server/exit';
-import {exitDeps} from '../../../lib/server/exit-deps';
-import {getEvidence,hasDurableEvidence} from '../../../lib/server/evidence-store';
-import {hash} from '../../../../src/core.ts';
+import {unavailable} from '../../../lib/server/market.ts';
+import {exitRecord,ExitLookupError,verifyReceiptEvidence} from '../../../lib/server/exit.ts';
+import {exitDepsForSignal} from '../../../lib/server/exit-deps.ts';
+import {getEvidence,hasDurableEvidence} from '../../../lib/server/evidence-store.ts';
+export const runtime='nodejs';
+export const maxDuration=30;
 const headers={'cache-control':'no-store'};
 export async function GET(req:Request) {
   const params=new URL(req.url).searchParams;
@@ -15,10 +16,19 @@ export async function GET(req:Request) {
   if(!cluster||!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(sig))return unavailable('Enter a Solana cluster and a valid transaction signature.',400);
   if(cluster==='mainnet-beta'&&source===null){
     try{
-      const record=await exitRecord(sig,exitDeps);
-      const durable=hasDurableEvidence(),stored=durable?await getEvidence(record.evidenceHash):null;
-      const evidence=stored&&hash(stored)===record.evidenceHash?stored:null;
-      return Response.json({...record,evidence,evidenceState:evidence?'matched':durable?'not-found':'not-archived'},{headers});
+      const signal=AbortSignal.any([req.signal,AbortSignal.timeout(25_000)]);
+      const deps=exitDepsForSignal(signal);
+      const record=await exitRecord(sig,deps);
+      let archiveState:'not-found'|'not-archived'='not-found',stored:unknown=null;
+      try{
+        if(hasDurableEvidence())stored=await getEvidence(record.evidenceHash,undefined,undefined,signal);
+        else archiveState='not-archived';
+      }catch{
+        // An unavailable archive cannot erase an independently finalized record.
+        archiveState='not-found';
+      }
+      const verified=await verifyReceiptEvidence(record,stored,deps);
+      return Response.json({...record,...verified,evidenceState:verified.evidence?'matched':archiveState},{headers});
     }catch(e){
       // Both readers read finalized transactions, so pending is pending for either. Any other
       // finalized transaction may still be a program sale; the program reader decides.
