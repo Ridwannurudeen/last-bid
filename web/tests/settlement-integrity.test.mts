@@ -95,6 +95,52 @@ test('historical evidence keeps observed wallet changes and the separately prove
   assert.match(b.note,/proceeds.*could not/i);
 });
 
+// The shape of the 14 Dec 2026 mainnet sale: the router paid wrapped SOL into the wallet's temporary
+// account, took its route fee from that account, then a second router instruction unwrapped the rest.
+function routeFeeFixture(fee:object){
+  const f=fixture({wsol:true}),{swap}=f,feeAccount=pk('route fee');
+  swap.transaction.message.accountKeys.push(key(feeAccount));
+  swap.meta.preBalances.push(2_039_280);swap.meta.postBalances.push(2_039_320);
+  swap.meta.postBalances[0]-=40;
+  swap.meta.innerInstructions![1].instructions.push(fee);
+  const unwrap=swap.transaction.message.instructions.pop()!;
+  swap.transaction.message.instructions.push({programId:router,accounts:[wallet,wrapped],data:'2'});
+  swap.meta.innerInstructions!.push({index:2,instructions:[unwrap]});
+  return {...f,feeAccount};
+}
+const routeFee=(info:Record<string,unknown>={})=>token('transfer',{source:wrapped,destination:pk('route fee'),authority:wallet,amount:'40',...info});
+
+test('a route fee taken from the temporary wrapped account leaves the unwrapped amount as sale proceeds',async()=>{
+  const r=await exitRecord(receiptSignature,routeFeeFixture(routeFee()).deps);
+  assert.equal(r.kind,'jupiter-exit');
+  assert.equal(r.swap.proceedsLamports,'39960');
+  assert.equal(r.swap.routerProgram,router);
+  const b=receiptBreakdown(r);
+  assert.equal(b.received,39_960n);
+  assert.equal(b.unattributed,0n);
+  assert.equal(b.received+b.depositReturned!+b.otherRefund!-b.otherDeposit!-b.fees,b.total);
+});
+
+for(const [label,fee] of [
+  ['is not authorised by the holder',routeFee({authority:pk('someone else')})],
+  ['is not wrapped SOL',routeFee({mint})],
+] as const)test(`a transfer out of the wrapped account that ${label} leaves sale proceeds unverified`,async()=>{
+  const r=await exitRecord(receiptSignature,routeFeeFixture(fee).deps);
+  assert.equal(r.kind,'jupiter-exit');
+  assert.equal(r.swap.proceedsLamports,null);
+  assert.equal(receiptBreakdown(r).received,null);
+});
+
+test('a transfer out of the wrapped account outside the route leaves sale proceeds unverified',async()=>{
+  const {swap,deps}=routeFeeFixture(routeFee());
+  const [fee]=swap.meta.innerInstructions![1].instructions.splice(-1);
+  swap.transaction.message.instructions.splice(2,0,fee);
+  swap.meta.innerInstructions![2].index=3;
+  const r=await exitRecord(receiptSignature,deps);
+  assert.equal(r.kind,'jupiter-exit');
+  assert.equal(r.swap.proceedsLamports,null);
+});
+
 test('a separate wallet credit does not become sale proceeds',async()=>{
   const {swap,deps}=fixture();
   const [route]=swap.meta.innerInstructions!;

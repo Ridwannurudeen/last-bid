@@ -1347,6 +1347,8 @@ function solChange(tx: any) {
 
 // A positive wallet balance is not a sale. Trace the exact source debit and the wallet's SOL
 // payment to the same supported router invocation. The receipt and quote do not prove either.
+// A router may take its route fee out of the wallet's temporary wrapped-SOL account before the
+// unwrap. Proceeds are then the payment less those fees, which is what the close paid the wallet.
 function finalizedSaleOutput(tx: any, keys: unknown[], wallet: string, source: string, mint: string, amount: string) {
   const top = tx.transaction?.message?.instructions, inner = tx.meta?.innerInstructions;
   const pre = tx.meta?.preBalances, post = tx.meta?.postBalances;
@@ -1357,9 +1359,11 @@ function finalizedSaleOutput(tx: any, keys: unknown[], wallet: string, source: s
     (i.parsed?.type === "transfer" || i.parsed?.type === "transferChecked" || i.parsed?.type === "transferCheckedWithFee");
   const tokenAmount = (info: any) => info?.tokenAmount?.amount ?? info?.amount;
   const all = top.flatMap((ix, index) => [ix, ...inner.filter(g => g?.index === index && Array.isArray(g.instructions)).flatMap(g => g.instructions)]);
-  const wrappedClosesToWallet = (account: string, payment: any) => {
+  // Returns the route fees the holder paid out of the wrapped account, or null when the account is not
+  // the wallet's own wrapped-SOL account, closed to the wallet after this payment.
+  const wrappedClosesToWallet = (account: string, payment: any, route: any[]): bigint | null => {
     const index = keys.indexOf(account);
-    if (index < 1 || !known(pre[index]) || post[index] !== 0) return false;
+    if (index < 1 || !known(pre[index]) || post[index] !== 0) return null;
     const inits = all.filter(i => i?.programId === TOKEN &&
       ["initializeAccount", "initializeAccount2", "initializeAccount3"].includes(i.parsed?.type) && i.parsed.info?.account === account);
     const closes = all.filter(i => i?.programId === TOKEN && i.parsed?.type === "closeAccount" && i.parsed.info?.account === account);
@@ -1367,10 +1371,22 @@ function finalizedSaleOutput(tx: any, keys: unknown[], wallet: string, source: s
     const walletNative = pre[index] === 0 ? inits.length === 1 && inits[0].parsed.info.owner === wallet &&
       inits[0].parsed.info.mint === SOL && all.indexOf(inits[0]) < all.indexOf(payment) :
       inits.length === 0 && before?.owner === wallet && before.mint === SOL && before.programId === TOKEN;
-    return walletNative && closes.length === 1 && closes[0].parsed.info.destination === wallet &&
-      all.indexOf(payment) < all.indexOf(closes[0]) &&
-      !all.some(i => i?.programId === TOKEN && (transfersToken(i) || i.parsed?.type === "setAuthority") &&
-        (i.parsed.info?.source === account || i.parsed.info?.account === account));
+    if (!walletNative || closes.length !== 1 || closes[0].parsed.info.destination !== wallet ||
+      all.indexOf(payment) >= all.indexOf(closes[0])) return null;
+    const leaving = all.filter(i => i?.programId === TOKEN && (transfersToken(i) || i.parsed?.type === "setAuthority") &&
+      (i.parsed.info?.source === account || i.parsed.info?.account === account));
+    let fees = 0n;
+    for (const i of leaving) {
+      const info = i.parsed.info;
+      // Only a wrapped-SOL transfer the holder authorised inside the same route, after the payment
+      // and before the unwrap, counts as a route fee. Anything else leaves the proceeds unverified.
+      if (!transfersToken(i) || !route.includes(i) || info.source !== account || info.authority !== wallet ||
+        !(info.mint === undefined || info.mint === SOL) || !raw(tokenAmount(info)) || !pubkey(info.destination) ||
+        info.destination === account || all.indexOf(i) <= all.indexOf(payment) || all.indexOf(i) >= all.indexOf(closes[0]))
+        return null;
+      fees += BigInt(tokenAmount(info));
+    }
+    return fees;
   };
   const verified = [];
   for (const [index, ix] of top.entries()) {
@@ -1389,9 +1405,9 @@ function finalizedSaleOutput(tx: any, keys: unknown[], wallet: string, source: s
         pre[keys.indexOf(info.source)] > 0 && post[keys.indexOf(info.source)] > 0 && (known(info.lamports) || raw(info.lamports))) {
         payments.push(BigInt(info.lamports));
       } else if (i?.programId === TOKEN && transfersToken(i) && info?.source !== source &&
-        (info?.mint === undefined || info.mint === SOL) && raw(tokenAmount(info)) &&
-        pubkey(info?.destination) && wrappedClosesToWallet(info.destination, i)) {
-        payments.push(BigInt(tokenAmount(info)));
+        (info?.mint === undefined || info.mint === SOL) && raw(tokenAmount(info)) && pubkey(info?.destination)) {
+        const routeFees = wrappedClosesToWallet(info.destination, i, groups[0].instructions);
+        if (routeFees !== null) payments.push(BigInt(tokenAmount(info)) - routeFees);
       }
     }
     if (sold === BigInt(amount) && payments.length === 1 && payments[0] > 0n && raw(String(payments[0])))
