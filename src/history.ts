@@ -1,6 +1,7 @@
 import {SOL,USDC,TOKEN,TOKEN22,base58Width,pubkey,raw,micros} from './core.ts';
 import {Net} from './providers.ts';
 import {hasPumpInteraction,pumpAcquisition} from './pump-acquisition.ts';
+import {parseIso} from './report.ts';
 
 const JUP6='JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
 const USDC_DECIMALS=6;
@@ -66,6 +67,16 @@ export function walletTradeWindows(now=Date.now(),windows=3){
 export function walletTradeParams(range:{from:string;to:string}){
   return {from:String(Date.parse(range.from+'Z')/1000),to:String(Date.parse(range.to+'Z')/1000),per_page:'300'};
 }
+function tradeTimestamp(value:unknown):number|null{
+  if(typeof value!=='string')return null;
+  const match=/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})$/.exec(value);
+  if(!match||parseIso(match[1]+'Z')===null)return null;
+  const fraction=match[2]??'';
+  // FIFO uses integer milliseconds. Do not round a trade to a different instant.
+  if(/[1-9]/.test(fraction.slice(3)))return null;
+  const ms=Date.parse(match[1]+'.'+fraction.slice(0,3).padEnd(3,'0')+match[3]);
+  return Number.isSafeInteger(ms)?ms:null;
+}
 export function coinHistory(net:Net,wallet:string,windows=3):Promise<Awaited<ReturnType<typeof fetchCoinHistory>>> {
   return net.marketCache('wallet-history:'+wallet+':'+windows,async()=>{
     const r=await fetchCoinHistory(net,wallet,windows);
@@ -84,9 +95,15 @@ export async function fetchCoinHistory(net:Net,wallet:string,windows=3,now=Date.
       sources.push(r.url);
       if(r.status!==200||!Array.isArray(r.payload?.data)||!Object.hasOwn(r.payload?.meta??{},'next_cursor'))break;
       const from=Date.parse(range.from+'Z'),to=Date.parse(range.to+'Z')+999;
-      const attrs=r.payload.data.map((x:any)=>x?.attributes);
-      if(attrs.some((x:any)=>{const ms=Date.parse(x?.block_timestamp);return !Number.isFinite(ms)||ms<from||ms>to;}))break;
-      rows.push(...attrs);
+      const dated=[];
+      for(const row of r.payload.data){
+        const attrs=row?.attributes;
+        const ms=tradeTimestamp(attrs?.block_timestamp);
+        if(ms===null||ms<from||ms>to)break;
+        dated.push({...attrs,block_timestamp:new Date(ms).toISOString()});
+      }
+      if(dated.length!==r.payload.data.length)break;
+      rows.push(...dated);
       const next:unknown=r.payload.meta.next_cursor;
       if(next===null){complete=true;break;}
       if(typeof next!=='string'||!next||seen.has(next))break;

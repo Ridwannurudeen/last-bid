@@ -108,15 +108,16 @@ export class MarketSources{
       this.walletHistories.set(historyKey,pending);
     }
     const h=await pending;
+    if(!h.complete)return null;
     const disposalSig=r.kind==='jupiter-exit'?r.swapSignature:r.signature;
-    const otherTrades=h.trades.filter(x=>x?.tx_hash!==r.signature&&x?.tx_hash!==disposalSig);
-    if(otherTrades.some(x=>(x?.from_token_address===r.mint||x?.to_token_address===r.mint)&&
-      parseIso(x?.block_timestamp)===disposalAt))return null;
-    const priorTrades=otherTrades.filter(x=>{
-      const t=parseIso(x?.block_timestamp);
-      if(t===null||t>disposalAt)return false;
-      return true;
-    });
+    const priorTrades=[];
+    for(const trade of h.trades){
+      if(trade.tx_hash===r.signature||trade.tx_hash===disposalSig||
+        (trade.from_token_address!==r.mint&&trade.to_token_address!==r.mint))continue;
+      const at=Date.parse(trade.block_timestamp);
+      if(!Number.isSafeInteger(at)||at===disposalAt)return null;
+      if(at<disposalAt)priorTrades.push(trade);
+    }
     const rows=indexedRows({...h,trades:priorTrades},r.wallet,{mint:r.mint,decimals},BigInt(r.amount));
     const est=rows.walletEstimate;
     if(!est.costMicros||!raw(est.costMicros)||est.costMicros==='0')return null;

@@ -91,7 +91,7 @@ const costIn=(lot:Lot,currency:Currency,ratio:{usd:RefPrice;selected:RefPrice}|n
   return BigInt(lot.costMicros)*BigInt(ratio.selected.priceMicros)/BigInt(ratio.usd.priceMicros);
 };
 export function createRecord(receipt:ChainReceipt,evidenceInput:any,price:RefPrice|null,currency:Currency,
-  fx:ReadonlyMap<string,{usd:RefPrice;selected:RefPrice}>=new Map(),marketContext:any=null){
+  fx:ReadonlyMap<string,{usd:RefPrice;selected:RefPrice}>=new Map(),marketContext:any=null,evidenceUnavailable=false){
   if(!SIG.test(receipt.signature)||!EVID.test(receipt.evidenceHash)||
    ![receipt.wallet,receipt.mint,receipt.source].every(pubkey)||!parseIso(receipt.soldAt)||
    ![receipt.amount,receipt.priceLamports,receipt.feeLamports,receipt.rentRefundLamports,receipt.networkFeeLamports,receipt.slot].every(raw)||receipt.amount==='0')throw Error('Invalid finalized sale record');
@@ -125,7 +125,8 @@ export function createRecord(receipt:ChainReceipt,evidenceInput:any,price:RefPri
     tokenDecimals:decimals,tokenAmount:tokenUnits(receipt.amount,decimals),
     chainExplorerUrl:'https://explorer.solana.com/tx/'+receipt.signature+(devnet?'?cluster=devnet':''),
     evidencePath:'/api/evidence/'+receipt.evidenceHash,
-    evidence,evidenceStatus:evidence?'hash and scope verified':'missing or not verified',marketContext:devnet?null:marketContext,
+    evidence,evidenceStatus:evidence?'hash and scope verified':evidenceUnavailable?'unavailable':'missing or not verified',
+    marketContext:devnet?null:marketContext,
     prices:devnet?{sale:null,fx:[]}: {sale:price,fx:[...fx].map(([day,refs])=>({day,...refs}))},
     attribution:'Data by CoinGecko API',reference:'https://www.coingecko.com/en/api',
     notes:devnet?['TEST SETTLEMENT ONLY. Devnet SOL has no reported fiat value. This report is not a tax record.']:
@@ -134,7 +135,8 @@ export function createRecord(receipt:ChainReceipt,evidenceInput:any,price:RefPri
        'FIFO uses the available observed purchase records. Unknown basis remains blank; confirm cost, holding period, and treatment with your adviser.',
        'Gross proceeds exclude returned rent. Vault service fees and network fees are shown separately. Estimated gain/loss is before those fees.',
        ...(currency==='usd'?[]:['Historical USD basis is translated per acquisition date using matched CoinGecko SOL reference rates; it is an indicative FX conversion.']),
-       ...(!evidence?['The chain receipt is verified. The associated evidence is not available or did not match its hash and scope.']:[])],
+       ...(evidence?[]:[evidenceUnavailable?'The chain receipt is verified. The evidence archive could not be checked.':
+         'The chain receipt is verified. The associated evidence is not available or did not match its hash and scope.'])],
   };
 }
 
@@ -156,16 +158,16 @@ export function reportCsv(report:Report){
   const parts:string[]=[];
   const add=(s:string[],nums:number[]=[])=>parts.push(s.map((v,i)=>quote(v,nums.includes(i))).join(','));
   if(report.cluster==='devnet'){
-    add(['Mode','Token mint','Raw amount','Sale timestamp UTC','Price (test lamports)','Service fee (test lamports)','Allocated network fee (test lamports)','Returned rent (test lamports)','Signature','Evidence SHA-256','Note']);
+    add(['Mode','Token mint','Raw amount','Sale timestamp UTC','Price (test lamports)','Service fee (test lamports)','Allocated network fee (test lamports)','Returned rent (test lamports)','Signature','Evidence SHA-256','Note','Evidence status']);
     for(const q of report.records) {
       const r=q.receipt;
-      add(['DEVNET TEST',r.mint,r.amount,r.soldAt,r.priceLamports,r.feeLamports,r.networkFeeLamports,r.rentRefundLamports,r.signature,r.evidenceHash,q.notes[0]+packetFeeNote(r)]);
+      add(['DEVNET TEST',r.mint,r.amount,r.soldAt,r.priceLamports,r.feeLamports,r.networkFeeLamports,r.rentRefundLamports,r.signature,r.evidenceHash,q.notes[0]+packetFeeNote(r),q.evidenceStatus]);
     }
   } else {
     const c=report.currency.toUpperCase();
-    add(['Description','Date acquired (UTC)','Date sold (UTC)',`Gross proceeds (${c})`,`Observed cost basis (${c})`,`Estimated gain or loss before fees (${c})`,'Raw units','Indicative holding period',`Service fee (${c})`,`Allocated network fee (${c})`,`Rent returned, not proceeds (${c})`,'Cost source','Acquisition signature','Sale signature','Evidence SHA-256','Sale explorer','CoinGecko reference','Note']);
+    add(['Description','Date acquired (UTC)','Date sold (UTC)',`Gross proceeds (${c})`,`Observed cost basis (${c})`,`Estimated gain or loss before fees (${c})`,'Raw units','Indicative holding period',`Service fee (${c})`,`Allocated network fee (${c})`,`Rent returned, not proceeds (${c})`,'Cost source','Acquisition signature','Sale signature','Evidence SHA-256','Sale explorer','CoinGecko reference','Note','Evidence status']);
     for(const q of report.records)for(const row of q.rows) {
-      add(['Solana token '+q.receipt.mint,row.acquisitionDate??'',row.saleDate,decimal(row.grossProceedsMicros),decimal(row.costMicros),decimal(row.gainLossBeforeFeesMicros),row.amount,row.holdingPeriod??'',decimal(row.serviceFeeMicros),decimal(row.networkFeeMicros),decimal(row.rentRefundMicros),row.source??'',row.signature??'',q.signature,q.receipt.evidenceHash,q.chainExplorerUrl,q.prices.sale?.url??q.reference,q.attribution+'. '+q.notes.join(' ')+packetFeeNote(q.receipt)+' Blank means unknown.'],[3,4,5,8,9,10]);
+      add(['Solana token '+q.receipt.mint,row.acquisitionDate??'',row.saleDate,decimal(row.grossProceedsMicros),decimal(row.costMicros),decimal(row.gainLossBeforeFeesMicros),row.amount,row.holdingPeriod??'',decimal(row.serviceFeeMicros),decimal(row.networkFeeMicros),decimal(row.rentRefundMicros),row.source??'',row.signature??'',q.signature,q.receipt.evidenceHash,q.chainExplorerUrl,q.prices.sale?.url??q.reference,q.attribution+'. '+q.notes.join(' ')+packetFeeNote(q.receipt)+' Blank means unknown.',q.evidenceStatus],[3,4,5,8,9,10]);
     }
   }
   return parts.join('\r\n')+'\r\n';
@@ -180,7 +182,7 @@ export type ExitReceipt={kind:'jupiter-exit';cluster:'mainnet-beta';signature:st
   close:ExitSide&{sourceDepositLamports?:string|null};netSolChangeLamports:string;closeStatus?:'closed-by-swap';closeDestination?:string};
 export type BurnReceipt={kind:'last-bid-burn';cluster:'mainnet-beta';signature:string;wallet:string;source:string;mint:string;amount:string;decimals?:number;evidenceHash:string;depositReturnedLamports:string;burn:ExitSide;netSolChangeLamports:string};
 export type DisposalReceipt=ExitReceipt|BurnReceipt;
-export type EvidenceState='matched'|'not-found'|'not-archived';
+export type EvidenceState='matched'|'not-found'|'not-archived'|'unavailable';
 type OrderMessageState='matched'|'different'|'unbound'|'unavailable';
 const signedInt=(v:unknown)=>typeof v==='string'&&/^-?\d{1,20}$/.test(v);
 const signedOrNull=(v:unknown)=>v===null||signedInt(v);
@@ -419,7 +421,7 @@ export function exitReportPdf(report:ExitReport):Buffer{
     put('\f',0);
     const f=r.fiat,val=(x:FiatValue)=>fiatText(x,cur);
     put('DISPOSAL '+(i+1),14,true);put(r.label,9);
-    put('Wallet: '+r.wallet);put('Mint: '+r.mint);put('Token account: '+r.source);put('Raw units sold: '+r.amount);
+    put('Wallet: '+r.wallet);put('Mint: '+r.mint);put('Token account: '+r.source);put('Raw units disposed: '+r.amount);
     put('Sale signature: '+r.sale.signature,8);put('Sale explorer: '+r.explorer[0],8);put('Sale time (UTC): '+(r.sale.at??'unknown'));
     put('Sale SOL change, fee included (lamports): '+r.sale.solChangeLamports);put('Sale fee (lamports): '+r.sale.feeLamports);
     put('Other account refund (lamports): '+(r.sale.otherRefundLamports??'unknown'));

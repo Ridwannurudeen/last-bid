@@ -9,6 +9,19 @@ import type {RecordedCheck} from '../ui/model.ts';
 const read=(path:string)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const between=(text:string,from:string,to:string)=>{const a=text.indexOf(from),b=text.indexOf(to,a+from.length);assert.ok(a>=0&&b>a,from);return text.slice(a,b).replace(/^\s*\/\/.*$/gm,'');};
 
+test('the draft privacy policy discloses packet transmission, hash lookups, preparation archives and the sale index',()=>{
+  const page=read('app/privacy/page.tsx');
+  assert.ok(page.includes('<!-- DRAFT-FOR-OWNER-REVIEW -->'));
+  const section=between(page,'What goes to Last Bid','</section>');
+  const paragraphs=Array.from(section.matchAll(/<p>([^<]+)<\/p>/g),match=>match[1]);
+  assert.deepEqual(paragraphs.slice(1),[
+    'When you calculate a disposal packet, including after a wallet history search, your browser sends the selected receipt signatures, report settings and applicable saved cost basis entries to Last Bid. The server uses these to generate the packet. Downloading the calculated packet uses the copy already returned to your browser.',
+    'Last Bid briefly caches wallet checks. During that time, someone with the evidence hash may retrieve the checked wallet address, token account, mint, balance and supporting observations. The public mint feed excludes wallet and token account addresses.',
+    'When enabled, the evidence archive stores sale and burn preparation records in Upstash Redis, including public addresses and quote information. This can happen before you sign, even if you never complete the transaction. Archived records can be retrieved by their hash. Last Bid does not set an automatic expiration on these archive entries.',
+    'Last Bid may also maintain an index of finalized program sales using public transaction and account information.',
+  ]);
+});
+
 test('every page exists and the layout carries the shared header and footer',()=>{
   for(const page of ['app/page.tsx','app/check/page.tsx','app/receipts/page.tsx','app/how-it-works/page.tsx'])assert.ok(existsSync(new URL('../'+page,import.meta.url)),page);
   const layout=read('app/layout.tsx');

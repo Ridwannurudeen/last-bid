@@ -65,19 +65,28 @@ export async function archiveEvidence(evidence:unknown,cluster:Cluster,env:Env=p
   }finally{await unlink(temp).catch(()=>{});}
   return id;
 }
+export async function readArchivedEvidence(id:string,env:Env=process.env,transport=fetch,deadline?:AbortSignal) {
+  deadline?.throwIfAborted();
+  if(!validHash(id))return null;
+  // Do not substitute a local record during a production storage outage.
+  const durable=remote(env);
+  let data:unknown;
+  if(durable)data=await redisCommand(env,['GET',key(id)],transport,deadline);
+  else{
+    const dir=local(env);if(!dir)return null;
+    try{data=await readFile(join(dir,id+'.json'),{encoding:'utf8',signal:deadline});}
+    catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')data=null;else throw e;}
+  }
+  deadline?.throwIfAborted();
+  if(data===null)return null;
+  const evidence=decode(data,id);
+  if(!evidence||(!durable&&evidence.mode!=='devnet-fixture'))throw Error('Archived evidence verification failed');
+  return evidence;
+}
+
 export async function getEvidence(id:string,env:Env=process.env,transport=fetch,deadline?:AbortSignal) {
   if(deadline?.aborted||!validHash(id))return null;
-  // Do not substitute a local record during a production storage outage.
-  if(remote(env)){
-    try{
-      const data=await redisCommand(env,['GET',key(id)],transport,deadline);
-      return deadline?.aborted?null:decode(data,id);
-    }
-    catch{return null;}
-  }
-  const dir=local(env);if(!dir)return null;
-  try{
-    const j=decode(await readFile(join(dir,id+'.json'),{encoding:'utf8',signal:deadline}),id);
-    return !deadline?.aborted&&j?.mode==='devnet-fixture'?j:null;
-  }catch{return null;}
+  remote(env);
+  try{return await readArchivedEvidence(id,env,transport,deadline);}
+  catch{return null;}
 }

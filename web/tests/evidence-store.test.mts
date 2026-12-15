@@ -50,6 +50,24 @@ test('an expired request never starts an archive write or lookup',async()=>{
   await assert.rejects(archiveEvidence({...example,mode:'mainnet-readonly'},'mainnet-beta',durable,transport,expired),{name:'AbortError'});
   assert.equal(calls,0);
 });
+
+test('report archive reads distinguish a missing key from provider and integrity failures',async()=>{
+  const {readArchivedEvidence}=await import('../lib/server/evidence-store.ts');
+  const id='a'.repeat(64);
+  const absent:typeof fetch=async()=>Response.json({result:null});
+  const failure:typeof fetch=async()=>new Response(null,{status:503});
+  const corrupt:typeof fetch=async()=>Response.json({result:'{}'});
+  assert.equal(await readArchivedEvidence(id,durable,absent),null);
+  await assert.rejects(readArchivedEvidence(id,durable,failure),/provider rejected/);
+  await assert.rejects(readArchivedEvidence(id,durable,corrupt),/verification failed/);
+  await assert.rejects(readArchivedEvidence(id,durable,absent,AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('public evidence lookups still surface invalid archive configuration',async()=>{
+  const env={...durable,LAST_BID_KV_REST_URL:'https://unapproved.example'};
+  const transport:typeof fetch=async()=>assert.fail('An invalid endpoint must not be contacted.');
+  await assert.rejects(getEvidence('a'.repeat(64),env,transport),/Unapproved durable evidence endpoint/);
+});
 test('archive write and readback share the request deadline and an interrupted write can be verified later',async()=>{
   const evidence={...example,mode:'mainnet-readonly'};
   const controller=new AbortController();

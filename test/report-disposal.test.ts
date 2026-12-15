@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {exitFiat,exitReport,exitReportRecord,exitWorksheetCsv,exitWorksheetPdf} from '../src/report.ts';
+import {exitFiat,exitReport,exitReportPdf,exitReportRecord,exitWorksheetCsv,exitWorksheetPdf} from '../src/report.ts';
 import type {DisposalReceipt,ExitFiatInput} from '../src/report.ts';
 import {SOL,USDC} from '../src/core.ts';
 
@@ -41,6 +41,19 @@ test('burn worksheet identifies the combined burn and close transaction',()=>{
   const [head,row]=csvRows(exitWorksheetCsv(exitReport([record(r,input)],'usd')));
   assert.equal(row[head.indexOf('Disposal transaction')],r.signature);
   assert.equal(row[head.indexOf('Receipt transaction')],r.signature);
+});
+
+test('the comprehensive PDF labels raw units disposed for a burn and a swap with unverified proceeds',()=>{
+  const burn:DisposalReceipt={kind:'last-bid-burn',cluster:'mainnet-beta',signature:receipt.signature,wallet:receipt.wallet,
+    source:receipt.source,mint:receipt.mint,amount:receipt.amount,evidenceHash:receipt.evidenceHash,
+    depositReturnedLamports:'2039280',burn:receipt.close,netSolChangeLamports:receipt.close.solChangeLamports};
+  const burnRecord=record(burn,{...fiat,amounts:{...fiat.amounts,proceeds:'0',saleFee:'0'}});
+  const swapRecord=record(receipt,{...fiat,amounts:{...fiat.amounts,proceeds:null}});
+  for(const row of [burnRecord,swapRecord]){
+    const pdf=exitReportPdf(exitReport([row],'usd')).toString('ascii');
+    assert.match(pdf,/Raw units disposed: 1000/,row.label);
+    assert.doesNotMatch(pdf,/Raw units sold/,row.label);
+  }
 });
 
 test('duplicate disposal observations cannot inflate packet totals',()=>{

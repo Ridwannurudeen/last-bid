@@ -246,7 +246,7 @@ test('exit receipts keep archive evidence and unsupported proceeds separate acro
   assert.equal(text.slice(pointer,pointer+4),'xref');
   for(const [i,r] of j.records.entries()){
     const row=Object.fromEntries(head.map((h,k)=>[h,rows[i][k]]));
-    const fields:[string,string|null,string][]=[['Wallet',r.wallet,'Wallet'],['Mint',r.mint,'Mint'],['Token account',r.source,'Token account'],['Raw units',r.amount,'Raw units sold'],
+    const fields:[string,string|null,string][]=[['Wallet',r.wallet,'Wallet'],['Mint',r.mint,'Mint'],['Token account',r.source,'Token account'],['Raw units',r.amount,'Raw units disposed'],
       ['Sale signature',r.sale.signature,'Sale signature'],['Sale time (UTC)',r.sale.at,'Sale time (UTC)'],['Sale SOL change incl. fee (lamports)',r.sale.solChangeLamports,'Sale SOL change, fee included (lamports)'],['Sale fee (lamports)',r.sale.feeLamports,'Sale fee (lamports)'],
       ['Receipt signature',r.receipt.signature,'Receipt signature'],['Receipt time (UTC)',r.receipt.at,'Receipt time (UTC)'],['Receipt SOL change incl. fee (lamports)',r.receipt.solChangeLamports,'Receipt SOL change, fee included (lamports)'],['Receipt fee (lamports)',r.receipt.feeLamports,'Receipt fee (lamports)'],
       ['Net SOL change (lamports)',r.netSolChangeLamports,'Net SOL change across both (lamports)'],['Evidence SHA-256',r.evidenceHash,'Evidence SHA-256'],['Stored evidence copy',r.evidenceState,'Stored evidence copy']];

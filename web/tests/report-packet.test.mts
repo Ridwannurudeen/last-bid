@@ -215,7 +215,8 @@ test('50 delayed archive reads use bounded parallelism and optional archive outa
   assert.equal(new Set(evidenceSignals).size,1);
   assert.ok(evidenceSignals[0] instanceof AbortSignal);
   assert.deepEqual(body.records.map((row:{receipt:{signature:string}})=>row.receipt.signature),signatures);
-  assert.ok(body.records.every((row:{evidenceState:string})=>row.evidenceState==='not-found'));
+  assert.deepEqual(body.records.map((row:{evidenceState:string})=>row.evidenceState),
+    ['unavailable',...evidenceIds.slice(1).map(()=> 'not-found')]);
 });
 
 test('the request budget cancels optional archive reads and leaves the verified record downloadable',async t=>{
@@ -237,8 +238,64 @@ test('the request budget cancels optional archive reads and leaves the verified 
   assert.equal(cancelled,true);
   const body=await response.json();
   assert.equal(body.records[0].receipt.signature,signature);
-  assert.equal(body.records[0].evidenceState,'not-found');
+  assert.equal(body.records[0].evidenceState,'unavailable');
   assert.ok(body.downloads.csv.includes(signature));
+  assert.match(body.downloads.csv,/"Stored evidence copy",/);
+  assert.match(body.downloads.csv,/"unavailable","unbound"/);
+  assert.match(Buffer.from(body.downloads.pdf,'base64').toString('ascii'),/Stored evidence copy: unavailable/);
+});
+
+test('the optional deadline returns a packet even when an archive read ignores cancellation',{timeout:1000},async t=>{
+  const timeout=AbortSignal.timeout.bind(AbortSignal);
+  const deadline=new AbortController();
+  t.mock.method(AbortSignal,'timeout',(ms:number)=>ms===14_000?deadline.signal:timeout(ms));
+  const selected=signatures.slice(0,9);
+  let reads=0;
+  const handle=reportHandler({
+    exits:{read:async s=>({...receipt(s),evidenceHash:hash(s)}),durable:()=>true},
+    getEvidence:async()=>{
+      if(++reads===1)return null;
+      if(reads===8)setImmediate(()=>deadline.abort());
+      return new Promise<never>(()=>{});
+    },
+    newMarket:()=>Object.assign(new MarketSources(),{settle:async()=>null}),
+  });
+  const guard=new AbortController();
+  const response=await Promise.race([
+    handle(request({cluster:'mainnet-beta',signatures:selected})),
+    delay(500,null,{signal:guard.signal}),
+  ]).finally(()=>guard.abort());
+  assert.ok(response,'The report waited for a reader that ignored the deadline.');
+  assert.equal(response.status,200);
+  const {records}=await response.json();
+  assert.equal(records.length,selected.length);
+  assert.equal(records[0].evidenceState,'not-found');
+  assert.ok(records.slice(1).every((row:{evidenceState:string})=>row.evidenceState==='unavailable'));
+});
+
+test('a program receipt exports an archive failure distinctly from a successful empty lookup',async()=>{
+  const [signature,otherSignature]=signatures;
+  const chain=(value:string)=>({signature:value,cluster:'devnet' as const,wallet,mint,source:wallet,amount:'1000',
+    priceLamports:'10000',feeLamports:'0',rentRefundLamports:'0',networkFeeLamports:'5000',
+    evidenceHash:hash(value),soldAt:at,slot:'100'});
+  const handle=reportHandler({
+    confirmedReceipt:async s=>chain(s),
+    getEvidence:async id=>{
+      if(id===hash(signature))throw Error('Evidence store unavailable.');
+      return null;
+    },
+  });
+  const body={cluster:'devnet',signatures:[signature,otherSignature]};
+  const json=await handle(request(body));
+  assert.equal(json.status,200);
+  assert.deepEqual((await json.json()).records.map((row:{evidenceStatus:string})=>row.evidenceStatus),
+    ['unavailable','missing or not verified']);
+  const csv=await handle(request({...body,format:'csv'}));
+  assert.equal(csv.status,200);
+  assert.match(await csv.text(),/"Evidence status".*\r\n[^\r\n]*"unavailable"[^\r\n]*\r\n[^\r\n]*"missing or not verified"/);
+  const pdf=await handle(request({...body,format:'pdf'}));
+  assert.equal(pdf.status,200);
+  assert.match(await pdf.text(),/Evidence status: unavailable[\s\S]*Evidence status: missing or not verified/);
 });
 
 test('unknown disposal times constrain acquisitions by the receipt date, then by today',async()=>{

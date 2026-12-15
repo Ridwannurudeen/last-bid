@@ -15,8 +15,10 @@ export default function Privacy(){
     <section className="page-section" aria-labelledby="privacy-server">
       <h2 id="privacy-server">What goes to Last Bid</h2>
       <p>Last Bid receives the public wallet addresses, token account addresses and transaction signatures you use to request checks, prepare transactions or look up receipts. A wallet history search also sends the year you selected. The service may use your IP address to limit requests.</p>
-      <p>When you build or export a disposal packet, the browser sends the selected signatures, report settings and valid saved cost basis entries to the server. The report service uses the entries associated with the requested receipts to calculate and generate the packet. Those entries can appear in the downloaded file.</p>
-      <p>The service briefly caches wallet checks. Its public mint feed can show a checked token and balance size without including the wallet or token account address. When the evidence archive is enabled, Last Bid can save sale and burn preparation evidence, including public addresses and quote information, in Upstash Redis. Archived evidence can be retrieved by its hash.</p>
+      <p>When you calculate a disposal packet, including after a wallet history search, your browser sends the selected receipt signatures, report settings and applicable saved cost basis entries to Last Bid. The server uses these to generate the packet. Downloading the calculated packet uses the copy already returned to your browser.</p>
+      <p>Last Bid briefly caches wallet checks. During that time, someone with the evidence hash may retrieve the checked wallet address, token account, mint, balance and supporting observations. The public mint feed excludes wallet and token account addresses.</p>
+      <p>When enabled, the evidence archive stores sale and burn preparation records in Upstash Redis, including public addresses and quote information. This can happen before you sign, even if you never complete the transaction. Archived records can be retrieved by their hash. Last Bid does not set an automatic expiration on these archive entries.</p>
+      <p>Last Bid may also maintain an index of finalized program sales using public transaction and account information.</p>
     </section>
 
     <section className="page-section" aria-labelledby="privacy-providers">

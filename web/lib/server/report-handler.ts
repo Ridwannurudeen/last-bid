@@ -55,15 +55,21 @@ async function mapEvidence<T,U>(items:T[],read:(item:T)=>Promise<U>){
 }
 
 async function loadEvidence(ids:string[],read:ReportDeps['getEvidence'],signal:AbortSignal){
-  const results=await mapEvidence([...new Set(ids)],async id=>{
-    let stored:unknown=null;
-    if(!signal.aborted){
-      try{stored=await read(id,signal);}
-      catch{/* Optional archive data is unavailable for this record. */}
-    }
-    return [id,signal.aborted?null:stored] as const;
-  });
-  return new Map(results);
+  const unavailable={evidence:null,unavailable:true};
+  const {promise:expired,resolve}=Promise.withResolvers<typeof unavailable>();
+  const abort=()=>resolve(unavailable);
+  signal.addEventListener('abort',abort,{once:true});
+  try{
+    const results=await mapEvidence([...new Set(ids)],async id=>{
+      if(signal.aborted)return [id,unavailable] as const;
+      try{
+        const lookup=await Promise.race([expired,read(id,signal).then(evidence=>
+          signal.aborted?unavailable:{evidence,unavailable:false})]);
+        return [id,lookup] as const;
+      }catch{return [id,unavailable] as const;}
+    });
+    return new Map(results);
+  }finally{signal.removeEventListener('abort',abort);}
 }
 
 export function reportHandler(deps:ReportDeps){
@@ -131,15 +137,15 @@ return async function HANDLE(req:Request){
         }
         const evidenceSignal=AbortSignal.any([signal,AbortSignal.timeout(EVIDENCE_TIMEOUT_MS)]);
         const archive=await loadEvidence(disposals.map(r=>r.evidenceHash),deps.getEvidence,evidenceSignal);
-        const verified=await mapEvidence(disposals,r=>verifyReceiptEvidence(r,archive.get(r.evidenceHash),{
+        const verified=await mapEvidence(disposals,r=>verifyReceiptEvidence(r,archive.get(r.evidenceHash)!.evidence,{
           rpc:async(method,params)=>{
             evidenceSignal.throwIfAborted();
             return exits.rpc?.(method,params,evidenceSignal);
           },
         }));
-        let missingArchive:'not-found'|'not-archived'='not-found';
+        let missingArchive:'not-found'|'not-archived'|'unavailable'='not-found';
         try{if(!exits.durable())missingArchive='not-archived';}
-        catch{/* The archive could not be reached. */}
+        catch{missingArchive='unavailable';}
         const market=deps.newMarket?.(signal)??new MarketSources(undefined,undefined,undefined,signal);
         const records=[];
         for(const [i,r] of disposals.entries()){
@@ -148,7 +154,8 @@ return async function HANDLE(req:Request){
             userBasis:userBasisMap[r.signature]??null,
             useEstimate,
           });
-          records.push(exitReportRecord(r,evidence,evidence?'matched':missingArchive,fiat,orderMessageState));
+          const evidenceState=evidence?'matched':archive.get(r.evidenceHash)!.unavailable?'unavailable':missingArchive;
+          records.push(exitReportRecord(r,evidence,evidenceState,fiat,orderMessageState));
         }
         const report=exitReport(records,currency as Currency);
         const ext=format.endsWith('csv')?'csv':format.endsWith('pdf')?'pdf':'json';
@@ -188,9 +195,9 @@ return async function HANDLE(req:Request){
     const records=[];
     // Deterministic allocation of the bounded data call budget; do not race rows against one another.
     for(const receipt of results){
-      const rawEv=archive.get(receipt.evidenceHash);
-      const {evidence,price,fx,marketContext}=await referenceInputs(receipt,rawEv,market,currency as Currency);
-      records.push(createRecord(receipt,evidence,price,currency as Currency,fx,marketContext));
+      const lookup=archive.get(receipt.evidenceHash)!;
+      const {evidence,price,fx,marketContext}=await referenceInputs(receipt,lookup.evidence,market,currency as Currency);
+      records.push(createRecord(receipt,evidence,price,currency as Currency,fx,marketContext,lookup.unavailable));
     }
     const report:Report={schema:'last-bid-export/1',cluster,currency,records};
     const name='last-bid-'+(cluster==='devnet'?'devnet-test-receipts':'token-disposal-record');

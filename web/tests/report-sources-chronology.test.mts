@@ -38,6 +38,24 @@ test('wallet estimates query history ending at the disposal and exclude subseque
   assert.equal(Math.max(...ranges.map(url=>Number(url.searchParams.get('to')))),Date.parse(soldAt)/1000);
 });
 
+test('equivalent provider timestamps keep the same intervening disposal and replacement purchase',async()=>{
+  for(const suffix of ['.000Z','+00:00','.000000Z']){
+    const sale={...priorBuy,tx_hash:'8'.repeat(88),from_token_address:USDC,to_token_address:SOL,
+      from_token_amount:'1',to_token_amount:'0.01',block_timestamp:'2024-12-10T10:00:00'+suffix,block_number:200};
+    const replacement={...priorBuy,tx_hash:'9'.repeat(88),block_timestamp:'2024-12-20T10:00:00'+suffix,
+      volume_in_usd:'9',block_number:300};
+    assert.deepEqual(await marketHistory([priorBuy,sale,replacement]).walletEstimate(receipt,3,'usd'),
+      {usdMicros:'9000000',acquiredAt:'2024-12-20'},suffix);
+  }
+});
+
+test('trades with an impossible date, missing offset or sub-millisecond precision make the basis unknown',async()=>{
+  for(const block_timestamp of ['2024-11-31T11:00:00.000Z','2024-12-10T11:00:00','2024-12-10T11:00:00.000001Z']){
+    const undatableTrade={...priorBuy,tx_hash:'8'.repeat(88),block_timestamp};
+    assert.equal(await marketHistory([priorBuy,undatableTrade]).walletEstimate(receipt,3,'usd'),null,block_timestamp);
+  }
+});
+
 test('wallet estimate histories are scoped independently for disposals of the same wallet',async()=>{
   const requests:string[]=[];
   const market=marketHistory([priorBuy],requests);
@@ -55,10 +73,19 @@ test('an unknown disposal timestamp cannot produce an estimate or query wallet h
 });
 
 test('an independently observed same-mint trade at disposal time has unknown ordering',async()=>{
+  for(const block_timestamp of [soldAt,'2024-12-31T23:59:00+00:00','2024-12-31T23:59:00.000000Z','2025-01-01T00:59:00+01:00']){
+    const purchase={...priorBuy,tx_hash:'8'.repeat(88),block_timestamp,block_number:999};
+    assert.equal(await marketHistory([priorBuy,purchase]).walletEstimate(receipt,3,'usd'),null,block_timestamp);
+  }
   const purchase={...priorBuy,block_timestamp:soldAt,block_number:999};
-  assert.equal(await marketHistory([purchase]).walletEstimate(receipt,3,'usd'),null);
   const knownDisposal={...purchase,tx_hash:receipt.swapSignature,from_token_address:USDC,to_token_address:SOL};
   assert.deepEqual(await marketHistory([priorBuy,knownDisposal]).walletEstimate(receipt,3,'usd'),
+    {usdMicros:'2000000',acquiredAt:'2024-12-01'});
+});
+
+test('provider trades after the cutoff in the same queried second are excluded',async()=>{
+  const purchase={...priorBuy,tx_hash:'8'.repeat(88),block_timestamp:'2025-01-01T00:59:00.001000+01:00',block_number:999};
+  assert.deepEqual(await marketHistory([priorBuy,purchase]).walletEstimate(receipt,3,'usd'),
     {usdMicros:'2000000',acquiredAt:'2024-12-01'});
 });
 
