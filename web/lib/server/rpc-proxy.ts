@@ -7,7 +7,7 @@ import {boundedBody,unavailable} from './market.ts';
 import {upstreamBudget} from './upstream-budget.ts';
 
 // Browsers are refused by the public mainnet RPC, so the sale flow's own reads and sends go through here.
-const METHODS=['getGenesisHash','getLatestBlockhash','isBlockhashValid','getFeeForMessage','simulateTransaction','sendTransaction','getSignatureStatuses','getTransaction'];
+const METHODS=['getGenesisHash','getLatestBlockhash','getBlockHeight','isBlockhashValid','getFeeForMessage','simulateTransaction','sendTransaction','getSignatureStatuses','getTransaction'];
 const maxResponseBytes=1024*1024;
 
 function sameSite(req:Request,configured:string|undefined){
@@ -60,6 +60,10 @@ function permittedTransaction(params:unknown){
   }catch{return false;}
 }
 
+function permittedBlockHeight(params:unknown){
+  return Array.isArray(params)&&params.length===1&&params[0]?.commitment==='finalized'&&Object.keys(params[0]).length===1;
+}
+
 // The reclaim UI checks signed bytes and computes actual wallet deltas from this confirmed response.
 function permittedLookup(params:unknown){
   if(!Array.isArray(params)||params.length!==2)return false;
@@ -77,6 +81,7 @@ export async function rpcProxy(req:Request,rpcUrl:string,transport:typeof fetch=
   if(signal.aborted)return unavailable('RPC request expired.',504);
   if(!allowed(req,j?.method==='sendTransaction'))return Response.json({error:'Too many requests.'},{status:429});
   if(!j||typeof j.method!=='string'||!METHODS.includes(j.method))return Response.json({error:'RPC method not allowed.'},{status:400});
+  if(j.method==='getBlockHeight'&&!permittedBlockHeight(j.params))return Response.json({error:'Block height lookup not allowed.'},{status:400});
   if(j.method==='sendTransaction'&&!permittedTransaction(j.params))return Response.json({error:'Transaction not allowed.'},{status:400});
   if(j.method==='getTransaction'&&!permittedLookup(j.params))return Response.json({error:'Transaction lookup not allowed.'},{status:400});
   const admit=upstreamBudget('mainnet-beta',j.method==='sendTransaction'?'sale':'preview',env,transport);

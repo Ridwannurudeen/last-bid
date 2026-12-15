@@ -97,6 +97,18 @@ test('60 calls and 6 sends per rolling minute per IP, including simulation traff
   assert.equal((await call(read)).status,429);
 });
 
+test('block height accepts only the finalized recovery config',async()=>{
+  const {sent,call}=fixture('192.0.2.6');
+  const method='getBlockHeight',config={commitment:'finalized'};
+  for(const params of [undefined,null,config,[],[null],[{}],['finalized'],[{commitment:'confirmed'}],
+    [{commitment:'processed'}],[{...config,minContextSlot:1}],[config,config]]){
+    assert.equal((await call({method,params})).status,400);
+  }
+  assert.deepEqual(sent,[]);
+  assert.equal((await call({method,params:[config]})).status,200);
+  assert.deepEqual(sent,[method]);
+});
+
 test('reclaim can read one confirmed base64 transaction only with the exact versioned lookup options',async()=>{
   const {sent,call}=fixture('192.0.2.5');
   const signature='3'.repeat(88),options={encoding:'base64',commitment:'confirmed',maxSupportedTransactionVersion:0};
