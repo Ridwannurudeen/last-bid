@@ -16,6 +16,8 @@ const accounts = Array.from({length: 12}, (_, i) => fixtureKey(i+2)).sort();
 const target = accounts.at(-1);
 const rpc = createServer(async (req, res) => {
   const {id, method, params} = JSON.parse(await Array.fromAsync(req).then(s => Buffer.concat(s)));
+  res.setHeader('content-type','application/json');
+  if(method === 'getSignaturesForAddress')return res.end(JSON.stringify({jsonrpc:'2.0',id,result:[]}));
   assert.equal(method, 'getTokenAccountsByOwner');
   const value = params[0] === owner && params[1].programId === TOKEN ? accounts.map(pubkey => ({
     pubkey,
@@ -23,7 +25,6 @@ const rpc = createServer(async (req, res) => {
       owner,mint:USDC,state:'frozen',tokenAmount:{amount:'42',decimals:6}
     }}}}
   })) : [];
-  res.setHeader('content-type','application/json');
   res.end(JSON.stringify({jsonrpc:'2.0',id,result:{context:{slot:1},value}}));
 });
 await new Promise(resolve => rpc.listen(0,'127.0.0.1',resolve));
