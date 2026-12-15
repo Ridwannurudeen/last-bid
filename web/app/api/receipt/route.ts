@@ -1,9 +1,10 @@
 import {ReviewError,clusterOf,confirmedReceipts} from '../../../lib/server/devnet.ts';
 import {pubkey} from '../../../../src/core.ts';
+import type {EvidenceState} from '../../../../src/report.ts';
 import {unavailable} from '../../../lib/server/market.ts';
 import {exitRecord,ExitLookupError,verifyReceiptEvidence} from '../../../lib/server/exit.ts';
 import {exitDepsForSignal} from '../../../lib/server/exit-deps.ts';
-import {getEvidence,hasDurableEvidence} from '../../../lib/server/evidence-store.ts';
+import {readArchivedEvidence,hasDurableEvidence} from '../../../lib/server/evidence-store.ts';
 export const runtime='nodejs';
 export const maxDuration=30;
 const headers={'cache-control':'no-store'};
@@ -19,13 +20,13 @@ export async function GET(req:Request) {
       const signal=AbortSignal.any([req.signal,AbortSignal.timeout(25_000)]);
       const deps=exitDepsForSignal(signal);
       const record=await exitRecord(sig,deps);
-      let archiveState:'not-found'|'not-archived'='not-found',stored:unknown=null;
+      let archiveState:Exclude<EvidenceState,'matched'>='not-found',stored:unknown=null;
       try{
-        if(hasDurableEvidence())stored=await getEvidence(record.evidenceHash,undefined,undefined,signal);
+        if(hasDurableEvidence())stored=await readArchivedEvidence(record.evidenceHash,undefined,undefined,signal);
         else archiveState='not-archived';
       }catch{
         // An unavailable archive cannot erase an independently finalized record.
-        archiveState='not-found';
+        archiveState='unavailable';
       }
       const verified=await verifyReceiptEvidence(record,stored,deps);
       return Response.json({...record,...verified,evidenceState:verified.evidence?'matched':archiveState},{headers});

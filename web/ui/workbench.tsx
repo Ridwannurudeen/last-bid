@@ -1360,7 +1360,7 @@ export default function Workbench(){
       </div></section>
 
       {finishPanel}
-      {unfinished===null&&mode!=='mainnet'&&exit?.receiptConfirmed&&exit.receiptSignature&&<section className="shell finish-sale control-panel" aria-label="Completed sale receipt">
+      {unfinished===null&&mode!=='mainnet'&&exit?.receiptConfirmed&&exit.receiptSignature&&<section className="shell finish-sale control-panel" aria-label="Confirmed receipt">
         <h2>Receipt confirmed</h2><a className="primary" href={'/receipts?signature='+encodeURIComponent(exit.receiptSignature)}>Open receipt lookup</a>
       </section>}
       {showRecorded&&<section id="example" className="shell example" aria-label="Recorded example">
@@ -1402,7 +1402,7 @@ export default function Workbench(){
         {pending&&<div className="notice" role="status"><Icon name="external" size={17}/><span><a href={explorer('tx',pending.signature,pending.cluster)} target="_blank" rel="noreferrer">Check {clusterName(pending.cluster)} transaction</a>. The remaining holdings were not signed or sent. <button className="inline-btn" type="button" disabled={busy} onClick={()=>void recheck()}>Recheck finalization</button></span></div>}
         {unreviewed&&unreviewed.wallet===wallet&&unreviewed.cluster===cluster&&<div className="notice" role="status"><Icon name="info" size={17}/><span>{unreviewed.rows.length} {unreviewed.rows.length===1?'holding was':'holdings were'} not signed or sent. <button className="inline-btn" type="button" disabled={busy||!!pending||!!review} onClick={()=>void prepare(unreviewed.rows)}>Review remaining holdings with fresh evidence</button></span></div>}
         {resaleDone&&<div className="notice" role="status"><Icon name="check" size={17}/><span>Vault purchase finalized on {clusterName(resaleDone.cluster)}. <a href={explorer('tx',resaleDone.signature,resaleDone.cluster)} target="_blank" rel="noreferrer">View transaction</a>.</span></div>}
-        {mode==='mainnet'&&exit&&!rows.some(r=>r.address===exit.row.address)&&<div className="table-card"><div className="table-head"><div><h3>{exit.receiptConfirmed?'Sale receipt':'Unfinished sale'}</h3><p>Account {cut(exit.row.address)} · {cut(exit.row.mint)}</p></div></div>{exitPanel}</div>}
+        {mode==='mainnet'&&exit&&!rows.some(r=>r.address===exit.row.address)&&<div className="table-card"><div className="table-head"><div><h3>{exit.receiptConfirmed?'Receipt confirmed':'Unfinished transaction'}</h3><p>Account {cut(exit.row.address)} · {cut(exit.row.mint)}</p></div></div>{exitPanel}</div>}
         {busy&&!review&&!pending&&mode!=='address'&&<p role="status" className="loading">Checking evidence…</p>}
         {depositOwner&&<section aria-label="Token-account deposits" className="control-panel">
           {deposits?<><p><strong>{depositLine(deposits,depositRate)}</strong></p>

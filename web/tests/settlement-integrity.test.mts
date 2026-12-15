@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {PublicKey} from '@solana/web3.js';
-import {hash,SOL,TOKEN} from '../../src/core.ts';
+import {hash,SOL,stable,TOKEN} from '../../src/core.ts';
 import {exitRecord,MEMO_PROGRAM} from '../lib/server/exit.ts';
 import {reportHandler} from '../lib/server/report-handler.ts';
 import {MarketSources} from '../lib/server/report-sources.ts';
@@ -201,18 +201,32 @@ test('an out-of-range historic timestamp remains unknown without discarding supp
   assert.equal(receiptBreakdown(r).received,40000n);
 });
 
-test('the single-receipt route keeps finalized accounting when archive configuration is unavailable',async t=>{
+const archiveUrl='https://archive-fixture.upstash.io';
+const archiveEnv={LAST_BID_KV_REST_URL:archiveUrl,LAST_BID_KV_REST_TOKEN:'test'};
+for(const [label,env,archiveResult,evidenceState] of [
+  ['incomplete configuration',{LAST_BID_KV_REST_URL:archiveUrl},undefined,'unavailable'],
+  ['provider outage',archiveEnv,undefined,'unavailable'],
+  ['invalid stored copy',archiveEnv,'invalid','unavailable'],
+  ['missing stored copy',archiveEnv,null,'not-found'],
+  ['archive disabled',{},undefined,'not-archived'],
+  ['matching stored copy',archiveEnv,stable(order),'matched'],
+] as const)test(`the single-receipt route keeps finalized accounting with ${label}`,async t=>{
   const {GET}=await import('../app/api/receipt/route.ts');
   const {deps}=fixture();
-  t.mock.property(process,'env',{LAST_BID_KV_REST_URL:'https://archive-fixture.upstash.io'});
-  t.mock.method(globalThis,'fetch',async(_url:RequestInfo|URL,init?:RequestInit)=>{
-    const {method,params}=JSON.parse(String(init?.body));
-    return Response.json({result:await deps.rpc(method,params)});
+  t.mock.property(process,'env',env);
+  t.mock.method(globalThis,'fetch',async(url:RequestInfo|URL,init?:RequestInit)=>{
+    const body=JSON.parse(String(init?.body));
+    if(url===archiveUrl){
+      assert.deepEqual(body,['GET','last-bid:v1:evidence:'+hash(order)]);
+      return archiveResult===undefined?new Response(null,{status:503}):Response.json({result:archiveResult});
+    }
+    return Response.json({result:await deps.rpc(body.method,body.params)});
   });
   const response=await GET(new Request(`https://lastbid.example/api/receipt?cluster=mainnet-beta&signature=${receiptSignature}`));
   assert.equal(response.status,200);
   const body=await response.json();
-  assert.equal(body.evidenceState,'not-found');
+  assert.equal(body.evidenceState,evidenceState);
+  assert.deepEqual(body.evidence,evidenceState==='matched'?order:null);
   assert.equal(body.orderMessageState,'unbound');
   assert.equal(body.swap.proceedsLamports,'40000');
   assert.equal(body.netSolChangeLamports,'2069251');

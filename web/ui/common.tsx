@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import type {ReactNode} from 'react';
+import type {EvidenceState} from '../../src/report.ts';
 import {Icon} from './icons';
 import {cut,units,sols,explorer} from './model';
 import {isWalletCancel,receiptBreakdown,receiptLines,receiptFile} from './journey';
@@ -17,8 +18,13 @@ export const sig=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 export const signedSols=(x:bigint|string)=>BigInt(x)>0n?'+'+sols(x):sols(x);
 export const utc=(at:string|null|undefined)=>at?at.slice(0,16).replace('T',' ')+' UTC':'time unknown';
 export const dollars=(x:string|null|undefined)=>{const n=Number(x);return x==null||!Number.isFinite(n)?'unknown':n===0?'$0':n<0.01?'<$0.01':'$'+n.toLocaleString('en-US',{maximumFractionDigits:2});};
-export type ExitRecord=ExitRecordData&{evidence:Record<string,unknown>|null;evidenceState:'matched'|'not-found'|'not-archived'};
-export type BurnRecord=BurnRecordData&{evidence:Record<string,unknown>|null;evidenceState:'matched'|'not-found'|'not-archived'};
+export type ExitRecord=ExitRecordData&{evidence:Record<string,unknown>|null;evidenceState:EvidenceState};
+export type BurnRecord=BurnRecordData&{evidence:Record<string,unknown>|null;evidenceState:EvidenceState};
+const archiveNotice:Record<Exclude<EvidenceState,'matched'>,string>={
+  'not-found':'No stored copy was found.',
+  'not-archived':'This server does not archive evidence.',
+  unavailable:'The stored evidence could not be checked.',
+};
 export function BurnReceiptView({r,evidenceOk,href}:{r:BurnRecord;evidenceOk:boolean|null;href:(format:'csv'|'pdf'|'json'|'8949-csv'|'8949-pdf')=>string}){
   return <div className="receipt-view" role="region" aria-label="Burn receipt">
     <p className="receipt-state"><Icon name="check" size={18}/> <strong>Burn and close confirmed</strong></p>
@@ -29,7 +35,7 @@ export function BurnReceiptView({r,evidenceOk,href}:{r:BurnRecord;evidenceOk:boo
       <div><dt>Account deposit returned</dt><dd>{sols(r.depositReturnedLamports)}</dd></div>
       <div className="net"><dt>Total wallet change</dt><dd>{signedSols(r.netSolChangeLamports)}</dd></div>
     </dl>
-    <p className="hash">Evidence hash in the memo: {r.evidenceHash}. {evidenceOk===true?<>It matches the <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">stored pre-burn evidence</a>.</>:evidenceOk===false?'The stored evidence does not match this hash.':r.evidenceState==='not-found'?'No stored copy was found, or storage could not be reached.':'This server does not archive evidence.'}</p>
+    <p className="hash">Evidence hash in the memo: {r.evidenceHash}. {evidenceOk===true?<>It matches the <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">stored pre-burn evidence</a>.</>:evidenceOk===false?'The stored evidence does not match this hash.':r.evidenceState==='matched'?null:archiveNotice[r.evidenceState]}</p>
     <p>Confirmed on Solana. <a href={explorer('tx',r.signature,'mainnet-beta')} target="_blank" rel="noreferrer">View burn transaction <Icon name="external" size={12}/></a></p>
     <div className="report-actions"><a className="secondary" href={href('csv')} download>Disposal CSV</a><a className="secondary" href={href('pdf')} download>Disposal PDF</a><a className="secondary" href={href('8949-csv')} download>Form 8949-style CSV</a><a className="secondary" href={href('8949-pdf')} download>Form 8949-style PDF</a><a className="secondary" href={href('json')} target="_blank" rel="noreferrer">Evidence JSON</a></div>
   </div>;
@@ -46,7 +52,7 @@ export function ExitRecordView({r,evidenceOk,href}:{r:ExitRecord;evidenceOk:bool
       <div><dt>Receipt, {utc(r.close.at)}: {closedBySwap?'wallet SOL change, fee included':'wallet SOL change before its fee'}</dt><dd>{signedSols(closedBySwap?r.close.solChangeLamports:receiptBeforeFee)}</dd></div><div><dt>Receipt fee</dt><dd>{sols(r.close.feeLamports)}</dd></div>
       <div className="net"><dt>Net change in the wallet across both</dt><dd>{signedSols(r.netSolChangeLamports)}</dd></div></dl>
     <p className="fine">These amounts show how the wallet&apos;s SOL balance changed in the swap and receipt.</p>
-    <p className="hash">Evidence hash in the memo: {r.evidenceHash}. {evidenceOk===true?<>It matches the <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">stored pre-sale evidence</a>.</>:evidenceOk===false?'The stored evidence does not match this hash.':r.evidenceState==='not-found'?'No stored copy was found, or storage could not be reached. Compare it with the evidence JSON saved before the sale.':'This server does not archive evidence. Compare it with the evidence JSON saved before the sale.'}</p>
+    <p className="hash">Evidence hash in the memo: {r.evidenceHash}. {evidenceOk===true?<>It matches the <a href={'/api/evidence/'+r.evidenceHash} target="_blank" rel="noreferrer">stored pre-sale evidence</a>.</>:evidenceOk===false?'The stored evidence does not match this hash.':r.evidenceState==='matched'?null:archiveNotice[r.evidenceState]+' Compare it with the evidence JSON saved before the sale.'}</p>
     <p><a href={explorer('tx',r.swapSignature,'mainnet-beta')} target="_blank" rel="noreferrer">Swap transaction <Icon name="external" size={12}/></a> · <a href={explorer('tx',r.signature,'mainnet-beta')} target="_blank" rel="noreferrer">Receipt transaction <Icon name="external" size={12}/></a></p>
     <div className="report-actions"><a className="secondary" href={href('csv')} download>Exit record CSV</a><a className="secondary" href={href('pdf')} download>Exit record PDF</a><a className="secondary" href={href('json')} target="_blank" rel="noreferrer">Exit record JSON</a></div>
   </div>;

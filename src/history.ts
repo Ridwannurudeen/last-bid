@@ -143,9 +143,10 @@ export function purchasedMints(trades:readonly any[],wallet:string){
 }
 type IndexedAcquisition={signature:string;slot:number;blockTime:number;amount:string;usdMicros:string|null;paidMint:string};
 export type IndexedPurchase=IndexedAcquisition&{usdMicros:string};
-export function indexedRows(h:Awaited<ReturnType<typeof coinHistory>>,wallet:string,a:any,walletAmount:bigint|null=BigInt(a.amount)) {
+export function indexedRows(h:Awaited<ReturnType<typeof coinHistory>>,wallet:string,a:any,walletAmount:bigint|null=BigInt(a.amount),
+  finalizedOutflows:Pick<Trade,'signature'|'ts'|'delta'>[]=[]) {
   const relevant=h.trades.filter(x=>x&& (x.from_token_address===a.mint||x.to_token_address===a.mint));
-  const events:Trade[]=[];const buys:string[]=[];
+  const events:Trade[]=finalizedOutflows.map(event=>({...event,usd:null,source:'finalized_receipt'}));const buys:string[]=[];
   const candidates:IndexedPurchase[]=[];
   const displayCandidates:(IndexedAcquisition&{paidAmount:string})[]=[];
   const counts=new Map<string,number>();

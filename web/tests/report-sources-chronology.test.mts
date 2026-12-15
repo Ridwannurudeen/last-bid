@@ -14,6 +14,7 @@ const receipt:DisposalReceipt={kind:'jupiter-exit',cluster:'mainnet-beta',signat
 const priorBuy={tx_hash:'7'.repeat(88),tx_from_address:wallet,from_token_address:SOL,to_token_address:USDC,
   from_token_amount:'0.01',to_token_amount:'1',block_timestamp:'2024-12-01T10:00:00.000Z',block_number:100,
   is_anomalous:false,volume_in_usd:'2'};
+const priorEstimate={usdMicros:'2000000',acquiredAt:'2024-12-01',allocations:[{signature:priorBuy.tx_hash,amount:'1000'}]};
 
 function marketHistory(trades:typeof priorBuy[],requests:string[]=[]){
   return new MarketSources('fixture-key',async url=>{
@@ -32,7 +33,7 @@ test('wallet estimates query history ending at the disposal and exclude subseque
   const requests:string[]=[];
   const laterBuy={...priorBuy,tx_hash:'8'.repeat(88),block_timestamp:'2025-01-01T00:00:00.000Z',volume_in_usd:'90'};
   const market=marketHistory([priorBuy,laterBuy],requests);
-  assert.deepEqual(await market.walletEstimate(receipt,3,'usd'),{usdMicros:'2000000',acquiredAt:'2024-12-01'});
+  assert.deepEqual(await market.walletEstimate(receipt,3,'usd'),priorEstimate);
   const ranges=requests.filter(url=>url.includes('/trades')).map(url=>new URL(url));
   assert.equal(ranges.length,3);
   assert.equal(Math.max(...ranges.map(url=>Number(url.searchParams.get('to')))),Date.parse(soldAt)/1000);
@@ -45,7 +46,7 @@ test('equivalent provider timestamps keep the same intervening disposal and repl
     const replacement={...priorBuy,tx_hash:'9'.repeat(88),block_timestamp:'2024-12-20T10:00:00'+suffix,
       volume_in_usd:'9',block_number:300};
     assert.deepEqual(await marketHistory([priorBuy,sale,replacement]).walletEstimate(receipt,3,'usd'),
-      {usdMicros:'9000000',acquiredAt:'2024-12-20'},suffix);
+      {usdMicros:'9000000',acquiredAt:'2024-12-20',allocations:[{signature:replacement.tx_hash,amount:'1000'}]},suffix);
   }
 });
 
@@ -80,13 +81,13 @@ test('an independently observed same-mint trade at disposal time has unknown ord
   const purchase={...priorBuy,block_timestamp:soldAt,block_number:999};
   const knownDisposal={...purchase,tx_hash:receipt.swapSignature,from_token_address:USDC,to_token_address:SOL};
   assert.deepEqual(await marketHistory([priorBuy,knownDisposal]).walletEstimate(receipt,3,'usd'),
-    {usdMicros:'2000000',acquiredAt:'2024-12-01'});
+    priorEstimate);
 });
 
 test('provider trades after the cutoff in the same queried second are excluded',async()=>{
   const purchase={...priorBuy,tx_hash:'8'.repeat(88),block_timestamp:'2025-01-01T00:59:00.001000+01:00',block_number:999};
   assert.deepEqual(await marketHistory([priorBuy,purchase]).walletEstimate(receipt,3,'usd'),
-    {usdMicros:'2000000',acquiredAt:'2024-12-01'});
+    priorEstimate);
 });
 
 test('stored lotDates cannot hide subsequent purchases behind an earlier acquisition summary',()=>{

@@ -61,7 +61,8 @@ const basisCell=(packet,amount)=>packet.getByRole('cell').and(packet.locator('[d
   .filter({hasText:new RegExp('^'+RegExp.escape(amount)+'$')});
 
 async function checkIncompleteHistory(browser){
-  const {context,page}=await setup(browser,375,'2026-01-02',incompleteHistory);
+  const {context,page,requests}=await setup(browser,375,'2026-01-02',incompleteHistory);
+  const {signatures:discoveredSignatures,...expectedHistory}=incompleteHistory;
   try{
     const packet=page.locator('#year-end-packet');
     const address=packet.getByRole('textbox',{name:'Wallet address'});
@@ -71,6 +72,9 @@ async function checkIncompleteHistory(browser){
     await year.fill('2026');
     await findYear(packet).click();
     await packet.getByText('1 disposal record · USD',{exact:true}).waitFor();
+    assert.deepEqual(requests[1].body.signatures,discoveredSignatures);
+    assert.deepEqual(requests[1].body.walletHistory,expectedHistory);
+    assert.deepEqual(requests[1].body.userBasis,[{micros:'1250000',currency:'usd',acquiredAt:'2026-01-02'}]);
     assert.match(await packet.innerText(),/More wallet history was unavailable/);
     assert.match(await packet.innerText(),new RegExp(b));
     assert.match(await packet.innerText(),/disposal time.*unavailable/i);
@@ -83,9 +87,22 @@ async function checkIncompleteHistory(browser){
     }
     await packet.getByRole('combobox',{name:'Currency',exact:true}).selectOption('eur');
     await packet.getByText('1 disposal record · EUR',{exact:true}).waitFor();
+    assert.deepEqual(requests[2].body.walletHistory,expectedHistory);
     assert.match(await packet.innerText(),/More wallet history was unavailable/);
     assert.match(await packet.innerText(),new RegExp(b));
     assert.ok(await downloadJson(packet).isEnabled());
+    const pending=page.waitForEvent('download');
+    await downloadJson(packet).click();
+    const downloaded=await pending;
+    assert.deepEqual(JSON.parse(await readFile(await downloaded.path(),'utf8')).walletHistory,expectedHistory);
+
+    await signatures.fill(b);
+    await packet.getByRole('button',{name:'Build disposal packet'}).click();
+    await packet.getByText('1 disposal record · EUR',{exact:true}).waitFor();
+    assert.deepEqual(requests[3].body.signatures,[b]);
+    assert.equal(Object.hasOwn(requests[3].body,'walletHistory'),false);
+    await findYear(packet).click();
+    await packet.getByText('1 disposal record · EUR',{exact:true}).waitFor();
 
     await year.fill('2027');
     assert.equal(await downloadJson(packet).count(),0);

@@ -186,7 +186,7 @@ export type EvidenceState='matched'|'not-found'|'not-archived'|'unavailable';
 type OrderMessageState='matched'|'different'|'unbound'|'unavailable';
 const signedInt=(v:unknown)=>typeof v==='string'&&/^-?\d{1,20}$/.test(v);
 const signedOrNull=(v:unknown)=>v===null||signedInt(v);
-export const DISPOSAL_STATEMENT='Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.';
+export const DISPOSAL_STATEMENT='Verifiable on-chain records with disposal dates when available. Share them with your tax adviser. Not tax advice.';
 export const WORKSHEET_STATEMENT='Worksheet for your tax adviser. Not a filed form. Not tax advice.';
 export const WORKSHEET_JURISDICTION='US-style layout (Form 8949-style columns); rules and layouts in other countries may differ.';
 export const PRICE_ATTRIBUTION='Price data by CoinGecko API';
@@ -344,8 +344,10 @@ function exitTotals(records:ExitReportRecord[]):ExitTotals{
     otherDeposit:column(records.map(r=>r.fiat.values.otherDeposit)),unattributed:column(records.map(r=>r.fiat.values.unattributed)),
     deposit:column(records.map(r=>r.fiat.values.deposit)),proceedsWithDeposit:together.length?column(together.map(r=>r.fiat.values.proceedsWithDeposit)):null};
 }
-export type ExitReport={schema:'last-bid-exit-export/1';cluster:'mainnet-beta';currency:Currency;statement:string;attribution:string;records:ExitReportRecord[];totals:ExitTotals};
-export function exitReport(records:ExitReportRecord[],currency:Currency):ExitReport{
+export type WalletHistoryCoverage={wallet:string;year:number;scannedSignatures:number;pagesScanned:number;truncated:boolean;
+  truncatedReason:string|null;unresolvedCandidates:{signature:string;reason:'unavailable'|'missing-disposal-time'}[]};
+export type ExitReport={schema:'last-bid-exit-export/1';cluster:'mainnet-beta';currency:Currency;statement:string;attribution:string;records:ExitReportRecord[];totals:ExitTotals;walletHistory?:WalletHistoryCoverage};
+export function exitReport(records:ExitReportRecord[],currency:Currency,walletHistory?:WalletHistoryCoverage):ExitReport{
   const unique=new Map<string,ExitReportRecord>();
   for(const record of records){
     const key=record.cluster+':'+record.sale.signature;
@@ -354,7 +356,20 @@ export function exitReport(records:ExitReportRecord[],currency:Currency):ExitRep
     unique.set(key,record);
   }
   records=[...unique.values()];
-  return {schema:'last-bid-exit-export/1',cluster:'mainnet-beta',currency,statement:DISPOSAL_STATEMENT,attribution:PRICE_ATTRIBUTION,records,totals:exitTotals(records)};
+  return {schema:'last-bid-exit-export/1',cluster:'mainnet-beta',currency,statement:DISPOSAL_STATEMENT,attribution:PRICE_ATTRIBUTION,records,totals:exitTotals(records),
+    ...(walletHistory?{walletHistory}:{})};
+}
+function walletHistoryNotes(coverage:WalletHistoryCoverage|undefined,records:number):string[]{
+  if(!coverage)return [];
+  return [
+    `Wallet history search in this session. Wallet ${coverage.wallet}, disposal year ${coverage.year}.`,
+    `Scanned ${coverage.scannedSignatures} finalized transactions across ${coverage.pagesScanned} pages. This packet includes ${records} receipts.`,
+    ...(coverage.truncated?[coverage.truncatedReason||'Search coverage is incomplete. Some records may be missing.']:[]),
+    ...coverage.unresolvedCandidates.flatMap(({signature,reason})=>[
+      reason==='missing-disposal-time'?'Unresolved receipt. Disposal time unavailable.':'Unresolved receipt. Verification unavailable.',
+      signature,
+    ]),
+  ];
 }
 const fiatText=(v:FiatValue,cur:string)=>v.lamports===null?'unknown':v.valueMicros===null?'price unavailable':decimal(v.valueMicros)+' '+cur;
 const colText=(c:Column,cur:string)=>c.valueMicros===null?'incomplete: an amount or price is unavailable':decimal(c.valueMicros)+' '+cur;
@@ -395,7 +410,8 @@ export function exitReportCsv(report:ExitReport){
     {h:`Cost basis (${cur})`,num:true,row:r=>decimal(r.fiat.basis.valueMicros)},{h:'Cost basis status',row:r=>r.fiat.basis.status},{h:'Cost basis acquisition date (UTC)',row:r=>r.fiat.basis.acquiredAt??''},{h:'Cost basis acquisition signature',row:r=>r.fiat.basis.signature??''},
     {h:`Gain or loss before fees (${cur})`,num:true,row:r=>decimal(r.fiat.gainLossBeforeFeesMicros)},
     {h:'Note',row:r=>r.notes.join(' ')+' Price unavailable or unknown means blank. Blank means unknown.',
-      total:t=>report.statement+' A total is left blank when any record lacks an amount or a price'+([t.proceeds,t.fees,t.deposit,t.otherDeposit,t.unattributed].every(c=>c.complete)?'; none was missing here.':'; at least one was missing here.')},
+      total:t=>[report.statement,'A total is left blank when any record lacks an amount or a price'+([t.proceeds,t.fees,t.deposit,t.otherDeposit,t.unattributed].every(c=>c.complete)?'; none was missing here.':'; at least one was missing here.'),
+        ...walletHistoryNotes(report.walletHistory,t.records)].join(' ')},
   ];
   const line=(f:(c:Col)=>string)=>cols.map(c=>quote(f(c),c.num)).join(',');
   const parts=[line(c=>c.h)];
@@ -416,6 +432,7 @@ export function exitReportPdf(report:ExitReport):Buffer{
     if(rest)lines.push([rest,size,bold]);
   };
   put(report.statement,10,true);put(report.attribution+' ('+PRICE_REFERENCE+'). Amounts in '+cur+'.',9);put('',6);
+  for(const note of walletHistoryNotes(report.walletHistory,report.records.length))put(note,9);
   for(const [i,r] of report.records.entries()){
     // A form feed starts a new page when the whole record would not fit.
     put('\f',0);
@@ -515,7 +532,8 @@ export function exitWorksheetCsv(report:ExitReport){
     {h:'Price data',row:()=>report.attribution,total:()=>report.attribution},
     {h:'CoinGecko reference',row:()=>PRICE_REFERENCE,total:()=>PRICE_REFERENCE},
     {h:'Note',row:()=>WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION+' '+HISTORICAL_PRICE_NOTE+' '+WORKSHEET_DETAIL_NOTE,
-      total:()=>WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION+' '+HISTORICAL_PRICE_NOTE+' '+WORKSHEET_DETAIL_NOTE},
+      total:()=>[WORKSHEET_STATEMENT,WORKSHEET_JURISDICTION,HISTORICAL_PRICE_NOTE,WORKSHEET_DETAIL_NOTE,
+        ...walletHistoryNotes(report.walletHistory,report.records.length)].join(' ')},
   ];
   const line=(f:(c:Col)=>string)=>cols.map(c=>quote(f(c),c.num)).join(',');
   const parts=[line(c=>c.h)];
@@ -540,6 +558,7 @@ export function exitWorksheetPdf(report:ExitReport):Buffer{
   put(PRICE_REFERENCE,8);
   put(HISTORICAL_PRICE_NOTE,8);
   put(WORKSHEET_DETAIL_NOTE,8);
+  for(const note of walletHistoryNotes(report.walletHistory,report.records.length))put(note,9);
   put('',6);
   let totalBasis=0n,basisComplete=true,totalGain=0n,gainComplete=true;
   for(const [i,r] of report.records.entries()){

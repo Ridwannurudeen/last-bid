@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {PublicKey,TransactionMessage,VersionedTransaction} from '@solana/web3.js';
-import {hash} from '../../src/core.ts';
+import {hash,USDC} from '../../src/core.ts';
 import {reportHandler} from '../lib/server/report-handler.ts';
 import {MarketSources} from '../lib/server/report-sources.ts';
 import {boundedBody} from '../lib/server/market.ts';
-import type {ExitReceipt} from '../../src/report.ts';
+import type {BurnReceipt,ExitReceipt} from '../../src/report.ts';
 
 const wallet='11111111111111111111111111111111';
 const mint='So11111111111111111111111111111111111111112';
@@ -35,6 +35,135 @@ const request=(body:unknown)=>new Request('http://localhost/api/report',{
   method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),
 });
 const formats=['json','csv','pdf','8949-csv','8949-pdf'] as const;
+
+function historicalBurns({independent=false,confirmed=false,replacement}: {
+  independent?:boolean;confirmed?:boolean;replacement?:'indexed burn'|'unindexed burn';
+}={}){
+  const purchase={tx_hash:signature(3),tx_from_address:wallet,from_token_address:USDC,to_token_address:mint,
+    from_token_amount:'2',to_token_amount:'1',block_timestamp:'2024-01-01T12:00:00.000Z',
+    block_number:100,is_anomalous:false,volume_in_usd:'2'};
+  const trades=[purchase,
+    {...purchase,tx_hash:signature(4),
+      from_token_amount:'9',block_timestamp:'2024-12-01T12:00:00.000Z',block_number:200,volume_in_usd:'9'}];
+  const burns:BurnReceipt[]=[independent?'2024-01-10':'2024-12-10','2024-12-20'].map((date,i)=>({
+    kind:'last-bid-burn',cluster:'mainnet-beta',signature:signatures[i],wallet,mint,source:i===0?wallet:mint,
+    amount:'1000',decimals:3,evidenceHash:hash(signatures[i]),depositReturnedLamports:'2039280',netSolChangeLamports:'2034280',
+    burn:{at:date+'T12:00:00.000Z',feeLamports:'5000',solChangeLamports:'2034280'},
+  }));
+  if(replacement){
+    trades.push({...purchase,tx_hash:signature(5),block_timestamp:'2024-12-15T12:00:00.000Z',
+      block_number:400,from_token_amount:'7',volume_in_usd:'7'});
+    if(replacement==='indexed burn')trades.push({...purchase,tx_hash:burns[0].signature,
+      from_token_address:mint,to_token_address:USDC,from_token_amount:'1',block_timestamp:burns[0].burn.at!,block_number:300});
+  }
+  const order={schema:'last-bid-burn/1',mode:'mainnet-readonly',wallet,mint,source:burns[1].source,amount:burns[1].amount,
+    costBasis:{confirmedPurchase:{sourceAccount:burns[1].source,amount:burns[1].amount,usdMicros:'9000000',signature:trades[1].tx_hash}}};
+  if(confirmed)burns[1].evidenceHash=hash(order);
+  return reportHandler({getEvidence:async id=>confirmed&&id===burns[1].evidenceHash?order:null,
+    exits:{read:async s=>burns.find(r=>r.signature===s)!,durable:()=>confirmed},
+    newMarket:()=>new MarketSources('fixture-key',async url=>{
+      const u=new URL(url);
+      if(u.pathname.endsWith('/trades')){
+        const from=Number(u.searchParams.get('from'))*1000,to=Number(u.searchParams.get('to'))*1000+999;
+        const rows=trades.filter(x=>{const at=Date.parse(x.block_timestamp);return at>=from&&at<=to;});
+        return Response.json({data:rows.map(attributes=>({attributes})),meta:{next_cursor:null}});
+      }
+      return Response.json({});
+    },async()=>true),
+  });
+}
+
+for(const reverse of [false,true]){
+  test(`a single observed purchase cannot supply two burns (${reverse?'reversed':'original'} order)`,async()=>{
+    const selected=signatures.slice(0,2);
+    if(reverse)selected.reverse();
+    const response=await historicalBurns()(request({cluster:'mainnet-beta',signatures:selected,useEstimate:true,includeDownloads:true}));
+    assert.equal(response.status,200);
+    const {records,downloads}=await response.json();
+    assert.deepEqual(records.map((row:{receipt:{signature:string}})=>row.receipt.signature),selected);
+    const early=records[reverse?1:0].fiat,late=records[reverse?0:1].fiat;
+    assert.equal(early.basis.valueMicros,'9000000');
+    assert.equal(early.basis.acquiredAt,'2024-12-01');
+    assert.equal(early.gainLossBeforeFeesMicros,'-9000000');
+    assert.equal(late.basis.status,'unknown');
+    assert.equal(late.basis.valueMicros,null);
+    assert.equal(late.gainLossBeforeFeesMicros,null);
+    assert.match(downloads['8949-csv'],/"TOTAL \(2 disposals\)","","","0\.000000","","","",/);
+    const pdf=Buffer.from(downloads['8949-pdf'],'base64').toString('ascii');
+    assert.match(pdf,/Cost or other basis: incomplete/);
+    assert.match(pdf,/Gain or .* before fees: incomplete/);
+  });
+}
+
+test('distinct purchases from non-overlapping wallet histories retain both estimates',async()=>{
+  const response=await historicalBurns({independent:true})(request({cluster:'mainnet-beta',signatures:signatures.slice(0,2),useEstimate:true,includeDownloads:true}));
+  assert.equal(response.status,200);
+  const {records,downloads}=await response.json();
+  assert.equal(records[0].fiat.basis.valueMicros,'2000000');
+  assert.equal(records[1].fiat.basis.valueMicros,'9000000');
+  assert.match(downloads['8949-csv'],/"TOTAL \(2 disposals\)","","","0\.000000","11\.000000","","-11\.000000",/);
+  const pdf=Buffer.from(downloads['8949-pdf'],'base64').toString('ascii');
+  assert.match(pdf,/Cost or other basis: 11\.000000 USD/);
+  assert.match(pdf,/Gain or .* before fees: -11\.000000 USD/);
+});
+
+test('an earlier receipt consumes basis once whether or not the provider saw it',async()=>{
+  for(const replacement of ['indexed burn','unindexed burn'] as const){
+    const response=await historicalBurns({replacement})(request({
+      cluster:'mainnet-beta',signatures:signatures.slice(0,2),useEstimate:true,
+    }));
+    assert.equal(response.status,200);
+    const {records}=await response.json();
+    assert.equal(records[0].fiat.basis.valueMicros,'9000000',replacement);
+    assert.equal(records[1].fiat.basis.valueMicros,'7000000',replacement);
+  }
+});
+
+test('entered and confirmed basis keep priority in a packet with overlapping purchase history',async()=>{
+  const selected=signatures.slice(0,2);
+  const body={cluster:'mainnet-beta',signatures:selected,useEstimate:true};
+  const entered={micros:'2000000',currency:'usd',acquiredAt:'2024-01-01'};
+  for(const [options,userBasis,expected] of [
+    [{},{[selected[0]]:entered},['entered by you','unknown']],
+    [{confirmed:true},{[selected[1]]:entered},['unknown','confirmed']],
+  ] as const){
+    const response=await historicalBurns(options)(request({...body,userBasis}));
+    assert.equal(response.status,200);
+    const {records}=await response.json();
+    assert.deepEqual(records.map((r:{fiat:{basis:{status:string}}})=>r.fiat.basis.status),expected);
+  }
+  const response=await historicalBurns()(request({...body,useEstimate:false}));
+  assert.equal(response.status,200);
+  const {records}=await response.json();
+  assert.ok(records.every((r:{fiat:{basis:{valueMicros:null}}})=>r.fiat.basis.valueMicros===null));
+});
+
+test('a full wallet-year packet keeps incomplete search coverage in every download',async()=>{
+  const walletHistory={wallet,year:2026,scannedSignatures:10_000,pagesScanned:10,truncated:true,
+    truncatedReason:'Stopped at 50 records (the packet limit). Export these or paste remaining signatures manually. 50 receipt candidates could not be verified for this year.',
+    unresolvedCandidates:signatures.map(s=>({signature:'4'+s.slice(1),reason:'missing-disposal-time'}))};
+  const body={...specs,userBasis:signatures.map(()=>maxBasis),walletHistory,includeDownloads:true};
+  assert.ok(Buffer.byteLength(JSON.stringify(body))<=16*1024);
+  const handle=handler();
+  const response=await handle(request(body));
+  assert.equal(response.status,200);
+  const {records,downloads,walletHistory:coverage}=await response.json();
+  assert.deepEqual(coverage,walletHistory);
+  assert.ok(records.every((row:{fiat:{basis:{valueMicros:string}}})=>row.fiat.basis.valueMicros===maxBasis.micros));
+  for(const format of formats.filter(f=>f!=='json')){
+    const content=format.endsWith('pdf')?Buffer.from(downloads[format],'base64').toString('ascii'):downloads[format];
+    assert.match(content,/Wallet history search/);
+    assert.match(content,/Stopped at 50 records/);
+    for(const {signature} of walletHistory.unresolvedCandidates)assert.ok(content.includes(signature),format);
+    assert.match(content,/disposal time unavailable/i);
+  }
+  for(const format of formats){
+    const standalone=await handle(request({...body,includeDownloads:false,format}));
+    assert.equal(standalone.status,200,format);
+    if(format==='json')assert.deepEqual((await standalone.json()).walletHistory,walletHistory);
+    else assert.equal(await standalone.text(),format.endsWith('pdf')?Buffer.from(downloads[format],'base64').toString('ascii'):downloads[format]);
+  }
+});
 
 test('report builds and downloads 50 distinct valid maximum-length records with entered basis in all formats',async()=>{
   const handle=handler();
@@ -316,6 +445,7 @@ test('unknown disposal times constrain acquisitions by the receipt date, then by
         assert.equal(data.records[0].sale.at,null);
         assert.equal(data.records[0].receipt.at,receiptAt);
         assert.equal(data.records[0].fiat.basis.acquiredAt,acquiredAt);
+        assert.match(data.statement,/disposal dates when available/i);
       }
     }
   }

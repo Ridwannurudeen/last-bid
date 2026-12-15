@@ -1,7 +1,7 @@
 import {MarketSources,referenceInputs} from './report-sources.ts';
-import {exitFiatInput} from './exit-fiat.ts';
+import {confirmedBasis,exitFiatInput} from './exit-fiat.ts';
 import {createRecord,exitReport,exitReportCsv,exitReportPdf,exitReportRecord,exitWorksheetCsv,exitWorksheetPdf,parseIso,reportCsv,validAcquisitionDate} from '../../../src/report.ts';
-import type {ChainReceipt,Currency,DisposalReceipt,Report,ReportCluster,UserBasisInput} from '../../../src/report.ts';
+import type {ChainReceipt,Currency,DisposalReceipt,Report,ReportCluster,UserBasisInput,WalletHistoryCoverage} from '../../../src/report.ts';
 import {pubkey,raw} from '../../../src/core.ts';
 import {ExitLookupError,verifyReceiptEvidence} from './exit.ts';
 import {reportPdf} from '../../../src/report-pdf.ts';
@@ -10,7 +10,7 @@ import {boundedBody} from './market.ts';
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff'};
 const SIG=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 export const MAX_PACKET_SIGNATURES=50;
-// Includes 50 88-character signatures and their 50 basis entries with 20-digit amounts.
+// Includes 50 88-character signatures, their basis entries and a wallet history summary.
 const REPORT_BODY_BYTES=16*1024;
 const REPORT_TIMEOUT_MS=50_000;
 const EVIDENCE_TIMEOUT_MS=14_000;
@@ -19,10 +19,11 @@ const err=(error:string,status:number,code?:string)=>Response.json({error,code},
 const invalidDate=(error:string)=>err(error,400,'invalid-acquisition-date');
 
 function parseUserBasisMap(input:unknown,signatures:string[]):Record<string,UserBasisInput>|null{
-  if(!input||typeof input!=='object'||Array.isArray(input))return {};
+  if(!input||typeof input!=='object')return {};
   const out:Record<string,UserBasisInput>={};
-  for(const k of signatures){
-    const v=(input as Record<string,unknown>)[k];
+  // Wallet-year packets can omit the repeated signature keys to fit discovery coverage.
+  for(const [i,k] of signatures.entries()){
+    const v=Array.isArray(input)?input[i]:(input as Record<string,unknown>)[k];
     if(!v||typeof v!=='object'||Array.isArray(v))continue;
     const item=v as Record<string,unknown>;
     if((item.currency!=='usd'&&item.currency!=='eur'&&item.currency!=='gbp')||!raw(item.micros))continue;
@@ -31,6 +32,28 @@ function parseUserBasisMap(input:unknown,signatures:string[]):Record<string,User
     out[k]={micros:item.micros,currency:item.currency,acquiredAt};
   }
   return out;
+}
+
+function parseWalletHistory(input:unknown,signatures:string[]):WalletHistoryCoverage|null{
+  if(!input||typeof input!=='object'||Array.isArray(input))return null;
+  const {wallet,year,scannedSignatures,pagesScanned,truncated,truncatedReason,unresolvedCandidates}=input as Record<string,unknown>;
+  if(!pubkey(wallet)||typeof year!=='number'||!Number.isInteger(year)||year<2020||year>2100||
+    typeof scannedSignatures!=='number'||!Number.isInteger(scannedSignatures)||scannedSignatures<0||scannedSignatures>10_000||
+    typeof pagesScanned!=='number'||!Number.isInteger(pagesScanned)||pagesScanned<0||pagesScanned>10||typeof truncated!=='boolean'||
+    !(truncatedReason===null||typeof truncatedReason==='string'&&truncatedReason.length<=256&&!/[\u0000-\u001f\u007f]/.test(truncatedReason))||
+    !Array.isArray(unresolvedCandidates)||unresolvedCandidates.length+signatures.length>100||
+    (!truncated&&(truncatedReason!==null||unresolvedCandidates.length>0)))return null;
+  const seen=new Set(signatures);
+  const candidates:WalletHistoryCoverage['unresolvedCandidates']=[];
+  for(const value of unresolvedCandidates){
+    if(!value||typeof value!=='object'||Array.isArray(value))return null;
+    const {signature,reason}=value as Record<string,unknown>;
+    if(typeof signature!=='string'||!SIG.test(signature)||seen.has(signature)||
+      (reason!=='unavailable'&&reason!=='missing-disposal-time'))return null;
+    seen.add(signature);
+    candidates.push({signature,reason});
+  }
+  return {wallet,year,scannedSignatures,pagesScanned,truncated,truncatedReason,unresolvedCandidates:candidates};
 }
 
 type ReportDeps={
@@ -77,7 +100,7 @@ let active=0;
 return async function HANDLE(req:Request){
   const signal=AbortSignal.any([req.signal,AbortSignal.timeout(REPORT_TIMEOUT_MS)]);
   let signatures:string[]=[],source:string|null=null,givenCluster:string|null=null,currency='usd',format='json';
-  let useEstimate=false,includeDownloads=false,basisInput:unknown;
+  let useEstimate=false,includeDownloads=false,basisInput:unknown,walletHistoryInput:unknown;
   if(req.method==='POST'){
     const body=await boundedBody(req,REPORT_BODY_BYTES,signal);
     if(!body||typeof body!=='object')return err('Invalid report request body.',400);
@@ -89,6 +112,7 @@ return async function HANDLE(req:Request){
     useEstimate=body.useEstimate===true;
     includeDownloads=body.includeDownloads===true;
     basisInput=body.userBasis;
+    walletHistoryInput=body.walletHistory;
   }else{
     const q=new URL(req.url).searchParams;
     signatures=q.getAll('signature');
@@ -109,6 +133,9 @@ return async function HANDLE(req:Request){
   if(!['json','csv','pdf','8949-csv','8949-pdf'].includes(format))return err('Invalid report format.',400);
   const userBasisMap=parseUserBasisMap(basisInput,signatures);
   if(!userBasisMap)return invalidDate('Enter a valid acquisition date.');
+  const walletHistory=walletHistoryInput===undefined?undefined:parseWalletHistory(walletHistoryInput,signatures);
+  if(walletHistoryInput!==undefined&&(!walletHistory||cluster!=='mainnet-beta'||source!==null))
+    return err('Invalid wallet history coverage.',400);
   if(active>=3)return err('Report generation is busy. Try again shortly.',429);
   active++;
   try {
@@ -130,6 +157,8 @@ return async function HANDLE(req:Request){
         for(const r of disposals){
           const date=userBasisMap[r.signature]?.acquiredAt;
           const saleAt=r.kind==='jupiter-exit'?r.swap.at:r.burn.at;
+          if(walletHistory&&(r.wallet!==walletHistory.wallet||saleAt?.slice(0,4)!==String(walletHistory.year)))
+            return err('Some receipts could not be verified for this wallet and disposal year. Check individual receipts by signature.',409);
           const receiptAt=r.kind==='jupiter-exit'?r.close.at:r.burn.at;
           if(date&&!validAcquisitionDate(date,saleAt??receiptAt))
             return invalidDate(saleAt?'The acquisition date must be on or before the disposal date.':
@@ -147,17 +176,36 @@ return async function HANDLE(req:Request){
         try{if(!exits.durable())missingArchive='not-archived';}
         catch{missingArchive='unavailable';}
         const market=deps.newMarket?.(signal)??new MarketSources(undefined,undefined,undefined,signal);
-        const records=[];
-        for(const [i,r] of disposals.entries()){
+        const records:ReturnType<typeof exitReportRecord>[]=[];
+        const sameHolding=(a:DisposalReceipt,b:DisposalReceipt)=>a.wallet===b.wallet&&a.mint===b.mint;
+        const ordered=disposals.map((r,i)=>({r,i,at:parseIso(r.kind==='jupiter-exit'?r.swap.at:r.burn.at)}));
+        if(useEstimate)ordered.sort((a,b)=>(a.at??Infinity)-(b.at??Infinity));
+        const claimed=new Map<string,Set<string>>();
+        for(const {r,i} of ordered){
           const {evidence,orderMessageState}=verified[i];
+          const otherDisposals=useEstimate?disposals.filter(other=>other!==r&&sameHolding(r,other)):[];
           const fiat=await exitFiatInput(r,evidence,market,currency as Currency,{
             userBasis:userBasisMap[r.signature]??null,
-            useEstimate,
+            useEstimate,otherDisposals,
           });
+          const allocations=fiat.estimateBasis?.allocations;
+          if(allocations){
+            const key=r.wallet+':'+r.mint;
+            const used=claimed.get(key)??new Set<string>();
+            const confirmed=new Set(otherDisposals.map(other=>confirmedBasis(other,verified[disposals.indexOf(other)].evidence)?.signature));
+            // FIFO allocates the entire remaining balance of each lot. Reusing an identity
+            // would claim units already assigned, even if different windows return different amounts.
+            if(allocations.reduce((amount,lot)=>amount+BigInt(lot.amount),0n)!==BigInt(r.amount)||
+              allocations.some(lot=>used.has(lot.signature)||confirmed.has(lot.signature)))fiat.estimateBasis=null;
+            else{
+              for(const lot of allocations)used.add(lot.signature);
+              claimed.set(key,used);
+            }
+          }
           const evidenceState=evidence?'matched':archive.get(r.evidenceHash)!.unavailable?'unavailable':missingArchive;
-          records.push(exitReportRecord(r,evidence,evidenceState,fiat,orderMessageState));
+          records[i]=exitReportRecord(r,evidence,evidenceState,fiat,orderMessageState);
         }
-        const report=exitReport(records,currency as Currency);
+        const report=exitReport(records,currency as Currency,walletHistory??undefined);
         const ext=format.endsWith('csv')?'csv':format.endsWith('pdf')?'pdf':'json';
         const baseName=format.startsWith('8949-')?'last-bid-form-8949-worksheet':'last-bid-exit-record';
         const send=(body:BodyInit,type:string)=>new Response(body,{headers:{...headers,'content-type':type,
@@ -175,6 +223,7 @@ return async function HANDLE(req:Request){
         return send(JSON.stringify(report,null,2)+'\n','application/json; charset=utf-8');
       }
     }
+    if(walletHistory)return err('Wallet history coverage is available for mainnet exit and burn disposal records.',400);
     if(format==='8949-csv'||format==='8949-pdf')return err('Form 8949-style worksheet is available for mainnet exit and burn disposal records.',400);
     let settlements:(ChainReceipt[]|null)[];
     try {

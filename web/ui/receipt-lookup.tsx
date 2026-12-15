@@ -195,7 +195,11 @@ export default function ReceiptLookup(){
           signal,
           body:JSON.stringify({
             cluster:'mainnet-beta',currency:targetCurrency,format:'json',
-            signatures:parsed.signatures,useEstimate:overrideEstimate,userBasis,includeDownloads:true,
+            signatures:parsed.signatures,useEstimate:overrideEstimate,
+            userBasis:scope?parsed.signatures.map(s=>userBasis[s]??null):userBasis,includeDownloads:true,
+            ...(scope?{walletHistory:{wallet:scope.wallet,year:scope.year,scannedSignatures:scope.scannedSignatures,
+              pagesScanned:scope.pagesScanned,truncated:scope.truncated,truncatedReason:scope.truncatedReason,
+              unresolvedCandidates:scope.unresolvedCandidates}}:{}),
           }),
         });
         return {response,data:await response.json().catch(()=>null)};

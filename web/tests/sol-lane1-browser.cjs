@@ -439,6 +439,8 @@ test('saved sale and receipt status checks never ask the wallet to sign',async t
     if(withReceipt){
       const link=page.getByRole('link',{name:'Open receipt lookup'});
       await link.waitFor();assert.equal(await link.getAttribute('href'),'/receipts?signature='+receiptSig);
+      const fallback=page.getByRole('region',{name:'Confirmed receipt',exact:true});
+      assert.equal(await fallback.getByRole('heading',{name:'Receipt confirmed',exact:true}).count(),1);
       assert.equal(await page.evaluate(key=>localStorage.getItem(key),EXIT_KEY),null);
     }else await page.getByRole('button',{name:'Open Mainnet wallet panel'}).waitFor();
     assert.deepEqual(methods,['getSignatureStatuses','getSignatureStatuses']);
@@ -478,9 +480,13 @@ for(const [description,proceeds,closedBySwap,expected] of [
   await page.goto(origin+'/check?resume=1');
   await page.getByRole('button',{name:'Phantom',exact:true}).click();
   const panel=page.getByRole('region',{name:'Mainnet sale review'});
-  await panel.getByRole('button',{name:'Check receipt status',exact:true}).click();
+  const check=panel.getByRole('button',{name:'Check receipt status',exact:true});
+  await check.waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Unfinished transaction',exact:true}).count(),1);
+  await check.click();
   const banner=panel.getByRole('link',{name:'Open it in the receipt lookup'}).locator('..');
   await banner.waitFor();
+  assert.equal(await page.getByRole('heading',{level:3,name:'Receipt confirmed',exact:true}).count(),1);
   const confirmation=()=>banner.evaluate(element=>Array.from(element.childNodes)
     .filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent.trim()).find(Boolean));
   const waiting=await confirmation();

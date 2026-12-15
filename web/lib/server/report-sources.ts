@@ -1,5 +1,5 @@
 import {micros,pubkey,raw} from '../../../src/core.ts';
-import {fetchCoinHistory,indexedRows} from '../../../src/history.ts';
+import {fetchCoinHistory,indexedRows,units,walletTradeWindows} from '../../../src/history.ts';
 import {Net} from '../../../src/providers.ts';
 import {parseIso,receiptLots,verifiedEvidence} from '../../../src/report.ts';
 import type {Currency,ChainReceipt,DisposalReceipt,EstimateBasisInput,RefPrice} from '../../../src/report.ts';
@@ -11,6 +11,7 @@ const DAY=24*HOUR;
 const MAX_AGE=90*60_000;
 type Candle={at:string;open:number;high:number;low:number;close:number;volume:number};
 type Fetcher=(u:string,i:RequestInit)=>Promise<Response>;
+export type WalletEstimate=EstimateBasisInput&{allocations:{signature:string;amount:string}[]};
 const cache=new Map<string,{at:number;body:unknown}>();
 const budget=coingeckoBudget('preview');
 
@@ -95,7 +96,7 @@ export class MarketSources{
     const [usd,selected]=await Promise.all([this.settle(at,'usd'),this.settle(at,currency)]);
     return usd&&selected&&usd.at===selected.at?{usd,selected}:null;
   }
-  async walletEstimate(r:DisposalReceipt,decimals:number|null,currency:Currency):Promise<EstimateBasisInput|null>{
+  async walletEstimate(r:DisposalReceipt,decimals:number|null,currency:Currency,otherDisposals:DisposalReceipt[]=[]):Promise<WalletEstimate|null>{
     if(!this.key||decimals===null||!Number.isInteger(decimals)||decimals<0||decimals>18||this.deadline<=Date.now()||this.requestSignal?.aborted)return null;
     const disposalAt=parseIso(r.kind==='jupiter-exit'?r.swap.at:r.burn.at);
     if(disposalAt===null)return null;
@@ -118,17 +119,33 @@ export class MarketSources{
       if(!Number.isSafeInteger(at)||at===disposalAt)return null;
       if(at<disposalAt)priorTrades.push(trade);
     }
-    const rows=indexedRows({...h,trades:priorTrades},r.wallet,{mint:r.mint,decimals},BigInt(r.amount));
+    const historyStart=Date.parse(walletTradeWindows(disposalAt,3)[2].from+'Z');
+    const finalizedOutflows=[];
+    for(const other of otherDisposals){
+      const at=parseIso(other.kind==='jupiter-exit'?other.swap.at:other.burn.at);
+      if(at===null||at===disposalAt)return null;
+      if(at<historyStart||at>disposalAt)continue;
+      const signature=other.kind==='jupiter-exit'?other.swapSignature:other.signature;
+      const indexed=priorTrades.filter(trade=>trade.tx_hash===signature);
+      if(indexed.length){
+        // The finalized receipt and index describe one disposal. Count it once.
+        const [trade]=indexed;
+        if(indexed.length!==1||trade.from_token_address!==r.mint||Date.parse(trade.block_timestamp)!==at||
+          units(trade.from_token_amount,decimals)!==BigInt(other.amount))return null;
+      }else finalizedOutflows.push({signature,ts:at,delta:-BigInt(other.amount)});
+    }
+    const rows=indexedRows({...h,trades:priorTrades},r.wallet,{mint:r.mint,decimals},BigInt(r.amount),finalizedOutflows);
     const est=rows.walletEstimate;
     if(!est.costMicros||!raw(est.costMicros)||est.costMicros==='0')return null;
     const acquiredAt=est.lotDates.length===1?est.lotDates[0].slice(0,10):null;
-    if(currency==='usd')return {usdMicros:est.costMicros,acquiredAt};
+    const allocations=est.lots.map(({signature,amount})=>({signature,amount}));
+    if(currency==='usd')return {usdMicros:est.costMicros,acquiredAt,allocations};
     if(!acquiredAt)return null;
     const fx=await this.dayFx(acquiredAt,currency);
     if(!fx)return null;
     const converted=String(BigInt(est.costMicros)*BigInt(fx.selected.priceMicros)/BigInt(fx.usd.priceMicros));
     if(!raw(converted)||converted==='0')return null;
-    return {usdMicros:est.costMicros,acquiredAt,currency,micros:converted};
+    return {usdMicros:est.costMicros,acquiredAt,currency,micros:converted,allocations};
   }
   async pool(receipt:ChainReceipt,evidence:any,lots:ReturnType<typeof receiptLots>){
     const lotPool=lots.map(l=>l.pool).find(pubkey);

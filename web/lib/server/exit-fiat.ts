@@ -2,7 +2,7 @@ import {raw} from '../../../src/core.ts';
 import {parseIso} from '../../../src/report.ts';
 import type {Currency,DisposalReceipt,EstimateBasisInput,ExitAmounts,ExitFiatInput,UserBasisInput} from '../../../src/report.ts';
 import {receiptBreakdown} from '../../ui/journey.ts';
-import type {MarketSources} from './report-sources.ts';
+import type {MarketSources,WalletEstimate} from './report-sources.ts';
 
 // Splits a finalized exit or burn receipt into the lines a disposal record shows. The same function
 // the on-screen receipt uses decides what is sale proceeds, what is the account deposit and what
@@ -67,18 +67,19 @@ export async function exitFiatInput(
   order:Record<string,unknown>|null,
   market:MarketSources,
   currency:Currency,
-  opts?:{userBasis?:UserBasisInput|null;useEstimate?:boolean},
-):Promise<ExitFiatInput>{
+  opts?:{userBasis?:UserBasisInput|null;useEstimate?:boolean;otherDisposals?:DisposalReceipt[]},
+):Promise<ExitFiatInput&{estimateBasis:(EstimateBasisInput&Partial<Pick<WalletEstimate,'allocations'>>)|null}>{
   const settle=async(at:string|null)=>{const t=parseIso(at);return t===null?null:market.settle(t,currency);};
   const basis=confirmedBasis(r,order);
   const userBasis=opts?.userBasis??null;
   const hasUserBasis=!!userBasis&&userBasis.currency===currency&&raw(userBasis.micros);
-  const resolveEstimate=async():Promise<EstimateBasisInput|null>=>{
+  const resolveEstimate=async()=>{
     if(!opts?.useEstimate||basis||hasUserBasis)return null;
-    const stored=currency==='usd'?estimatedBasis(r,order):null;
+    // Stored snapshots lack the reconciled wallet history for a combined same-mint packet.
+    const stored=currency==='usd'&&!opts.otherDisposals?.length?estimatedBasis(r,order):null;
     if(stored)return stored;
     const decimals=typeof r.decimals==='number'?r.decimals:(typeof order?.decimals==='number'?order.decimals:null);
-    return market.walletEstimate(r,decimals,currency);
+    return market.walletEstimate(r,decimals,currency,opts.otherDisposals);
   };
   // Prices are fetched one after another so the bounded data budget is spent in a fixed order.
   if(r.kind==='last-bid-burn'){

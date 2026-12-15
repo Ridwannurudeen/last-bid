@@ -327,7 +327,7 @@ test('mainnet disposal exports compute CoinGecko fiat lines, packet totals, unav
   const base='http://localhost/api/report?cluster=mainnet-beta&signature='+exitSig+'&signature='+sig2;
   const usdJson=await (await handler()(new Request(base+'&currency=usd'))).json();
   assert.equal(usdJson.currency,'usd');
-  assert.equal(usdJson.statement,'Dated, verifiable on-chain disposal records for your tax adviser. Not tax advice.');
+  assert.equal(usdJson.statement,'Verifiable on-chain records with disposal dates when available. Share them with your tax adviser. Not tax advice.');
   assert.equal(usdJson.attribution,'Price data by CoinGecko API');
   assert.equal(usdJson.records[0].fiat.values.proceeds.lamports,'40000');
   assert.equal(usdJson.records[0].fiat.values.proceeds.valueMicros,'8000');
@@ -358,7 +358,7 @@ test('mainnet disposal exports compute CoinGecko fiat lines, packet totals, unav
   // 3. GBP PDF and unavailable price handling: incomplete totals stay blank and PDF states price unavailable.
   const gbpPdf=Buffer.from(await (await handler(true)(new Request(base+'&currency=gbp&format=pdf'))).arrayBuffer()).toString('ascii');
   assert.match(gbpPdf,/Disposal records/);
-  assert.match(gbpPdf,/Dated, verifiable on-chain disposal records for your tax adviser\. Not tax advice\./);
+  assert.match(gbpPdf,/Verifiable on-chain records with disposal dates when available\./);
   assert.match(gbpPdf,/Price data by CoinGecko API/);
   assert.match(gbpPdf,/price unavailable/);
   assert.match(gbpPdf,/Cost basis: unknown/);
@@ -369,9 +369,9 @@ test('mainnet disposal exports compute CoinGecko fiat lines, packet totals, unav
 test('burn disposal records, user-entered/estimate cost basis, and Form 8949-style worksheet CSV/PDF work without mixing labels',async()=>{
   const {reportHandler}=await import('../web/lib/server/report-handler.ts');
   const burnSig='5'.repeat(88);
-  const burnEvidence={schema:'last-bid-burn/1',mode:'mainnet-readonly',wallet:exitEvidence.wallet,source:SOL,mint:exitEvidence.mint,amount:'1000',
+  const burnEvidence={schema:'last-bid-burn/1',mode:'mainnet-readonly',wallet:exitEvidence.wallet,source:SOL,mint:SOL,amount:'1000',
     accountDepositLamports:'2039280',burnFeeLamports:'5000',quote:{venue:'jupiter',status:'no-buyer'}};
-  const burnRec={kind:'last-bid-burn' as const,cluster:'mainnet-beta' as const,signature:burnSig,wallet:exitEvidence.wallet,source:SOL,mint:exitEvidence.mint,amount:'1000',
+  const burnRec={kind:'last-bid-burn' as const,cluster:'mainnet-beta' as const,signature:burnSig,wallet:exitEvidence.wallet,source:SOL,mint:burnEvidence.mint,amount:'1000',
     evidenceHash:hash(burnEvidence),depositReturnedLamports:'2039280',
     burn:{feeLamports:'5000',solChangeLamports:'2034280',at:'2026-12-11T12:00:00.000Z'},netSolChangeLamports:'2034280'};
   const evWithEstimate={...exitEvidence,accountDepositLamports:'2039280',
@@ -423,11 +423,11 @@ test('export-time CoinGecko walletEstimate populates estimate basis without over
   const sigA='a'.repeat(88),sigB='b'.repeat(88),buySig='c'.repeat(88);
   const {wallet,source,mint}=exitEvidence;
   const evA={schema:'last-bid-exit/1',mode:'mainnet-readonly',wallet,source,mint,amount:'1000',quote:{venue:'jupiter'}};
-  const evB={...evA,accountDepositLamports:'2039280',costBasis:{confirmedPurchase:{sourceAccount:source,amount:'1000',usdMicros:'120000',signature:buySig}}};
+  const evB={...evA,mint:SOL,accountDepositLamports:'2039280',costBasis:{confirmedPurchase:{sourceAccount:source,amount:'1000',usdMicros:'120000',signature:'e'.repeat(88)}}};
   const recA={...exitRead({signature:sigA,evidenceHash:hash(evA),
     swap:{...exitSwap,feeLamports:'5000',solChangeLamports:'100000',proceedsLamports:'105000',at:exitClose.at},
     netSolChangeLamports:'2134280'}),decimals:3};
-  const recB={...exitRead({signature:sigB,swapSignature:'d'.repeat(88),evidenceHash:hash(evB),
+  const recB={...exitRead({signature:sigB,swapSignature:'d'.repeat(88),mint:evB.mint,evidenceHash:hash(evB),
     swap:{...exitSwap,feeLamports:'5000',solChangeLamports:'100000',proceedsLamports:'105000',at:exitClose.at},
     netSolChangeLamports:'2134280'}),decimals:3};
   const cgTime=Date.parse('2026-12-11T11:55:00.000Z');
