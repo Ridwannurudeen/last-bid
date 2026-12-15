@@ -14,12 +14,12 @@ const upstream=upstreamBudget('mainnet-beta','preview');
 export const unavailable=(message:string,status=503)=>Response.json({error:message},{status,headers:{'cache-control':'no-store'}});
 export function walletFrom(req:Request) {const w=new URL(req.url).searchParams.get('wallet');return pubkey(w)?w:null;}
 export function limitedInput(x:unknown) {return typeof x==='object'&&x!==null&&!Array.isArray(x)?x as Record<string,unknown>:null;}
-export async function boundedBody(req:Request) {
+export async function boundedBody(req:Request,limit=4096) {
   const size=Number(req.headers.get('content-length')??0);
-  if(size>4096||!req.body)return null;
+  if(size>limit||!req.body)return null;
   try {
     const reader=req.body.getReader(), chunks:Uint8Array[]=[];let total=0;
-    for(;;){const r=await reader.read();if(r.done)break;if((total+=r.value.length)>4096){await reader.cancel();return null;}chunks.push(r.value);}
+    for(;;){const r=await reader.read();if(r.done)break;if((total+=r.value.length)>limit){await reader.cancel();return null;}chunks.push(r.value);}
     return limitedInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
   } catch{return null;}
 }

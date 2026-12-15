@@ -39,7 +39,27 @@ export function confirmedBasis(r:DisposalReceipt,order:Record<string,unknown>|nu
 export function estimatedBasis(r:DisposalReceipt,order:Record<string,unknown>|null):EstimateBasisInput|null{
   const w=(order?.costBasis as {walletEstimate?:Record<string,unknown>}|undefined)?.walletEstimate;
   if(!order||!w||typeof w!=='object'||w.amount!==r.amount||!raw(w.costMicros)||w.costMicros==='0')return null;
+  const disposedAt=parseIso(r.kind==='jupiter-exit'?r.swap.at:r.burn.at);
+  if(disposedAt===null)return null;
   const acquiredAt=typeof w.acquisitionDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(w.acquisitionDate)?w.acquisitionDate:null;
+  const day=acquiredAt===null?null:parseIso(acquiredAt+'T00:00:00Z');
+  if(w.acquisitionDate!=null&&(day===null||day>disposedAt))return null;
+  if(w.lotDates!==undefined&&!Array.isArray(w.lotDates))return null;
+  const lotDates=Array.isArray(w.lotDates)?w.lotDates:[];
+  for(const date of lotDates){
+    const at=parseIso(date);
+    if(at===null||at>=disposedAt)return null;
+  }
+  if(w.lots!==undefined&&!Array.isArray(w.lots))return null;
+  const lots=Array.isArray(w.lots)?w.lots:[];
+  if(!acquiredAt&&!lots.length&&!lotDates.length)return null;
+  for(const lot of lots){
+    if(!lot||typeof lot!=='object'||Array.isArray(lot))return null;
+    const at=parseIso(lot.acquiredAt);
+    if(at===null){
+      if(lot.acquiredAt!==undefined||(!acquiredAt&&!lotDates.length))return null;
+    }else if(at>=disposedAt)return null;
+  }
   return {usdMicros:w.costMicros as string,acquiredAt};
 }
 

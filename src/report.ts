@@ -19,6 +19,10 @@ export function parseIso(s:unknown):number|null {
   if(!Number.isSafeInteger(ms)||new Date(ms).toISOString().replace(/\.000Z$/,'Z')!==s.replace(/\.000Z$/,'Z'))return null;
   return ms;
 }
+export function validAcquisitionDate(date:unknown,disposedAt:string|null):date is string {
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||parseIso(date+'T00:00:00Z')===null)return false;
+  return parseIso(disposedAt)===null||date<=disposedAt!.slice(0,10);
+}
 const EVID=/^[a-f\d]{64}$/;
 const SIG=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 export function verifiedEvidence(receipt:ChainReceipt,data:any) {
@@ -125,7 +129,7 @@ export function createRecord(receipt:ChainReceipt,evidenceInput:any,price:RefPri
     attribution:'Data by CoinGecko API',reference:'https://www.coingecko.com/en/api',
     notes:devnet?['TEST SETTLEMENT ONLY. Devnet SOL has no reported fiat value. This report is not a tax record.']:
       ['Estimates only. Not tax advice, proof of worthlessness, or a filing-ready Form 8949.',
-       'Fiat values use the most recent eligible, time-stamped CoinGecko reference point at or before settlement. They are estimates, not fiat execution prices.',
+       'Historical CoinGecko reference price at or before the transaction, up to 90 minutes old. Fiat values are estimates. Missing eligible prices remain unknown.',
        'FIFO uses the available observed purchase records. Unknown basis remains blank; confirm cost, holding period, and treatment with your adviser.',
        'Gross proceeds exclude returned rent. Vault service fees and network fees are shown separately. Estimated gain/loss is before those fees.',
        ...(currency==='usd'?[]:['Historical USD basis is translated per acquisition date using matched CoinGecko SOL reference rates; it is an indicative FX conversion.']),
@@ -160,7 +164,7 @@ export function reportCsv(report:Report){
     const c=report.currency.toUpperCase();
     add(['Description','Date acquired (UTC)','Date sold (UTC)',`Gross proceeds (${c})`,`Observed cost basis (${c})`,`Estimated gain or loss before fees (${c})`,'Raw units','Indicative holding period',`Service fee (${c})`,`Allocated network fee (${c})`,`Rent returned, not proceeds (${c})`,'Cost source','Acquisition signature','Sale signature','Evidence SHA-256','Sale explorer','CoinGecko reference','Note']);
     for(const q of report.records)for(const row of q.rows) {
-      add(['Solana token '+q.receipt.mint,row.acquisitionDate??'',row.saleDate,decimal(row.grossProceedsMicros),decimal(row.costMicros),decimal(row.gainLossBeforeFeesMicros),row.amount,row.holdingPeriod??'',decimal(row.serviceFeeMicros),decimal(row.networkFeeMicros),decimal(row.rentRefundMicros),row.source??'',row.signature??'',q.signature,q.receipt.evidenceHash,q.chainExplorerUrl,q.prices.sale?.url??q.reference,q.notes[0]+packetFeeNote(q.receipt)+' Blank means unknown.'],[3,4,5,8,9,10]);
+      add(['Solana token '+q.receipt.mint,row.acquisitionDate??'',row.saleDate,decimal(row.grossProceedsMicros),decimal(row.costMicros),decimal(row.gainLossBeforeFeesMicros),row.amount,row.holdingPeriod??'',decimal(row.serviceFeeMicros),decimal(row.networkFeeMicros),decimal(row.rentRefundMicros),row.source??'',row.signature??'',q.signature,q.receipt.evidenceHash,q.chainExplorerUrl,q.prices.sale?.url??q.reference,q.attribution+'. '+q.notes.join(' ')+packetFeeNote(q.receipt)+' Blank means unknown.'],[3,4,5,8,9,10]);
     }
   }
   return parts.join('\r\n')+'\r\n';
@@ -180,6 +184,9 @@ export const DISPOSAL_STATEMENT='Dated, verifiable on-chain disposal records for
 export const WORKSHEET_STATEMENT='Worksheet for your tax adviser. Not a filed form. Not tax advice.';
 export const WORKSHEET_JURISDICTION='US-style layout (Form 8949-style columns); rules and layouts in other countries may differ.';
 export const PRICE_ATTRIBUTION='Price data by CoinGecko API';
+export const PRICE_REFERENCE='https://www.coingecko.com/en/api';
+export const HISTORICAL_PRICE_NOTE='Historical CoinGecko reference price at or before the transaction, up to 90 minutes old.';
+const WORKSHEET_DETAIL_NOTE='Gain or loss is before fees. Fees, returned deposits and reference timestamps appear in the comprehensive disposal export. Missing eligible prices remain unknown.';
 
 // What the receipt shows, in lamports, split the way the holder sees it. A value is null when the
 // finalized records cannot establish it. The split is computed by the caller from the receipt.
@@ -213,6 +220,9 @@ export function exitFiat(r:DisposalReceipt,input:ExitFiatInput){
   const pick=(ref:RefPrice|null,at:string|null)=>{const t=parseIso(at);return t!==null&&usableRef(ref,t)?ref:null;};
   const saleAt=r.kind==='jupiter-exit'?r.swap.at:r.burn.at;
   const closeAt=r.kind==='jupiter-exit'?r.close.at:r.burn.at;
+  for(const basisInput of [input.userBasis,input.estimateBasis]){
+    if(basisInput?.acquiredAt!=null&&!validAcquisitionDate(basisInput.acquiredAt,saleAt))throw Error('Invalid acquisition date');
+  }
   const refs={sale:pick(input.saleRef,saleAt),receipt:pick(input.receiptRef,closeAt)};
   const value=(lamports:string|null,priceAt:'sale'|'receipt'):FiatValue=>{
     if(lamports===null)return {lamports,valueMicros:null,priceAt,status:'amount unknown'};
@@ -246,7 +256,7 @@ export function exitFiat(r:DisposalReceipt,input:ExitFiatInput){
     values:{proceeds,proceedsWithDeposit,otherRefund,saleFee,receiptFee,fees:sumMicros(saleFee,receiptFee),deposit},
     basis,
     gainLossBeforeFeesMicros:gain,
-    attribution:PRICE_ATTRIBUTION,reference:'https://www.coingecko.com/en/api',
+    attribution:PRICE_ATTRIBUTION,reference:PRICE_REFERENCE,
   };
 }
 export type ExitFiat=ReturnType<typeof exitFiat>;
@@ -263,13 +273,14 @@ export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceStat
       schema:'last-bid-exit-record/2',kind:r.kind,cluster:r.cluster,
       label:evidenceState==='matched'?'Burn and close (pre-burn evidence matched)':'Burn and close (evidence not matched)',
       wallet:r.wallet,mint:r.mint,source:r.source,amount:r.amount,
+      ...(r.decimals===undefined?{}:{decimals:r.decimals}),tokenAmount:tokenUnits(r.amount,r.decimals??null),
       sale:{signature:r.signature,at:r.burn.at,solChangeLamports:'0',feeLamports:'0',otherRefundLamports:'0' as string|null|undefined,otherRefundPump:false as boolean|undefined},
       receipt:{signature:r.signature,at:r.burn.at,solChangeLamports:r.burn.solChangeLamports,feeLamports:r.burn.feeLamports},
       netSolChangeLamports:r.netSolChangeLamports,evidenceHash:r.evidenceHash,evidenceState,evidence:evidenceState==='matched'?evidence:null,
       explorer:['https://explorer.solana.com/tx/'+r.signature,'https://explorer.solana.com/tx/'+r.signature],
       fiat:priced,
       notes:[DISPOSAL_STATEMENT,'Burn and close in one transaction. Zero sale proceeds; account deposit returned minus network fee.',
-        'Fiat values are estimates in '+cur+' from the latest CoinGecko SOL reference price at or before the transaction time, not execution prices.',
+        HISTORICAL_PRICE_NOTE+' Fiat values are estimates in '+cur+'. Missing eligible prices remain unknown.',
         'Cost basis source is shown separately (confirmed, entered by you, estimate, or unknown) and never mixed.',
         ...(evidenceState==='matched'?[]:['Compare the evidence hash with the pre-burn JSON saved before the burn.'])],
     };
@@ -286,6 +297,7 @@ export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceStat
     schema:'last-bid-exit-record/2',kind:r.kind,cluster:r.cluster,
     label:evidenceState==='matched'?'Jupiter sale (order evidence matched)':'Swap (venue not verified)',
     wallet:r.wallet,mint:r.mint,source:r.source,amount:r.amount,
+    ...(r.decimals===undefined?{}:{decimals:r.decimals}),tokenAmount:tokenUnits(r.amount,r.decimals??null),
     sale:{signature:r.swapSignature,at:r.swap.at,solChangeLamports:r.swap.solChangeLamports,feeLamports:r.swap.feeLamports,
       ...(refund===undefined?{}:{otherRefundLamports:refund,otherRefundPump:pump})},
     receipt:{signature:r.signature,at:r.close.at,solChangeLamports:r.close.solChangeLamports,feeLamports:r.close.feeLamports},
@@ -294,7 +306,7 @@ export function exitReportRecord(r:DisposalReceipt,evidence:unknown,evidenceStat
     explorer:['https://explorer.solana.com/tx/'+r.swapSignature,'https://explorer.solana.com/tx/'+r.signature],
     fiat:priced,
     notes:[DISPOSAL_STATEMENT,'Observed wallet SOL changes per transaction. Each already includes its fee.',
-      'Fiat values are estimates in '+cur+' from the latest CoinGecko SOL reference price at or before each transaction time, not execution prices. A value is blank when no eligible price was found.',
+      HISTORICAL_PRICE_NOTE+' Fiat values are estimates in '+cur+'. A value is blank when no eligible price was found.',
       'Cost basis source is shown separately (confirmed, entered by you, estimate, or unknown) and never mixed.',
       ...(refund==null?['Other account refunds could not be verified. The wallet change is not sale proceeds.']:
         refund==='0'?[]:['The sale transaction includes a '+(pump?'pump.fun volume account':'separate account')+' refund. It is not sale proceeds.']),
@@ -316,13 +328,21 @@ function column(values:FiatValue[]):Column{
   }
   return {lamports:known?String(lamports):null,valueMicros:complete?String(micros):null,complete};
 }
-export function exitTotals(records:ExitReportRecord[]):ExitTotals{
+function exitTotals(records:ExitReportRecord[]):ExitTotals{
   const together=records.filter(r=>r.fiat.values.proceedsWithDeposit.lamports!==null);
   return {records:records.length,proceeds:column(records.map(r=>r.fiat.values.proceeds)),fees:column(records.map(r=>r.fiat.values.fees)),
     deposit:column(records.map(r=>r.fiat.values.deposit)),proceedsWithDeposit:together.length?column(together.map(r=>r.fiat.values.proceedsWithDeposit)):null};
 }
 export type ExitReport={schema:'last-bid-exit-export/1';cluster:'mainnet-beta';currency:Currency;statement:string;attribution:string;records:ExitReportRecord[];totals:ExitTotals};
 export function exitReport(records:ExitReportRecord[],currency:Currency):ExitReport{
+  const unique=new Map<string,ExitReportRecord>();
+  for(const record of records){
+    const key=record.cluster+':'+record.sale.signature;
+    const prior=unique.get(key);
+    if(prior&&hash(prior)!==hash(record))throw Error('Conflicting disposal observations');
+    unique.set(key,record);
+  }
+  records=[...unique.values()];
   return {schema:'last-bid-exit-export/1',cluster:'mainnet-beta',currency,statement:DISPOSAL_STATEMENT,attribution:PRICE_ATTRIBUTION,records,totals:exitTotals(records)};
 }
 const fiatText=(v:FiatValue,cur:string)=>v.lamports===null?'unknown':v.valueMicros===null?'price unavailable':decimal(v.valueMicros)+' '+cur;
@@ -354,6 +374,7 @@ export function exitReportCsv(report:ExitReport){
     {h:`SOL price at sale (${cur})`,num:true,row:r=>decimal(r.fiat.prices.sale?.priceMicros??null)},{h:'SOL price time at sale (UTC)',row:r=>r.fiat.prices.sale?.at??''},{h:'SOL price source at sale',row:r=>r.fiat.prices.sale?.url??''},
     {h:`SOL price at receipt (${cur})`,num:true,row:r=>decimal(r.fiat.prices.receipt?.priceMicros??null)},{h:'SOL price time at receipt (UTC)',row:r=>r.fiat.prices.receipt?.at??''},{h:'SOL price source at receipt',row:r=>r.fiat.prices.receipt?.url??''},
     {h:'Price data',row:()=>report.attribution,total:()=>report.attribution},
+    {h:'CoinGecko reference',row:()=>PRICE_REFERENCE,total:()=>PRICE_REFERENCE},
     {h:`Cost basis (${cur})`,num:true,row:r=>decimal(r.fiat.basis.valueMicros)},{h:'Cost basis status',row:r=>r.fiat.basis.status},{h:'Cost basis acquisition date (UTC)',row:r=>r.fiat.basis.acquiredAt??''},{h:'Cost basis acquisition signature',row:r=>r.fiat.basis.signature??''},
     {h:`Gain or loss before fees (${cur})`,num:true,row:r=>decimal(r.fiat.gainLossBeforeFeesMicros)},
     {h:'Note',row:r=>r.notes.join(' ')+' Price unavailable or unknown means blank. Blank means unknown.',
@@ -377,7 +398,7 @@ export function exitReportPdf(report:ExitReport):Buffer{
     while(rest.length>width){const at=rest.lastIndexOf(' ',width),cut=at>width/2?at:width;lines.push([rest.slice(0,cut),size,bold]);rest=rest.slice(cut).trimStart();}
     if(rest)lines.push([rest,size,bold]);
   };
-  put(report.statement,10,true);put(report.attribution+' (coingecko.com/en/api). Amounts in '+cur+'.',9);put('',6);
+  put(report.statement,10,true);put(report.attribution+' ('+PRICE_REFERENCE+'). Amounts in '+cur+'.',9);put('',6);
   for(const [i,r] of report.records.entries()){
     // A form feed starts a new page when the whole record would not fit.
     put('\f',0);
@@ -459,13 +480,17 @@ export function exitWorksheetCsv(report:ExitReport){
   const cols:Col[]=[
     {h:'Description of property',row:desc,total:()=>'TOTAL ('+report.records.length+(report.records.length===1?' disposal)':' disposals)')},
     {h:'Date acquired',row:r=>r.fiat.basis.acquiredAt??'Various / unknown'},
-    {h:'Date sold or disposed',row:r=>dateOf(r.sale.at??r.receipt.at)},
+    {h:'Date sold or disposed',row:r=>dateOf(r.sale.at)},
     {h:`Proceeds (${cur})`,num:true,row:r=>decimal(r.fiat.values.proceeds.valueMicros),total:()=>decimal(report.totals.proceeds.valueMicros)},
     {h:`Cost or other basis (${cur})`,num:true,row:r=>decimal(r.fiat.basis.valueMicros),total:()=>basisComplete?decimal(String(totalBasis)):''},
     {h:'Basis source',row:r=>r.fiat.basis.status},
-    {h:`Gain or (loss) (${cur})`,num:true,row:r=>decimal(r.fiat.gainLossBeforeFeesMicros),total:()=>gainComplete?decimal(String(totalGain)):''},
-    {h:'Disposal transaction',row:r=>r.receipt.signature},
-    {h:'Note',row:()=>WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION,total:()=>WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION},
+    {h:`Gain or loss before fees (${cur})`,num:true,row:r=>decimal(r.fiat.gainLossBeforeFeesMicros),total:()=>gainComplete?decimal(String(totalGain)):''},
+    {h:'Disposal transaction',row:r=>r.sale.signature},
+    {h:'Receipt transaction',row:r=>r.receipt.signature},
+    {h:'Price data',row:()=>report.attribution,total:()=>report.attribution},
+    {h:'CoinGecko reference',row:()=>PRICE_REFERENCE,total:()=>PRICE_REFERENCE},
+    {h:'Note',row:()=>WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION+' '+HISTORICAL_PRICE_NOTE+' '+WORKSHEET_DETAIL_NOTE,
+      total:()=>WORKSHEET_STATEMENT+' '+WORKSHEET_JURISDICTION+' '+HISTORICAL_PRICE_NOTE+' '+WORKSHEET_DETAIL_NOTE},
   ];
   const line=(f:(c:Col)=>string)=>cols.map(c=>quote(f(c),c.num)).join(',');
   const parts=[line(c=>c.h)];
@@ -487,6 +512,9 @@ export function exitWorksheetPdf(report:ExitReport):Buffer{
   };
   put(WORKSHEET_STATEMENT,10,true);
   put(WORKSHEET_JURISDICTION+' Amounts in '+cur+'. '+report.attribution+'.',8);
+  put(PRICE_REFERENCE,8);
+  put(HISTORICAL_PRICE_NOTE,8);
+  put(WORKSHEET_DETAIL_NOTE,8);
   put('',6);
   let totalBasis=0n,basisComplete=true,totalGain=0n,gainComplete=true;
   for(const [i,r] of report.records.entries()){
@@ -497,9 +525,11 @@ export function exitWorksheetPdf(report:ExitReport):Buffer{
     const bas=r.fiat.basis.valueMicros!==null?decimal(r.fiat.basis.valueMicros)+' '+cur:'unknown';
     const gl=r.fiat.gainLossBeforeFeesMicros!==null?decimal(r.fiat.gainLossBeforeFeesMicros)+' '+cur:'unknown';
     put(`${i+1}. ${r.amount} raw units of ${r.mint} (${kind})`,10,true);
-    put(`   Acquired: ${r.fiat.basis.acquiredAt??'Various / unknown'}  |  Disposed: ${dateOf(r.sale.at??r.receipt.at)}`,9);
+    put(`   Acquired: ${r.fiat.basis.acquiredAt??'Various / unknown'}  |  Disposed: ${dateOf(r.sale.at)}`,9);
     put(`   Proceeds: ${proc}  |  Cost basis: ${bas}  |  Basis source: ${r.fiat.basis.status}`,9);
-    put(`   Gain or (loss) before fees: ${gl}  |  Tx: ${r.receipt.signature}`,9);
+    put(`   Gain or (loss) before fees: ${gl}`,9);
+    put('Disposal transaction: '+r.sale.signature,8);
+    put('Receipt transaction: '+r.receipt.signature,8);
     put('',4);
   }
   put('WORKSHEET TOTALS ('+report.records.length+(report.records.length===1?' disposal)':' disposals)'),11,true);

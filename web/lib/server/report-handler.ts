@@ -1,6 +1,6 @@
 import {MarketSources,referenceInputs} from './report-sources.ts';
 import {exitFiatInput} from './exit-fiat.ts';
-import {createRecord,exitReport,exitReportCsv,exitReportPdf,exitReportRecord,exitWorksheetCsv,exitWorksheetPdf,reportCsv} from '../../../src/report.ts';
+import {createRecord,exitReport,exitReportCsv,exitReportPdf,exitReportRecord,exitWorksheetCsv,exitWorksheetPdf,reportCsv,validAcquisitionDate} from '../../../src/report.ts';
 import type {ChainReceipt,Currency,DisposalReceipt,Report,ReportCluster,UserBasisInput} from '../../../src/report.ts';
 import {hash,pubkey,raw} from '../../../src/core.ts';
 import {ExitLookupError} from './exit.ts';
@@ -9,19 +9,23 @@ import {boundedBody} from './market.ts';
 
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff'};
 const SIG=/^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
-const DATE=/^\d{4}-\d{2}-\d{2}$/;
 export const MAX_PACKET_SIGNATURES=50;
-const err=(error:string,status:number)=>Response.json({error},{status,headers});
+// Includes 50 88-character signatures and their 50 basis entries with 20-digit amounts.
+const REPORT_BODY_BYTES=16*1024;
+const err=(error:string,status:number,code?:string)=>Response.json({error,code},{status,headers});
+const invalidDate=(error:string)=>err(error,400,'invalid-acquisition-date');
 
-function parseUserBasisMap(input:unknown):Record<string,UserBasisInput>{
+function parseUserBasisMap(input:unknown,signatures:string[]):Record<string,UserBasisInput>|null{
   if(!input||typeof input!=='object'||Array.isArray(input))return {};
   const out:Record<string,UserBasisInput>={};
-  for(const [k,v] of Object.entries(input as Record<string,unknown>)){
-    if(!SIG.test(k)||!v||typeof v!=='object'||Array.isArray(v))continue;
+  for(const k of signatures){
+    const v=(input as Record<string,unknown>)[k];
+    if(!v||typeof v!=='object'||Array.isArray(v))continue;
     const item=v as Record<string,unknown>;
     if((item.currency!=='usd'&&item.currency!=='eur'&&item.currency!=='gbp')||!raw(item.micros))continue;
-    const acquiredAt=typeof item.acquiredAt==='string'&&DATE.test(item.acquiredAt)?item.acquiredAt:null;
-    out[k]={micros:item.micros as string,currency:item.currency,acquiredAt};
+    const acquiredAt=item.acquiredAt??null;
+    if(acquiredAt!==null&&!validAcquisitionDate(acquiredAt,null))return null;
+    out[k]={micros:item.micros,currency:item.currency,acquiredAt};
   }
   return out;
 }
@@ -37,17 +41,18 @@ export function reportHandler(deps:ReportDeps){
 let active=0;
 return async function HANDLE(req:Request){
   let signatures:string[]=[],source:string|null=null,givenCluster:string|null=null,currency='usd',format='json';
-  let useEstimate=false,userBasisMap:Record<string,UserBasisInput>={};
+  let useEstimate=false,includeDownloads=false,basisInput:unknown;
   if(req.method==='POST'){
-    const body=await boundedBody(req);
+    const body=await boundedBody(req,REPORT_BODY_BYTES);
     if(!body||typeof body!=='object')return err('Invalid report request body.',400);
-    signatures=Array.isArray(body.signatures)?body.signatures.filter((s:unknown):s is string=>typeof s==='string'):[];
+    signatures=Array.isArray(body.signatures)&&body.signatures.every((s:unknown):s is string=>typeof s==='string')?body.signatures:[];
     source=typeof body.source==='string'?body.source:null;
     givenCluster=typeof body.cluster==='string'?body.cluster:null;
     currency=typeof body.currency==='string'?body.currency:'usd';
     format=typeof body.format==='string'?body.format:'json';
     useEstimate=body.useEstimate===true;
-    userBasisMap=parseUserBasisMap(body.userBasis);
+    includeDownloads=body.includeDownloads===true;
+    basisInput=body.userBasis;
   }else{
     const q=new URL(req.url).searchParams;
     signatures=q.getAll('signature');
@@ -56,10 +61,7 @@ return async function HANDLE(req:Request){
     currency=q.get('currency')??'usd';
     format=q.get('format')??'json';
     useEstimate=q.get('useEstimate')==='1';
-    const rawBasis=q.get('basis');
-    if(rawBasis&&rawBasis.length<=16_000){
-      try{userBasisMap=parseUserBasisMap(JSON.parse(rawBasis));}catch{}
-    }
+    if(q.has('basis'))return err('Send entered cost basis in a POST request body.',400);
   }
   if(!signatures.length||signatures.length>MAX_PACKET_SIGNATURES||new Set(signatures).size!==signatures.length||signatures.some(s=>!SIG.test(s)))
     return err(`Use one to ${MAX_PACKET_SIGNATURES} distinct Solana transaction signatures.`,400);
@@ -69,6 +71,8 @@ return async function HANDLE(req:Request){
   if(currency!=='usd'&&currency!=='eur'&&currency!=='gbp')return err('Unsupported report currency.',400);
   if(cluster==='devnet'&&currency!=='usd')return err('Devnet receipts do not use a fiat currency.',400);
   if(!['json','csv','pdf','8949-csv','8949-pdf'].includes(format))return err('Invalid report format.',400);
+  const userBasisMap=parseUserBasisMap(basisInput,signatures);
+  if(!userBasisMap)return invalidDate('Enter a valid acquisition date.');
   if(active>=3)return err('Report generation is busy. Try again shortly.',429);
   active++;
   try {
@@ -80,12 +84,21 @@ return async function HANDLE(req:Request){
       try {
         found=await Promise.all(signatures.map(s=>exits.read(s).catch(e=>{if(e instanceof ExitLookupError&&e.code!=='invalid')return null;throw e;})));
       } catch(e){return e instanceof ExitLookupError?err(e.message,409):err('Solana could not be reached to read this receipt. Try again shortly.',503);}
-      if(found.some(Boolean)){
-        if(!found.every(Boolean))return err('A report must contain exit/burn receipts or Last Bid program sales, not both.',400);
-        if(new Set(found.map(r=>r!.wallet)).size!==1)return err('A combined report must contain one wallet only.',400);
+      const disposals=found.filter(r=>r!==null);
+      if(disposals.length){
+        if(disposals.length!==signatures.length)return err('A report must contain exit/burn receipts or Last Bid program sales, not both.',400);
+        if(disposals.some((r,i)=>r.signature!==signatures[i]))return err('The finalized receipt did not match the requested signature.',409);
+        if(new Set(disposals.map(r=>r.wallet)).size!==1)return err('A combined report must contain one wallet only.',400);
+        const identities=disposals.map(r=>r.kind==='jupiter-exit'?r.swapSignature:r.signature);
+        if(new Set(identities).size!==identities.length)return err('Multiple receipts refer to the same disposal. Include one receipt for each disposal.',409);
+        for(const r of disposals){
+          const date=userBasisMap[r.signature]?.acquiredAt;
+          if(date&&!validAcquisitionDate(date,r.kind==='jupiter-exit'?r.swap.at:r.burn.at))
+            return invalidDate('The acquisition date must be on or before the disposal date.');
+        }
         const market=deps.newMarket?.()??new MarketSources();
         const records=[];
-        for(const r of found as DisposalReceipt[]){
+        for(const r of disposals){
           const stored=await deps.getEvidence(r.evidenceHash).catch(()=>null);
           const order=stored&&typeof stored==='object'?stored as Record<string,unknown>:null;
           const quote=order?.quote;
@@ -111,6 +124,12 @@ return async function HANDLE(req:Request){
         if(format==='8949-pdf')return send(new Uint8Array(exitWorksheetPdf(report)),'application/pdf');
         if(format==='csv')return send(exitReportCsv(report),'text/csv; charset=utf-8');
         if(format==='pdf')return send(new Uint8Array(exitReportPdf(report)),'application/pdf');
+        if(includeDownloads)return Response.json({...report,downloads:{
+          csv:exitReportCsv(report),
+          pdf:exitReportPdf(report).toString('base64'),
+          '8949-csv':exitWorksheetCsv(report),
+          '8949-pdf':exitWorksheetPdf(report).toString('base64'),
+        }},{headers});
         return send(JSON.stringify(report,null,2)+'\n','application/json; charset=utf-8');
       }
     }
